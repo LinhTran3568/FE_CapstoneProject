@@ -39,6 +39,8 @@ export const AiTicketCopilot: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [tickyState, setTickyState] = useState<TickyState>('idle_calm');
   const [isBubbleDismissed, setIsBubbleDismissed] = useState(false);
+  const [isMascotHovered, setIsMascotHovered] = useState(false);
+  const [isAutoCollapsed, setIsAutoCollapsed] = useState(false);
   const [messages, setMessages] = useState<ChatItem[]>([INITIAL_MESSAGE]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -46,6 +48,14 @@ export const AiTicketCopilot: React.FC = () => {
   const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const location = useLocation();
+
+  // Tự động thu gọn bubble sau 8s để không che chắn nội dung, hover vào sẽ hiện lại
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setIsAutoCollapsed(true);
+    }, 8000);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Hide in admin or dispute portal
   const isAdminOrDispute = location.pathname.startsWith('/admin') || location.pathname.startsWith('/disputes');
@@ -84,6 +94,11 @@ export const AiTicketCopilot: React.FC = () => {
       }));
 
     try {
+      if (import.meta.env.DEV) {
+        // Giữ trạng thái suy nghĩ 3.5s trong môi trường DEV để dễ dàng quan sát animation think_in -> think_loop
+        await new Promise((resolve) => setTimeout(resolve, 3500));
+      }
+
       const chatRes = await copilotApi.chat({
         message: query,
         conversationHistory: history,
@@ -116,7 +131,7 @@ export const AiTicketCopilot: React.FC = () => {
             : msg
         )
       );
-      setTickyState(isOpen ? 'idle2' : 'idle_calm');
+      setTickyState('hello');
     } finally {
       setIsLoading(false);
     }
@@ -195,43 +210,28 @@ export const AiTicketCopilot: React.FC = () => {
 
   return (
     <>
-      {/* Free-standing Enlarged Ticky Mascot */}
-      <div className="fixed bottom-2 -left-8 sm:-left-12 lg:-left-14 z-40 select-none">
-        {/* Speech Bubble thông báo Chatbox khi chưa mở */}
+      {/* Free-standing Ticky Mascot (Định vị sát mép trái & đáy màn hình "sát vách") */}
+      <div className="fixed bottom-0 -left-4 sm:-left-6 lg:-left-7 z-40 select-none flex flex-col items-center">
+        {/* Pill "Ask Ticky ✨" căn giữa 100% chuẩn xác ngay sát đỉnh đầu Mascot */}
         <AnimatePresence>
-          {!isOpen && !isBubbleDismissed && (
+          {!isOpen && (
             <motion.div
-              initial={{ opacity: 0, y: 10, scale: 0.9 }}
+              initial={{ opacity: 0, y: 6, scale: 0.9 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 10, scale: 0.9 }}
-              transition={{ duration: 0.25 }}
-              className="absolute -top-3 left-24 sm:left-32 z-50 pointer-events-auto"
+              exit={{ opacity: 0, y: 6, scale: 0.9 }}
+              transition={{ duration: 0.2 }}
+              className="mb-[-34px] sm:mb-[-40px] z-50 pointer-events-auto ml-[7px]"
             >
-              <div
+              <button
+                type="button"
                 onClick={handleToggleOpen}
-                className="relative px-3.5 py-2 rounded-2xl bg-[#0D1117]/95 border border-white/15 text-white shadow-2xl backdrop-blur-md flex items-center gap-2 group hover:border-[#FF5A36]/60 transition-all cursor-pointer"
+                className="px-3 py-1.5 rounded-full bg-[#0D1117]/95 border border-[#FF5A36]/50 text-white shadow-xl backdrop-blur-md flex items-center gap-1.5 hover:border-[#FF5A36] hover:scale-105 active:scale-95 transition-all cursor-pointer group"
+                title="Ask Ticky"
               >
                 <span className="w-2 h-2 rounded-full bg-[#FF5A36] animate-pulse shrink-0" />
-                <span className="text-xs font-medium text-[#F5F5F2] whitespace-nowrap">
-                  Ask Ticky to find tickets!
-                </span>
+                <span className="text-xs font-semibold text-white/95 tracking-wide">Ask Ticky</span>
                 <Sparkles className="w-3.5 h-3.5 text-[#FF5A36] shrink-0" />
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsBubbleDismissed(true);
-                  }}
-                  className="ml-0.5 p-0.5 text-white/40 hover:text-white transition-colors rounded"
-                  title="Dismiss notification"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-
-                {/* Đuôi nhọn bong bóng thoại trỏ xuống Ticky */}
-                <div className="absolute -bottom-1.5 left-5 w-3 h-3 bg-[#0D1117] border-b border-l border-white/15 rotate-[-45deg]" />
-              </div>
+              </button>
             </motion.div>
           )}
         </AnimatePresence>
@@ -239,11 +239,13 @@ export const AiTicketCopilot: React.FC = () => {
         <button
           onClick={handleToggleOpen}
           onMouseEnter={() => {
+            setIsMascotHovered(true);
             if (!isOpen && tickyState === 'idle_calm') {
               setTickyState('idle1');
             }
           }}
           onMouseLeave={() => {
+            setIsMascotHovered(false);
             if (!isOpen && tickyState === 'idle1') {
               setTickyState('idle_calm');
             }
@@ -252,12 +254,12 @@ export const AiTicketCopilot: React.FC = () => {
           aria-label={isOpen ? 'Minimize Ticky' : 'Chat with Ticky'}
           title="Ticky Assistant"
         >
-          {/* Nhân vật Mascot Ticky phóng to nổi bật */}
-          <div className="w-44 h-44 sm:w-56 sm:h-56 flex items-center justify-center filter drop-shadow-[0_12px_28px_rgba(0,0,0,0.7)]">
+          {/* Nhân vật Mascot Ticky: Kích thước cân đối hoàn hảo w-36 sm:w-44 (~150px - 176px) */}
+          <div className="w-36 h-36 sm:w-44 sm:h-44 flex items-center justify-center">
             <TickyAvatar
               state={tickyState}
               onStateChange={setTickyState}
-              className="w-full h-full scale-125 origin-bottom-left"
+              className="w-full h-full object-contain"
             />
           </div>
         </button>
@@ -271,7 +273,7 @@ export const AiTicketCopilot: React.FC = () => {
             animate={{ opacity: 1, x: 0, scale: 1 }}
             exit={{ opacity: 0, x: -20, scale: 0.95 }}
             transition={{ duration: 0.2 }}
-            className="fixed bottom-4 left-4 right-4 sm:right-auto sm:left-36 lg:left-44 z-50 w-auto sm:w-[390px] h-[540px] max-h-[84vh] rounded-2xl bg-[#0D1117]/95 border border-white/10 shadow-2xl flex flex-col overflow-hidden backdrop-blur-xl"
+            className="fixed bottom-4 left-4 right-4 sm:right-auto sm:left-32 lg:left-36 z-50 w-auto sm:w-[390px] h-[540px] max-h-[84vh] rounded-2xl bg-[#0D1117]/95 border border-white/10 shadow-2xl flex flex-col overflow-hidden backdrop-blur-xl"
           >
             {/* Header */}
             <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between bg-white/[0.02]">
@@ -285,6 +287,19 @@ export const AiTicketCopilot: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-1">
+                {import.meta.env.DEV && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTickyState('thinking');
+                      setTimeout(() => setTickyState('hello'), 5000);
+                    }}
+                    className="px-2 py-0.5 rounded-md bg-[#FF5A36]/15 hover:bg-[#FF5A36]/25 border border-[#FF5A36]/30 text-[10px] font-mono text-[#FF5A36] transition-colors cursor-pointer mr-1"
+                    title="Kích hoạt animation Ticky suy nghĩ trong 5 giây để kiểm tra"
+                  >
+                    Test Think (5s)
+                  </button>
+                )}
                 <button
                   onClick={handleResetChat}
                   className="p-1.5 rounded-lg text-white/50 hover:text-white hover:bg-white/5 transition-colors"

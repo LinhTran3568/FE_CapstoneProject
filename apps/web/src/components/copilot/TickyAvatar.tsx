@@ -16,7 +16,6 @@ export const TickyAvatar: React.FC<TickyAvatarProps> = ({
   onStateChange,
 }) => {
   const [activeClip, setActiveClip] = useState<InternalClip>(state === 'idle1' ? 'idle1' : 'idle_calm');
-  const [isThinkPreRolling, setIsThinkPreRolling] = useState(false);
 
   const idleCalmRef = useRef<HTMLVideoElement>(null);
   const idle1Ref = useRef<HTMLVideoElement>(null);
@@ -37,14 +36,12 @@ export const TickyAvatar: React.FC<TickyAvatarProps> = ({
   // State machine điều phối clip dựa trên state từ cha truyền vào
   useEffect(() => {
     if (state === 'idle_calm') {
-      setIsThinkPreRolling(false);
       setActiveClip('idle_calm');
       const v = idleCalmRef.current;
       if (v) {
         v.play().catch(() => {});
       }
     } else if (state === 'idle1') {
-      setIsThinkPreRolling(false);
       setActiveClip('idle1');
       const v = idle1Ref.current;
       if (v) {
@@ -52,7 +49,6 @@ export const TickyAvatar: React.FC<TickyAvatarProps> = ({
         v.play().catch(() => {});
       }
     } else if (state === 'idle2') {
-      setIsThinkPreRolling(false);
       setActiveClip('idle2');
       const v = idle2Ref.current;
       if (v) {
@@ -71,17 +67,11 @@ export const TickyAvatar: React.FC<TickyAvatarProps> = ({
         idle2.currentTime = 0.85;
       }
     } else if (state === 'thinking') {
-      setIsThinkPreRolling(false);
       setActiveClip('think_in');
       const v = thinkInRef.current;
       if (v) {
         v.currentTime = 0;
         v.play().catch(() => {});
-      }
-      // Chuẩn bị sẵn frame đầu của think_loop
-      const loop = thinkLoopRef.current;
-      if (loop) {
-        loop.currentTime = 0;
       }
     }
   }, [state]);
@@ -92,17 +82,13 @@ export const TickyAvatar: React.FC<TickyAvatarProps> = ({
       const v = ref.current;
       if (!v) return;
 
-      const shouldPlay =
-        clipName === activeClip ||
-        (activeClip === 'think_in' && clipName === 'think_loop' && isThinkPreRolling);
-
-      if (shouldPlay) {
+      if (clipName === activeClip) {
         v.play().catch(() => {});
       } else {
         v.pause();
       }
     });
-  }, [activeClip, isThinkPreRolling]);
+  }, [activeClip]);
 
   // Bắt chính xác thời điểm clip hello kết thúc để kích hoạt idle2 nối tiếp mượt mà
   useEffect(() => {
@@ -110,12 +96,19 @@ export const TickyAvatar: React.FC<TickyAvatarProps> = ({
 
     let rafId: number;
     let switched = false;
+    let hasStarted = false;
+
     const checkHelloEnd = () => {
       const v = helloRef.current;
       const idle2 = idle2Ref.current;
       if (v && idle2 && v.duration) {
+        // Chỉ chấp nhận mốc kết thúc sau khi clip đã thực sự tua về đầu và bắt đầu phát
+        if (v.currentTime < 0.3) {
+          hasStarted = true;
+        }
+
         // Khi clip hello chạm đến 1 frame cuối cùng (~40ms), kích hoạt chuyển giao tức thì
-        if (v.currentTime >= v.duration - 0.04 && !switched) {
+        if (hasStarted && v.currentTime >= v.duration - 0.04 && !switched) {
           switched = true;
           idle2.currentTime = 0.85;
           idle2.play().catch(() => {});
@@ -143,32 +136,46 @@ export const TickyAvatar: React.FC<TickyAvatarProps> = ({
     }
   };
 
-  // Sử dụng requestAnimationFrame để pre-roll think_loop trước 200ms
+  // Bắt chính xác thời điểm clip think_in kết thúc để chuyển sang think_loop khép kín
   useEffect(() => {
     if (activeClip !== 'think_in') return;
 
     let rafId: number;
+    let switched = false;
+    let hasStarted = false;
+
     const checkThinkInEnd = () => {
       const v = thinkInRef.current;
       const loop = thinkLoopRef.current;
       if (v && loop && v.duration) {
-        if (v.currentTime >= v.duration - 0.2) {
-          if (!isThinkPreRolling) {
-            setIsThinkPreRolling(true);
-            loop.currentTime = 0;
-            loop.play().catch(() => {});
-          }
+        // Chỉ chuyển sang think_loop sau khi clip think_in đã thực sự bắt đầu tua từ đầu
+        if (v.currentTime < 0.3) {
+          hasStarted = true;
+        }
+
+        if (hasStarted && v.currentTime >= v.duration - 0.04 && !switched) {
+          switched = true;
+          loop.currentTime = 0;
+          loop.play().catch(() => {});
+          setActiveClip('think_loop');
         }
       }
-      rafId = requestAnimationFrame(checkThinkInEnd);
+      if (!switched) {
+        rafId = requestAnimationFrame(checkThinkInEnd);
+      }
     };
 
     rafId = requestAnimationFrame(checkThinkInEnd);
     return () => cancelAnimationFrame(rafId);
-  }, [activeClip, isThinkPreRolling]);
+  }, [activeClip]);
 
+  // Fallback đảm bảo khi clip think_in chạm mốc cuối
   const handleThinkInEnded = () => {
-    setIsThinkPreRolling(false);
+    const loop = thinkLoopRef.current;
+    if (loop) {
+      loop.currentTime = 0;
+      loop.play().catch(() => {});
+    }
     setActiveClip('think_loop');
   };
 
@@ -228,7 +235,7 @@ export const TickyAvatar: React.FC<TickyAvatarProps> = ({
         }`}
       />
 
-      {/* 4. Think In (Đưa tay lên cằm, 0.9s) */}
+      {/* 4. Think In (Đưa tay lên cằm 2.25s) */}
       <video
         ref={thinkInRef}
         src="/mascot/ticky_think_in.webm"
@@ -236,12 +243,12 @@ export const TickyAvatar: React.FC<TickyAvatarProps> = ({
         playsInline
         preload="auto"
         onEnded={handleThinkInEnded}
-        className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-200 ${
-          activeClip === 'think_in' ? 'opacity-100 z-20' : 'opacity-0 z-0'
+        className={`absolute inset-0 w-full h-full object-contain ${
+          activeClip === 'think_in' ? 'opacity-100 z-20' : 'opacity-0 z-0 pointer-events-none'
         }`}
       />
 
-      {/* 5. Think Loop (Giữ tay trên cằm, đảo mắt suy nghĩ) */}
+      {/* 5. Think Loop (Vòng lặp suy nghĩ khép kín 1.625s) */}
       <video
         ref={thinkLoopRef}
         src="/mascot/ticky_think_loop.webm"
@@ -249,10 +256,8 @@ export const TickyAvatar: React.FC<TickyAvatarProps> = ({
         muted
         playsInline
         preload="auto"
-        className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-200 ${
-          activeClip === 'think_loop' || (activeClip === 'think_in' && isThinkPreRolling)
-            ? 'opacity-100 z-10'
-            : 'opacity-0 z-0'
+        className={`absolute inset-0 w-full h-full object-contain ${
+          activeClip === 'think_loop' ? 'opacity-100 z-20' : 'opacity-0 z-0 pointer-events-none'
         }`}
       />
     </div>

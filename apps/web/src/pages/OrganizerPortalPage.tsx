@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Copy, RefreshCw, Plus, RotateCcw, Check, Ticket, KeyRound, Activity, Sliders, ScanLine, AlertCircle, Minus, Eye } from 'lucide-react';
+import { Copy, RefreshCw, Plus, RotateCcw, Check, Ticket, KeyRound, Activity, Sliders, ScanLine, AlertCircle, Minus, Eye, Image as ImageIcon } from 'lucide-react';
 import { useUIStore } from '../stores/uiStore';
 import GateScanTab from '../components/organizer/GateScanTab';
+import EventMediaTab from '../components/organizer/EventMediaTab';
 import { AiVectorInspectionModal } from '../components/organizer/AiVectorInspectionModal';
 import {
   getMockOrganizerApiBase,
@@ -37,7 +38,7 @@ interface MockOtpDto {
 
 export const OrganizerPortalPage: React.FC = () => {
   const { showToast } = useUIStore();
-  const [activeTab, setActiveTab] = useState<'security' | 'inventory' | 'gate'>('security');
+  const [activeTab, setActiveTab] = useState<'security' | 'inventory' | 'gate' | 'media'>('security');
 
   // Inventory state
   const [tickets, setTickets] = useState<MockTicketDto[]>([]);
@@ -313,7 +314,7 @@ export const OrganizerPortalPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#06090e] text-[#e2e8f0] pt-24 pb-16 px-4 sm:px-6 md:px-8 font-sans selection:bg-[#FF5A36] selection:text-white">
+    <div className="min-h-screen bg-[#06090e] text-[#e2e8f0] pt-6 sm:pt-8 pb-16 px-4 sm:px-6 md:px-8 font-sans selection:bg-[#FF5A36] selection:text-white">
       <div className="max-w-6xl mx-auto space-y-6">
         
         {/* Top Header */}
@@ -381,6 +382,17 @@ export const OrganizerPortalPage: React.FC = () => {
           >
             <ScanLine className="w-4 h-4" />
             <span>Gate Check-in</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('media')}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+              activeTab === 'media'
+                ? 'bg-[#FF5A36] text-white shadow-lg shadow-[#FF5A36]/20'
+                : 'bg-white/5 text-slate-400 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <ImageIcon className="w-4 h-4" />
+            <span>Event Posters &amp; Media</span>
           </button>
         </div>
 
@@ -929,6 +941,9 @@ export const OrganizerPortalPage: React.FC = () => {
 
         {/* TAB 3: GATE CHECK-IN (US-9.4) */}
         {activeTab === 'gate' && <GateScanTab apiBase={ORGANIZER_API} />}
+
+        {/* TAB 4: EVENT POSTERS & MEDIA DASHBOARD */}
+        {activeTab === 'media' && <EventMediaTab />}
 
         {/* 11D Feature Vector & Decision Inspector Modal (SCRUM-399) */}
         <AiVectorInspectionModal
