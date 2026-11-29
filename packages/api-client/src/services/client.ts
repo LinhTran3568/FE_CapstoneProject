@@ -27,7 +27,7 @@ export const getApiBaseUrl = (): string => {
     // Ignore env error
   }
 
-  return 'http://localhost:5000/api/v1';
+  return '';
 };
 
 export const API_CONFIG = {
