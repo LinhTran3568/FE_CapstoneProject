@@ -221,7 +221,7 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
       <div className="relative w-full max-w-md bg-[#111622] border border-white/10 rounded-2xl shadow-2xl p-6 space-y-4">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 pb-4">
-          {import.meta.env.DEV && <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-[#4cd7f6]/10 flex items-center justify-center text-[#4cd7f6] shrink-0">
               <ShieldCheck className="w-5 h-5" />
             </div>
@@ -234,7 +234,7 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
                 </div>
               )}
             </div>
-          </div>}
+          </div>
           <button
             onClick={onClose}
             className="text-slate-400 hover:text-white transition-colors p-1 rounded-lg hover:bg-white/5"
@@ -306,25 +306,29 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
 
         {/* Footer Actions */}
         <div className="pt-2 flex items-center justify-between border-t border-white/5">
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={handleSimulatePass}
-              disabled={isVerifying || cooldownSeconds > 0}
-              className="text-[11px] text-slate-500 hover:text-slate-300 disabled:opacity-30 transition-colors font-mono cursor-pointer"
-            >
-              Simulate Pass (Dev)
-            </button>
-            <span className="text-white/10">|</span>
-            <button
-              type="button"
-              onClick={() => handleFailChallenge()}
-              disabled={isVerifying || cooldownSeconds > 0}
-              className="text-[11px] text-rose-400/80 hover:text-rose-300 disabled:opacity-30 transition-colors font-mono cursor-pointer"
-            >
-              Simulate Fail (Dev)
-            </button>
-          </div>
+          {import.meta.env.DEV ? (
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleSimulatePass}
+                disabled={isVerifying || cooldownSeconds > 0}
+                className="text-[11px] text-slate-500 hover:text-slate-300 disabled:opacity-30 transition-colors font-mono cursor-pointer"
+              >
+                Simulate Pass (Dev)
+              </button>
+              <span className="text-white/10">|</span>
+              <button
+                type="button"
+                onClick={() => handleFailChallenge()}
+                disabled={isVerifying || cooldownSeconds > 0}
+                className="text-[11px] text-rose-400/80 hover:text-rose-300 disabled:opacity-30 transition-colors font-mono cursor-pointer"
+              >
+                Simulate Fail (Dev)
+              </button>
+            </div>
+          ) : (
+            <div />
+          )}
 
           <div className="flex items-center gap-2">
             <button
