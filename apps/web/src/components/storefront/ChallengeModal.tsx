@@ -42,9 +42,11 @@ declare global {
   }
 }
 
-// Official test keys (always pass on localhost)
-const TURNSTILE_SITE_KEY = '1x00000000000000000000AA';
-const RECAPTCHA_SITE_KEY = '6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI';
+// Official provider test keys are allowed only during local development.
+const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY
+  || (import.meta.env.DEV ? '1x00000000000000000000AA' : '');
+const RECAPTCHA_SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY
+  || (import.meta.env.DEV ? '6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI' : '');
 
 const getCooldownSeconds = (fails: number) => {
   if (fails <= 0) return 0;
@@ -102,6 +104,11 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
   useEffect(() => {
     if (!isOpen || cooldownSeconds > 0) return;
     const cloudflare = activeProvider === 'turnstile';
+    const siteKey = cloudflare ? TURNSTILE_SITE_KEY : RECAPTCHA_SITE_KEY;
+    if (!siteKey) {
+      setWidgetError('Dịch vụ xác thực chưa được cấu hình. Vui lòng liên hệ hỗ trợ.');
+      return;
+    }
     const container = cloudflare ? turnstileContainerRef.current : recaptchaContainerRef.current;
     if (!container) return;
     const mount = document.createElement('div');
@@ -133,14 +140,14 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
       try {
         if (cloudflare && window.turnstile) {
           turnstileId = window.turnstile.render(mount, {
-            sitekey: TURNSTILE_SITE_KEY, theme: 'dark', callback: answer, 'error-callback': onError,
+            sitekey: siteKey, theme: 'dark', callback: answer, 'error-callback': onError,
           });
         } else if (!cloudflare && window.grecaptcha) {
           window.grecaptcha.ready(() => {
             if (disposed || !window.grecaptcha || cooldownSeconds > 0) return;
             try {
               googleId = window.grecaptcha.render(mount, {
-                sitekey: RECAPTCHA_SITE_KEY, theme: 'light', callback: answer, 'error-callback': onError,
+                sitekey: siteKey, theme: 'light', callback: answer, 'error-callback': onError,
               });
             } catch { onError(); }
           });
@@ -214,7 +221,7 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
       <div className="relative w-full max-w-md bg-[#111622] border border-white/10 rounded-2xl shadow-2xl p-6 space-y-4">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 pb-4">
-          <div className="flex items-center gap-2.5">
+          {import.meta.env.DEV && <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-[#4cd7f6]/10 flex items-center justify-center text-[#4cd7f6] shrink-0">
               <ShieldCheck className="w-5 h-5" />
             </div>
@@ -227,7 +234,7 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
                 </div>
               )}
             </div>
-          </div>
+          </div>}
           <button
             onClick={onClose}
             className="text-slate-400 hover:text-white transition-colors p-1 rounded-lg hover:bg-white/5"
