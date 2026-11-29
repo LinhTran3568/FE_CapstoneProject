@@ -52,6 +52,7 @@ export default function LoginScreen() {
   const [request, response, promptAsync] = Google.useAuthRequest({
     clientId: GOOGLE_WEB_CLIENT_ID,
     webClientId: GOOGLE_WEB_CLIENT_ID,
+    androidClientId: GOOGLE_ANDROID_CLIENT_ID,
     responseType: ResponseType.IdToken,
     redirectUri: GOOGLE_REDIRECT_URI,
     scopes: ['openid', 'profile', 'email'],
