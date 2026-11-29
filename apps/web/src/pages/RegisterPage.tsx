@@ -279,12 +279,8 @@ export const RegisterPage: React.FC = () => {
           </div>
 
           {/* Google Sign-Up Button */}
-          <div className="w-full flex justify-center py-1">
-            {isGoogleLoading ? (
-              <div className="py-3 text-xs text-[#A3A8B3] animate-pulse font-display">
-                Verifying Google Credentials...
-              </div>
-            ) : (
+          <div className="w-full flex flex-col items-center justify-center gap-2 py-1" aria-busy={isGoogleLoading}>
+            <div className={isGoogleLoading ? 'pointer-events-none opacity-50' : ''}>
               <GoogleLogin
                 onSuccess={handleGoogleSuccess}
                 onError={handleGoogleError}
@@ -295,6 +291,11 @@ export const RegisterPage: React.FC = () => {
                 text="signup_with"
                 locale="en"
               />
+            </div>
+            {isGoogleLoading && (
+              <div className="text-xs text-[#A3A8B3] animate-pulse font-display">
+                Verifying Google Credentials...
+              </div>
             )}
           </div>
 
