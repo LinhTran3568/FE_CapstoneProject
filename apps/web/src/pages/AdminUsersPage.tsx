@@ -104,13 +104,14 @@ export const AdminUsersPage: React.FC = () => {
 
         // Ensure current active user session is present
         if (currentAuthUser?.id && !mappedList.some((u) => u.id === currentAuthUser.id)) {
+          const { role, roleLabel } = mapRole(currentAuthUser.role || 'ADMIN');
           mappedList.unshift({
             id: currentAuthUser.id,
-            fullName: currentAuthUser.fullName || 'Administrator',
-            email: currentAuthUser.email || 'admin@ticketshield.vn',
-            phoneNumber: currentAuthUser.phoneNumber || '0909999999',
-            role: 'ADMIN',
-            roleLabel: 'Super Admin',
+            fullName: currentAuthUser.fullName || (role === 'MODERATOR' ? 'Support Moderator' : 'Administrator'),
+            email: currentAuthUser.email || '—',
+            phoneNumber: currentAuthUser.phoneNumber || '—',
+            role,
+            roleLabel,
             isActive: true,
             isVerified: true,
             trustScore: 100,
