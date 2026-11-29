@@ -32,6 +32,7 @@
   "author": "TicketShield AI Team",
   "license": "MIT",
   "devDependencies": {
+    "@expo/config-plugins": "~7.8.0",
     "concurrently": "^10.0.6"
   }
 }
