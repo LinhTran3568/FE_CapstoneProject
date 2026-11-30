@@ -37,12 +37,11 @@ const entryPayload = (ticket: PurchasedTicketDto) =>
 /** Returns true if the payload is a base64-encoded PNG/image data URL */
 const isBase64Image = (value: string) => value.startsWith('data:image/');
 
+const ENTRY_READY_STATUSES = new Set(['VALID', 'IN_ESCROW']);
+
 const canShowEntryQr = (ticket: PurchasedTicketDto) => {
   const status = (ticket.status || '').trim().toUpperCase();
-  if (status === 'PENDING_PAYMENT' || status === 'REFUNDED' || status === 'REFUNDQUEUED' || status === 'USED') {
-    return false;
-  }
-  return Boolean(ticket.qrCodeImageUrl || ticket.qrCodeData || ticket.ticketPassCode);
+  return ENTRY_READY_STATUSES.has(status) && Boolean(ticket.qrCodeImageUrl || ticket.qrCodeData || ticket.ticketPassCode);
 };
 
 const getDisputeStatusBadge = (ticket: PurchasedTicketDto) => {
@@ -61,11 +60,32 @@ const getDisputeStatusBadge = (ticket: PurchasedTicketDto) => {
       dotClass: 'bg-rose-400',
     };
   }
+  if (status === 'LOCKED_FOR_RESALE') {
+    return {
+      label: 'LISTED FOR RESALE · QR LOCKED',
+      classes: 'bg-black/80 text-violet-300 border border-violet-400/50 backdrop-blur-md shadow-sm',
+      dotClass: 'bg-violet-400',
+    };
+  }
   if (status === 'REFUNDED') {
     return {
       label: 'REFUNDED',
       classes: 'bg-black/80 text-indigo-300 border border-indigo-400/50 backdrop-blur-md shadow-sm',
       dotClass: 'bg-indigo-400',
+    };
+  }
+  if (status === 'TRANSFERRED') {
+    return {
+      label: 'SOLD · TRANSFERRED',
+      classes: 'bg-black/80 text-sky-300 border border-sky-400/50 backdrop-blur-md shadow-sm',
+      dotClass: 'bg-sky-400',
+    };
+  }
+  if (status === 'CANCELLED' || status === 'EXPIRED') {
+    return {
+      label: status,
+      classes: 'bg-black/80 text-slate-300 border border-slate-400/40 backdrop-blur-md shadow-sm',
+      dotClass: 'bg-slate-400',
     };
   }
   return null;
@@ -457,11 +477,28 @@ const OfficialTicketPassCard: React.FC<OfficialTicketPassCardProps> = ({ ticket,
   const [copied, setCopied] = useState(false);
   const disputeBadge = getDisputeStatusBadge(ticket);
   const zoneStyle = getZoneStyle(ticket.seatZone || ticket.tierName || '');
+  const normalizedStatus = (ticket.status || '').trim().toUpperCase();
   const hasQr = canShowEntryQr(ticket);
-  const isUsed = (ticket.status || '').trim().toUpperCase() === 'USED';
-  const isRefunded = (ticket.status || '').trim().toUpperCase() === 'REFUNDED';
+  const isUsed = normalizedStatus === 'USED';
+  const isRefunded = normalizedStatus === 'REFUNDED';
+  const isTransferred = normalizedStatus === 'TRANSFERRED';
+  const isCancelled = normalizedStatus === 'CANCELLED';
+  const isExpired = normalizedStatus === 'EXPIRED';
+  const isListedForResale = normalizedStatus === 'LOCKED_FOR_RESALE';
+  const isInactive = isTransferred || isCancelled || isExpired || isRefunded || isUsed;
   const hasDispute = Boolean(ticket.disputeId);
-  const code = ticket.ticketPassCode || (hasQr ? entryPayload(ticket) : '');
+  const code = hasQr ? ticket.ticketPassCode || entryPayload(ticket) : '';
+  const unavailableCodeLabel = isTransferred
+    ? 'TRANSFERRED'
+    : isCancelled
+      ? 'CANCELLED'
+      : isExpired
+        ? 'EXPIRED'
+        : isListedForResale
+          ? 'LISTED'
+        : isUsed
+          ? 'USED'
+          : '—';
   const backdropUrl = ticket.eventBannerUrl || getEventBackdrop(ticket.eventName);
   const formattedDate = ticket.eventStartAt ? formatEventDateTime(ticket.eventStartAt) : 'Date & Time Announced by Organizer';
 
@@ -483,7 +520,11 @@ const OfficialTicketPassCard: React.FC<OfficialTicketPassCardProps> = ({ ticket,
   return (
     <div
       id={`my-ticket-card-${ticket.escrowId || ticket.listingId}`}
-      className="group relative isolate w-full min-h-[200px] flex items-stretch rounded-2xl bg-[#0a0c10] border border-white/10 hover:border-[#FF5A36] shadow-[0_8px_24px_rgba(0,0,0,0.7)] hover:shadow-[0_12px_36px_rgba(255,90,54,0.2)] hover:-translate-y-1 transition-[border-color,box-shadow,transform] duration-200 ease-out select-none cursor-pointer overflow-hidden"
+      className={`group relative isolate w-full min-h-[200px] flex items-stretch rounded-2xl bg-[#0a0c10] border shadow-[0_8px_24px_rgba(0,0,0,0.7)] transition-[border-color,box-shadow,transform,opacity] duration-200 ease-out select-none overflow-hidden ${
+        isInactive
+          ? 'border-white/5 opacity-75 cursor-default'
+          : 'border-white/10 hover:border-[#FF5A36] hover:shadow-[0_12px_36px_rgba(255,90,54,0.2)] hover:-translate-y-1 cursor-pointer'
+      }`}
       onClick={() => {
         if (hasQr) onViewQr();
       }}
@@ -495,7 +536,9 @@ const OfficialTicketPassCard: React.FC<OfficialTicketPassCardProps> = ({ ticket,
           <img
             src={backdropUrl}
             alt={ticket.eventName}
-            className="w-full h-full object-cover object-center contrast-125 saturate-110 transition-transform duration-300 ease-out group-hover:scale-105 opacity-70"
+            className={`w-full h-full object-cover object-center contrast-125 transition-transform duration-300 ease-out ${
+              isInactive ? 'grayscale saturate-0 opacity-35' : 'saturate-110 group-hover:scale-105 opacity-70'
+            }`}
             loading="lazy"
             onError={(e) => {
               e.currentTarget.onerror = null;
@@ -590,7 +633,8 @@ const OfficialTicketPassCard: React.FC<OfficialTicketPassCardProps> = ({ ticket,
               <div className="flex items-center gap-1 shrink-0">
                 <User className="w-3 h-3 text-[#10b981] shrink-0" />
                 <span className="font-medium text-zinc-300">
-                  Pass Holder: <span className="text-[#10b981] font-semibold">{ticket.recipientName}</span>
+                  {isTransferred ? 'Former Holder' : 'Pass Holder'}:{' '}
+                  <span className="text-[#10b981] font-semibold">{ticket.recipientName}</span>
                 </span>
               </div>
             )}
@@ -653,7 +697,7 @@ const OfficialTicketPassCard: React.FC<OfficialTicketPassCardProps> = ({ ticket,
             className="px-1.5 py-0.5 rounded bg-slate-300/80 border border-slate-400/50 flex items-center gap-1 cursor-pointer hover:bg-slate-300 transition-colors min-w-0 shrink"
           >
             <span className="font-mono text-[9.5px] sm:text-[10.5px] font-bold tracking-tight text-slate-800 truncate max-w-[130px] sm:max-w-[150px]">
-              {code || (isRefunded ? '—' : 'ISSUING...')}
+              {code || (isInactive || isUsed ? unavailableCodeLabel : 'ISSUING...')}
             </span>
             {code ? (
               copied ? (
@@ -679,7 +723,7 @@ const OfficialTicketPassCard: React.FC<OfficialTicketPassCardProps> = ({ ticket,
         {/* Stub Middle: Amount Paid */}
         <div className="my-auto py-1">
           <div className="text-[9px] font-bold tracking-wider text-slate-500 uppercase mb-0.5">
-            AMOUNT PAID
+            {isTransferred ? 'ORIGINAL AMOUNT PAID' : 'AMOUNT PAID'}
           </div>
           <div className="flex items-baseline">
             <span className="text-[17px] sm:text-[20px] font-extrabold tracking-tight text-slate-900 leading-none">
@@ -691,7 +735,23 @@ const OfficialTicketPassCard: React.FC<OfficialTicketPassCardProps> = ({ ticket,
 
         {/* Stub Bottom: Action Buttons */}
         <div className="space-y-1.5">
-          {isUsed ? (
+          {isTransferred ? (
+            <div
+              title="This pass was sold and transferred to its new owner. The old QR is no longer valid."
+              className="w-full min-h-9 py-2 px-1 bg-sky-100 border border-sky-400/60 text-sky-900 rounded-xl font-bold text-[9px] sm:text-[10px] tracking-wide uppercase flex items-center justify-center gap-1 text-center select-none"
+            >
+              <Check className="w-3.5 h-3.5 shrink-0" />
+              <span>Transferred to Buyer</span>
+            </div>
+          ) : isListedForResale ? (
+            <div
+              title="The entry QR is locked while this ticket is listed for resale. Cancel the listing to restore it."
+              className="w-full min-h-9 py-2 px-1 bg-violet-100 border border-violet-400/60 text-violet-900 rounded-xl font-bold text-[9px] sm:text-[10px] tracking-wide uppercase flex items-center justify-center gap-1 text-center select-none"
+            >
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+              <span>QR Locked While Listed</span>
+            </div>
+          ) : isUsed ? (
             <div
               title="This ticket has already been checked in and its entry QR is locked."
               className="w-full min-h-9 py-2 px-1 bg-amber-100 border border-amber-400/60 text-amber-900 rounded-xl font-bold text-[9px] sm:text-[10px] tracking-wide uppercase flex items-center justify-center gap-1 whitespace-nowrap select-none"
@@ -712,7 +772,11 @@ const OfficialTicketPassCard: React.FC<OfficialTicketPassCardProps> = ({ ticket,
               <span>{isCombo ? `VIEW QRS (${totalTicketsCount})` : 'VIEW ENTRY QR'}</span>
               <span className="transition-transform duration-150 group-hover/btn:translate-x-0.5">→</span>
             </button>
-          ) : isRefunded ? null : (
+          ) : isRefunded || isCancelled || isExpired ? (
+            <div className="w-full min-h-9 py-2 px-1 bg-slate-200 border border-slate-400 text-slate-700 rounded-xl font-bold text-[9px] sm:text-[10px] tracking-wide uppercase flex items-center justify-center text-center select-none">
+              <span>{isRefunded ? 'Refunded' : isCancelled ? 'Cancelled' : 'Expired'}</span>
+            </div>
+          ) : (
             <button
               type="button"
               disabled
@@ -740,9 +804,9 @@ const OfficialTicketPassCard: React.FC<OfficialTicketPassCardProps> = ({ ticket,
               <ShieldAlert className="w-3 h-3 text-amber-700 shrink-0" />
               <span>Buyer Disputed</span>
             </div>
-          ) : ticket.status === 'USED' || isUsed ? null : ticket.disputeWaived ? (
+          ) : isUsed || isInactive ? null : ticket.disputeWaived ? (
             <div className="w-full py-1 px-1.5 bg-slate-100 border border-slate-300 text-slate-500 font-bold text-[9.5px] sm:text-[10px] tracking-tight rounded-lg flex items-center justify-center gap-1 text-center select-none" title="This ticket was listed for resale. Dispute rights are waived.">
-              <span>RESOLD — DISPUTE WAIVED</span>
+              <span>{isListedForResale ? 'LISTED FOR RESALE' : 'RESALE'} — DISPUTE WAIVED</span>
             </div>
           ) : (
             ticket.escrowId &&

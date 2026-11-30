@@ -17,13 +17,23 @@ const getMockTicketsApiBase = (): string => {
 const isValidEntryPass = (ticket: MockTicketDto) =>
   (ticket.status || '').trim().toUpperCase() === 'VALID';
 
-// These are admission states owned by the organizer. Listing lifecycle states
-// such as LOCKED_FOR_RESALE and TRANSFERRED belong to the seller's old ticket
-// and must never replace a buyer pass status in the wallet.
-type GatePassStatus = 'VALID' | 'USED' | 'EXPIRED';
+// Organizer-owned terminal states must reach the wallet so an old seller pass
+// can no longer be opened after ownership has been transferred or cancelled.
+type GatePassStatus =
+  | 'VALID'
+  | 'LOCKED_FOR_RESALE'
+  | 'USED'
+  | 'EXPIRED'
+  | 'TRANSFERRED'
+  | 'CANCELLED';
 
 const isGatePassStatus = (status: string): status is GatePassStatus =>
-  status === 'VALID' || status === 'USED' || status === 'EXPIRED';
+  status === 'VALID' ||
+  status === 'LOCKED_FOR_RESALE' ||
+  status === 'USED' ||
+  status === 'EXPIRED' ||
+  status === 'TRANSFERRED' ||
+  status === 'CANCELLED';
 
 export const mockTicketsApi = {
   /**
