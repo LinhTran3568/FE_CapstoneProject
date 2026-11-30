@@ -1,9 +1,10 @@
 import React from 'react';
 import { Building2, ExternalLink, Ticket, ArrowLeftRight } from 'lucide-react';
-import { getMainMarketplaceUrl } from '../../utils/subdomain';
+import { getMainMarketplaceUrl, getPrimaryStoreUrl } from '../../utils/subdomain';
 
 export const OrganizerNavbar: React.FC = () => {
   const mainMarketplaceUrl = getMainMarketplaceUrl();
+  const primaryStoreUrl = getPrimaryStoreUrl();
 
   return (
     <header className="sticky top-0 z-40 w-full h-16 bg-[#080C14]/95 border-b border-white/10 backdrop-blur-xl px-4 sm:px-6 flex items-center justify-between select-none">
@@ -28,7 +29,7 @@ export const OrganizerNavbar: React.FC = () => {
       <div className="flex items-center gap-2 sm:gap-3">
         {/* Quick link to Primary Storefront */}
         <a
-          href="/storefront"
+          href={primaryStoreUrl}
           className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-mono font-medium transition-colors"
           title="Open Primary Ticket Store"
         >

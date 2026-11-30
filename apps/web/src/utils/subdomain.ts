@@ -53,3 +53,13 @@ export const getMainMarketplaceUrl = (): string => {
 
   return '/';
 };
+
+/**
+ * Returns the Primary Store URL on the main customer-facing domain.
+ * Organizer routes are isolated, so /storefront must not be opened on the
+ * organizer subdomain.
+ */
+export const getPrimaryStoreUrl = (): string => {
+  const mainMarketplaceUrl = getMainMarketplaceUrl();
+  return `${mainMarketplaceUrl.replace(/\/$/, '')}/storefront`;
+};
