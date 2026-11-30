@@ -1,0 +1,67 @@
+import { formatPrice } from './format';
+
+export interface PayoutInfo {
+  type?: 'BUY' | 'SELL';
+  escrowStatus?: string | null;
+  /** When the held money goes to the seller by itself */
+  unlockAt?: string | null;
+  /** VND the seller receives */
+  netPayout?: number | null;
+  payoutCode?: string | null;
+}
+
+export interface PayoutLine {
+  tone: 'warning' | 'success' | 'danger';
+  text: string;
+  /** The text changes every second */
+  ticking: boolean;
+}
+
+/** HH:MM:SS, hours may go past 24. */
+export function formatReleaseCountdown(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const part = (value: number) => String(value).padStart(2, '0');
+  return `${part(Math.floor(safe / 3600))}:${part(Math.floor((safe % 3600) / 60))}:${part(safe % 60)}`;
+}
+
+/** One line about where the money of an order is. `null` when there is nothing to say. */
+export function payoutLine(info: PayoutInfo, now: Date): PayoutLine | null {
+  const isSeller = info.type === 'SELL';
+  const amount = isSeller && info.netPayout ? `${formatPrice(info.netPayout)} ` : '';
+  const sending: PayoutLine = {
+    tone: 'warning',
+    text: isSeller ? `Payout ${amount}is being sent...` : 'Releasing payment to the seller...',
+    ticking: false,
+  };
+
+  switch (info.escrowStatus) {
+    case 'Locked': {
+      const unlockAt = info.unlockAt ? new Date(info.unlockAt).getTime() : NaN;
+      if (Number.isNaN(unlockAt)) return { tone: 'warning', text: 'Payment held in escrow', ticking: false };
+      const seconds = (unlockAt - now.getTime()) / 1000;
+      if (seconds <= 0) return sending;
+      const countdown = formatReleaseCountdown(seconds);
+      return {
+        tone: 'warning',
+        text: isSeller ? `Payout ${amount}in ${countdown}` : `Payment held. Released to the seller in ${countdown}`,
+        ticking: true,
+      };
+    }
+    case 'Releasing':
+      return sending;
+    case 'Released':
+      return {
+        tone: 'success',
+        text: isSeller
+          ? `Payout ${amount}sent${info.payoutCode ? ` · ${info.payoutCode}` : ''}`
+          : 'Payment released to the seller',
+        ticking: false,
+      };
+    case 'Disputed':
+      return { tone: 'danger', text: 'Payment frozen while the dispute is reviewed', ticking: false };
+    case 'Refunded':
+      return { tone: 'danger', text: 'Payment refunded to the buyer', ticking: false };
+    default:
+      return null;
+  }
+}

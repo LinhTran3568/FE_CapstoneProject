@@ -30,6 +30,7 @@ import {
   DisputeProgressDrawer,
   type DisputeProgressTarget,
 } from '../components/dispute/DisputeProgressDrawer';
+import { blockedPassLabel, firstUsableIndex } from '../utils/purchasedPass';
 
 
 /** Returns true if the payload is a base64-encoded PNG/image data URL */
@@ -398,7 +399,10 @@ export const MyTicketsPage: React.FC = () => {
 
       {/* Entry QR Modal */}
       {qrTicket && (
-        <EntryQrModal ticket={qrTicket} onClose={() => setQrTicket(null)} />
+        <EntryQrModal
+          ticket={tickets.find((ticket) => ticket.escrowId === qrTicket.escrowId) ?? qrTicket}
+          onClose={() => setQrTicket(null)}
+        />
       )}
 
       {/* Dispute Submission Modal */}
@@ -855,16 +859,30 @@ const EntryQrModal: React.FC<EntryQrModalProps> = ({ ticket, onClose }) => {
   const showToast = useUIStore((state) => state.showToast);
   const [copied, setCopied] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
-  const [selectedTicketIndex, setSelectedTicketIndex] = useState(0);
+  const [selectedTicketIndex, setSelectedTicketIndex] = useState(() => firstUsableIndex(ticket.bundleItems ?? []));
 
   const isCombo = Boolean((ticket.bundleTotalTickets && ticket.bundleTotalTickets >= 2) || (ticket.bundleItems && ticket.bundleItems.length >= 2));
 
-  const items = getEntryPasses(ticket);
+  // Chỉ hiển thị vé có dữ liệu thật từ BE. Không sinh mã "-T1/-T2" hay ghép seat giả:
+  // nếu BE chưa trả bundleItems thì hiển thị đúng 1 vé đang có.
+  const items = ((ticket.bundleItems && ticket.bundleItems.length > 0)
+    ? ticket.bundleItems
+    : [
+        {
+          listingId: ticket.listingId,
+          ticketCode: ticket.ticketPassCode || '',
+          status: ticket.status,
+          seatZone: ticket.seatZone || '',
+          qrCodeData: ticket.qrCodeData,
+          qrCodeImageUrl: ticket.qrCodeImageUrl,
+        },
+      ]).map((item, index) => ({ ...item, position: index + 1 }));
   const totalCount = items.length;
 
   const currentItem = items[selectedTicketIndex] || items[0];
-  const payload = currentItem?.qrCodeData || currentItem?.ticketCode || '';
-  const code = currentItem?.ticketCode || (isBase64Image(payload) ? '' : payload);
+  const blockedLabel = blockedPassLabel(currentItem.status);
+  const payload = currentItem.qrCodeData || currentItem.ticketCode || ticket.qrCodeImageUrl || ticket.qrCodeData || ticket.ticketPassCode || '';
+  const code = currentItem.ticketCode || (isBase64Image(payload) ? '' : payload);
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
@@ -1002,6 +1020,7 @@ const EntryQrModal: React.FC<EntryQrModalProps> = ({ ticket, onClose }) => {
                   }`}
                 >
                   Ticket #{item.position}
+                  {blockedPassLabel(item.status) && <span className="font-normal opacity-80"> · {blockedPassLabel(item.status)}</span>}
                 </button>
               ))}
             </div>
@@ -1011,7 +1030,12 @@ const EntryQrModal: React.FC<EntryQrModalProps> = ({ ticket, onClose }) => {
         {/* Official QR Code Box — Renders real QR for selected ticket */}
         <div className="flex flex-col items-center justify-center gap-3 py-1">
           <div className="p-4 bg-white rounded-2xl shadow-xl border-4 border-white inline-block">
-            {currentItem.qrCodeImageUrl ? (
+            {blockedLabel ? (
+              <div className="w-[200px] h-[200px] rounded-lg bg-slate-100 flex flex-col items-center justify-center gap-2 text-slate-700">
+                <Check className="w-10 h-10" />
+                <span className="text-sm font-bold uppercase tracking-wide">{blockedLabel}</span>
+              </div>
+            ) : currentItem.qrCodeImageUrl ? (
               <img
                 src={currentItem.qrCodeImageUrl}
                 alt={`Official Ticket #${currentItem.position} QR Code`}
@@ -1035,7 +1059,7 @@ const EntryQrModal: React.FC<EntryQrModalProps> = ({ ticket, onClose }) => {
           </div>
 
           {/* Ticket Pass Code with Copy */}
-          {code && (
+          {code && !blockedLabel && (
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#080B10] border border-white/10">
               <span className="text-xs font-mono font-bold text-[#FF573D] tracking-wider">
                 {code}
@@ -1052,7 +1076,7 @@ const EntryQrModal: React.FC<EntryQrModalProps> = ({ ticket, onClose }) => {
           )}
 
           <p className="text-xs text-[#94A3B8] max-w-xs leading-relaxed">
-            {isCombo ? `Show this QR code for Ticket #${currentItem.position} at gate check-in.` : 'Show this official QR code to event staff at the gate for rapid scanner check-in.'}
+            {blockedLabel ? 'This ticket can no longer be used for entry.' : isCombo ? `Show this QR code for Ticket #${currentItem.position} at gate check-in.` : 'Show this official QR code to event staff at the gate for rapid scanner check-in.'}
           </p>
         </div>
 
@@ -1061,7 +1085,7 @@ const EntryQrModal: React.FC<EntryQrModalProps> = ({ ticket, onClose }) => {
           <button
             type="button"
             onClick={handleDownloadQr}
-            disabled={isDownloading}
+            disabled={isDownloading || Boolean(blockedLabel)}
             className="flex-1 py-3 px-4 min-h-11 bg-[#FF573D] hover:bg-[#FF7252] text-white font-bold font-display text-xs uppercase tracking-wider rounded-xl shadow-lg shadow-[#FF573D]/25 flex items-center justify-center gap-2 transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer disabled:opacity-50"
           >
             {isDownloading ? (

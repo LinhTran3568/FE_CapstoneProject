@@ -282,6 +282,10 @@ export interface PurchasedTicketDto {
   status: 'VALID' | 'IN_ESCROW' | 'PENDING_PAYMENT' | 'DISPUTED' | string;
   paymentReference?: string | null;
   holdExpiresAt?: string | null;
+  /** Where the money is (Locked, Releasing, Released, Disputed...), unlike `status` which is about the ticket */
+  escrowStatus?: string | null;
+  /** When the held money goes to the seller by itself; only set while it is held */
+  escrowUnlockAt?: string | null;
   recipientName: string;
   recipientEmail: string;
   qrCodeData: string;

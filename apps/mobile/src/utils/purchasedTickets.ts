@@ -1,4 +1,20 @@
-import type { PurchasedTicketDto } from '@ticketshield/types';
+import type { PurchasedTicketDto, PurchasedTicketItemDto } from '@ticketshield/types';
+
+/** Gate statuses that make a pass unusable. */
+const GATE_BLOCKED = new Set(['USED', 'LOCKED_FOR_RESALE', 'EXPIRED', 'TRANSFERRED', 'CANCELLED']);
+
+const isBlocked = (status?: string | null) => GATE_BLOCKED.has((status || '').trim().toUpperCase());
+
+/**
+ * The gate status wins only when it makes the pass unusable. A VALID pass keeps its order status,
+ * otherwise IN_ESCROW and DISPUTED orders look paid out and lose their report button.
+ */
+export const withGateStatus = (ticket: PurchasedTicketDto, gateStatus?: string): PurchasedTicketDto =>
+  gateStatus && isBlocked(gateStatus) ? { ...ticket, status: gateStatus } : ticket;
+
+/** Tickets of a combo that can still be reported: issued, not scanned and not listed for resale. */
+export const reportableItems = (ticket: Pick<PurchasedTicketDto, 'bundleItems'>): PurchasedTicketItemDto[] =>
+  (ticket.bundleItems ?? []).filter((item) => item.ticketCode && !isBlocked(item.status));
 
 /** Expand each backend bundle item into its own ticket pass and QR. */
 export const expandPurchasedTickets = (tickets: PurchasedTicketDto[]): PurchasedTicketDto[] =>

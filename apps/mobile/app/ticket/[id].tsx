@@ -22,8 +22,9 @@ import {
 } from 'lucide-react-native';
 import { theme } from '../../src/theme';
 import type { PurchasedTicketDto } from '@ticketshield/types';
-import { getDisputableTickets, mergePurchasedTicketStatus, mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
-import { expandPurchasedTickets, getIssuedQrImageUrl } from '../../src/utils/purchasedTickets';
+import { getDisputableTickets, mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
+import { expandPurchasedTickets, getIssuedQrImageUrl, withGateStatus } from '../../src/utils/purchasedTickets';
+import { PayoutStatusLine } from '../../src/components/PayoutStatusLine';
 import { FintechButton } from '../../src/components/FintechButton';
 import { formatEventDateTime } from '../../src/utils/format';
 import { styles } from '../../src/styles/ticket-detail.styles';
@@ -59,14 +60,13 @@ export default function TicketDetailScreen() {
     setLoadError(null);
     try {
       const allTickets = expandPurchasedTickets(await resaleListingsApi.getMyPurchasedTickets());
-      const found =
+      let found =
         (allTickets || []).find(
           (t) => t.ticketPassCode === id || t.listingId === id || t.escrowId === id
         ) || null;
       if (found?.ticketPassCode) {
         const liveStatuses = await mockTicketsApi.getTicketStatuses([found.ticketPassCode]);
-        const organizerStatus = liveStatuses.get(found.ticketPassCode);
-        found.status = mergePurchasedTicketStatus(found.status, organizerStatus);
+        found = withGateStatus(found, liveStatuses.get(found.ticketPassCode));
       }
       setTicket(found);
     } catch (error) {
@@ -239,6 +239,8 @@ export default function TicketDetailScreen() {
               </Text>
             </View>
           </View>
+
+          <PayoutStatusLine type="BUY" escrowStatus={ticket.escrowStatus} unlockAt={ticket.escrowUnlockAt} />
 
           <TouchableOpacity style={styles.shareBtn} onPress={handleShare} activeOpacity={0.85}>
             <Share2 size={16} color={theme.colors.text} />

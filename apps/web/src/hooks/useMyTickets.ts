@@ -1,8 +1,9 @@
 import { useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { mergePurchasedTicketStatus, mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
+import { mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
 import type { PurchasedTicketDto } from '@ticketshield/types';
 import { useAuthStore } from '../stores/authStore';
+import { withGateStatuses } from '../utils/purchasedPass';
 
 export const myPurchasedTicketsQueryKey = ['resale-listings', 'my-purchased-tickets'] as const;
 
@@ -47,18 +48,7 @@ export const useMyTickets = ({ includeDisputeHistory = false }: UseMyTicketsOpti
       ]);
       const liveStatuses = await mockTicketsApi.getTicketStatuses(ticketCodes);
 
-      return tickets.map((ticket) => {
-        const bundleItems = ticket.bundleItems?.map((item) => ({
-          ...item,
-          status: mergePurchasedTicketStatus(item.status || ticket.status, liveStatuses.get(item.ticketCode)),
-        }));
-        const organizerStatus = liveStatuses.get(ticket.ticketPassCode);
-        return {
-          ...ticket,
-          status: mergePurchasedTicketStatus(ticket.status, organizerStatus),
-          bundleItems,
-        };
-      });
+      return tickets.map((ticket) => withGateStatuses(ticket, liveStatuses));
     },
     select,
     refetchInterval: 5000,

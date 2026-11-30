@@ -31,8 +31,9 @@ import {
 } from 'lucide-react-native';
 import { theme, fontFamilies } from '../../src/theme';
 import type { PurchasedTicketDto } from '@ticketshield/types';
-import { getDisputableTickets, mergePurchasedTicketStatus, mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
-import { expandPurchasedTickets, getIssuedQrImageUrl } from '../../src/utils/purchasedTickets';
+import { getDisputableTickets, mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
+import { expandPurchasedTickets, getIssuedQrImageUrl, withGateStatus } from '../../src/utils/purchasedTickets';
+import { PayoutStatusLine } from '../../src/components/PayoutStatusLine';
 import { FintechButton } from '../../src/components/FintechButton';
 import { formatEventDate } from '../../src/utils/format';
 import { styles } from '../../src/styles/tickets.styles';
@@ -91,7 +92,7 @@ export default function MobileTicketsScreen() {
   const counts = useMemo(() => {
     const valid = tickets.filter(canOpenPass).length;
     const used = tickets.filter((t) => t.status === 'USED').length;
-    const expired = tickets.filter((t) => t.status !== 'VALID' && t.status !== 'USED').length;
+    const expired = tickets.filter((t) => !canOpenPass(t) && t.status !== 'USED').length;
     return {
       ALL: tickets.length,
       VALID: valid,
@@ -153,10 +154,7 @@ export default function MobileTicketsScreen() {
         passes.map((ticket) => ticket.ticketPassCode)
       );
       setTickets(
-        passes.map((ticket) => {
-          const organizerStatus = liveStatuses.get(ticket.ticketPassCode);
-          return { ...ticket, status: mergePurchasedTicketStatus(ticket.status, organizerStatus) };
-        })
+        passes.map((ticket) => withGateStatus(ticket, liveStatuses.get(ticket.ticketPassCode)))
       );
     } catch (err) {
       const message =
@@ -540,6 +538,12 @@ export default function MobileTicketsScreen() {
                   </View>
                 </View>
 
+                <PayoutStatusLine
+                  type="BUY"
+                  escrowStatus={selectedTicket.escrowStatus}
+                  unlockAt={selectedTicket.escrowUnlockAt}
+                />
+
                 <View style={styles.modalActions}>
                   <TouchableOpacity
                     style={styles.shareBtn}
@@ -645,6 +649,7 @@ export default function MobileTicketsScreen() {
               prev ? { ...prev, status: 'DISPUTED', disputeId } : null
             );
           }
+          void fetchTickets(true);
         }}
       />
     </View>

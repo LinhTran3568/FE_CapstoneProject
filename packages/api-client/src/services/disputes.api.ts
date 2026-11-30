@@ -13,6 +13,8 @@ export interface CreateDisputeRequest {
   reasonCode?: DisputeReasonCode | number;
   ticketCode?: string;
   listingId?: string;
+  /** Faulty tickets of a combo. Leave out to report the whole order. */
+  ticketCodes?: string[];
 }
 
 export interface CreateDisputeResponse {
