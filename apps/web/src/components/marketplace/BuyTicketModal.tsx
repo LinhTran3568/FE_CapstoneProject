@@ -168,7 +168,7 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
       setIsVerifyingManual(false);
       paidHandledRef.current = false;
     }
-  }, [isOpen, listing]);
+  }, [isOpen, listing?.listingId]);
 
   // Keyboard shortcut: Escape to close
   useEffect(() => {
@@ -224,7 +224,7 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
     )
   );
 
-  // Tổng tiền tính trên đúng N listing thật của gói (hoặc 1 vé lẻ nếu mua lẻ).
+  // Calculate the total from the actual listings in the bundle (or one listing for an individual purchase).
   const baseTicketPrice = isBundle && effectiveBundleListings.length > 1
     ? effectiveBundleListings.reduce((sum, l) => sum + l.resalePrice, 0)
     : (isBundle && listing.bundleTotalTickets && listing.bundleTotalTickets >= 2)

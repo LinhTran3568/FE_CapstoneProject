@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   ShieldCheck,
@@ -23,12 +23,20 @@ import { useUIStore } from '../stores/uiStore';
 import { BuyTicketModal } from '../components/marketplace/BuyTicketModal';
 import { SeatAdjacencyBadge } from '../components/ui/SeatAdjacencyBadge';
 import { formatVND, formatEventDateTime } from '../utils/formatters';
+import { useResaleFeeConfig } from '../hooks/useResaleFeeConfig';
 
 export const PrivateListingPage: React.FC = () => {
   const { shareToken } = useParams<{ shareToken: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const { isAuthenticated, user } = useAuthStore();
   const { showToast } = useUIStore();
+  const {
+    config: feeConfig,
+    buyerFeePercent,
+    calcBuyerFee,
+    isLoading: isFeeLoading,
+  } = useResaleFeeConfig();
 
   const [isBuyModalOpen, setIsBuyModalOpen] = useState(false);
 
@@ -72,10 +80,15 @@ export const PrivateListingPage: React.FC = () => {
     ? bundleListings.reduce((sum, item) => sum + item.resalePrice, 0)
     : (listing?.resalePrice || 0) * (isBundle ? bundleCount : 1);
 
+  const buyerPriceBreakdown = calcBuyerFee(totalBundlePrice);
+  const estimatedBuyerFee = buyerPriceBreakdown.buyerFee;
+  const estimatedTotalPayment = buyerPriceBreakdown.totalBuyerPaid;
+  const hasFeeConfig = Boolean(feeConfig);
+
   const handleBuyClick = () => {
     if (!isAuthenticated) {
       showToast('Please sign in to proceed with purchasing this ticket.', 'info');
-      navigate(`/login?returnUrl=/p/${encodeURIComponent(shareToken || '')}`);
+      navigate('/login', { state: { from: location } });
       return;
     }
 
@@ -263,8 +276,9 @@ export const PrivateListingPage: React.FC = () => {
 
               {/* Ticket Details Panel */}
               <div className="bg-[#12161F] border border-white/[0.08] rounded-2xl p-5 space-y-4">
-                <div className="flex items-center justify-between gap-4 flex-wrap">
-                  <div className="space-y-1">
+                <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-5 items-stretch">
+                  <div className="space-y-4 py-1">
+                    <div className="space-y-1">
                     <span className="text-[11px] font-mono text-gray-400 uppercase tracking-wider block">
                       Tier / Seating Zone
                     </span>
@@ -281,20 +295,69 @@ export const PrivateListingPage: React.FC = () => {
                         />
                       )}
                     </div>
-                  </div>
-
-                  <div className="text-right space-y-0.5">
-                    <span className="text-[11px] font-mono text-gray-400 uppercase tracking-wider block">
-                      {isBundle ? `Total Bundle Price (${bundleCount} tickets)` : 'Resale Price'}
-                    </span>
-                    <div className="text-2xl sm:text-3xl font-extrabold text-[#FF5A36] font-display tabular-nums">
-                      {formatVND(totalBundlePrice)}
                     </div>
+
                     {listing.originalPrice > 0 && (
-                      <div className="text-xs text-gray-400 font-mono line-through tabular-nums">
-                        Face value: {formatVND(listing.originalPrice * (isBundle ? bundleCount : 1))}
+                      <div className="inline-flex items-center gap-2 rounded-lg border border-white/[0.06] bg-black/20 px-3 py-2 text-xs text-gray-400 font-mono">
+                        <span>Original face value</span>
+                        <span className="line-through tabular-nums text-gray-300">
+                          {formatVND(listing.originalPrice * (isBundle ? bundleCount : 1))}
+                        </span>
                       </div>
                     )}
+                  </div>
+
+                  <div className="rounded-2xl border border-[#FF5A36]/25 bg-gradient-to-br from-[#FF5A36]/10 via-[#0C1018] to-[#0C1018] p-4 sm:p-5 shadow-[0_16px_50px_rgba(255,90,54,0.08)]">
+                    <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/[0.08]">
+                      <span className="text-[11px] font-mono font-bold text-gray-300 uppercase tracking-[0.14em]">
+                        Payment summary
+                      </span>
+                      <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                    </div>
+
+                    <div className="space-y-2.5 py-3 text-sm">
+                      <div className="flex items-center justify-between gap-4 text-gray-400">
+                        <span>{isBundle ? `Ticket price (${bundleCount})` : 'Ticket price'}</span>
+                        <span className="font-mono font-semibold text-white tabular-nums">
+                          {formatVND(totalBundlePrice)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-4 text-gray-400">
+                        <span>
+                          Platform fee{' '}
+                          {hasFeeConfig && (
+                            <span className="text-amber-400">
+                              {buyerPriceBreakdown.isMinimumApplied ? '(minimum)' : `(${buyerFeePercent}%)`}
+                            </span>
+                          )}
+                        </span>
+                        {isFeeLoading ? (
+                          <span className="h-4 w-16 rounded bg-white/10 animate-pulse" />
+                        ) : hasFeeConfig ? (
+                          <span className="font-mono font-semibold text-amber-400 tabular-nums">
+                            + {formatVND(estimatedBuyerFee)}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-gray-500">At checkout</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="pt-3 border-t border-white/[0.08]">
+                      <div className="flex items-end justify-between gap-4">
+                        <span className="text-xs font-bold text-gray-300 uppercase tracking-wider">Total to pay</span>
+                        {isFeeLoading ? (
+                          <span className="h-8 w-32 rounded-lg bg-white/10 animate-pulse" />
+                        ) : (
+                          <span className="text-2xl sm:text-[28px] leading-none font-extrabold text-[#FF5A36] font-display tabular-nums">
+                            {formatVND(hasFeeConfig ? estimatedTotalPayment : totalBundlePrice)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-3 text-[10px] leading-relaxed text-gray-500">
+                        The platform fee supports secure ticket transfer, payment verification and buyer protection.
+                      </p>
+                    </div>
                   </div>
                 </div>
 
@@ -353,7 +416,7 @@ export const PrivateListingPage: React.FC = () => {
                       ? 'Sold Out'
                       : listing.listingStatus === 'Transacting'
                       ? 'Currently Reserved'
-                      : `Buy Now (${formatVND(totalBundlePrice)})`}
+                      : `Reserve & Pay · ${formatVND(hasFeeConfig ? estimatedTotalPayment : totalBundlePrice)}`}
                   </span>
                 </button>
               </div>

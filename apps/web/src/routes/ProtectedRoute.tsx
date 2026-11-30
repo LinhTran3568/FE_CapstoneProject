@@ -4,6 +4,7 @@ import { useAuthStore } from '../stores/authStore';
 import { UserRole } from '@ticketshield/types';
 import { Loader2 } from 'lucide-react';
 import { isStaffRole, isAdminRole } from '../utils/staffRole';
+import { resolveAuthReturnPath } from '../utils/authReturnPath';
 
 const RouteLoadingScreen: React.FC = () => (
   <div className="min-h-screen bg-[#05070A] flex flex-col items-center justify-center gap-3 text-white">
@@ -74,8 +75,7 @@ export const GuestRoute: React.FC = () => {
       return <Navigate to="/disputes/console" replace />;
     }
 
-    const rawFrom = (location.state as any)?.from;
-    const targetPath = typeof rawFrom === 'string' ? rawFrom : rawFrom?.pathname;
+    const targetPath = resolveAuthReturnPath(location.state, location.search);
     const from = (!targetPath || targetPath === '/sell-ticket' || targetPath === '/sell') ? '/marketplace' : targetPath;
     return <Navigate to={from} replace />;
   }
