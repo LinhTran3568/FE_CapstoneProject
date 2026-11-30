@@ -3,6 +3,17 @@ import { getMockOrganizerBaseUrl } from './organizerStore.api';
 
 const ORGANIZER_DOWN_MESSAGE =
   'MockOrganizer service is unreachable. Unable to load purchased tickets.';
+const ORGANIZER_STATUS_TIMEOUT_MS = 4000;
+
+const fetchWithTimeout = async (url: string): Promise<Response> => {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), ORGANIZER_STATUS_TIMEOUT_MS);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+};
 
 /**
  * Mock tickets are exposed by MockOrganizer's REST API, not by the AntiBot
@@ -45,7 +56,7 @@ export const mockTicketsApi = {
     const results: Array<readonly [string, string] | null> = await Promise.all(
       uniqueCodes.map(async (ticketCode) => {
         try {
-          const response = await fetch(
+          const response = await fetchWithTimeout(
             `${getMockTicketsApiBase()}/mock-tickets/${encodeURIComponent(ticketCode)}`
           );
           if (!response.ok) return null;
