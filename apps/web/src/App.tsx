@@ -8,6 +8,7 @@ import { Footer } from './components/layout/Footer';
 import { QuickActionSpeedDial } from './components/layout/QuickActionSpeedDial';
 import { AiTicketCopilot } from './components/copilot/AiTicketCopilot';
 import { AppRoutes } from './routes/AppRoutes';
+import { isOrganizerSubdomain } from './utils/subdomain';
 import { useUIStore } from './stores/uiStore';
 import { useAuthStore } from './stores/authStore';
 
@@ -117,13 +118,14 @@ const AppContent: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [location.pathname]);
 
-  // Auth pages, Admin console, and Organizer Storefront handle their own dedicated layout
+  // Auth pages, Admin console, Organizer Storefront, and Organizer Portal handle their own dedicated layouts
   const isAuthPage = ['/login', '/register', '/forgot-password', '/reset-password'].includes(
     location.pathname
   );
   const isAdminRoute = location.pathname.startsWith('/admin') || location.pathname.startsWith('/disputes');
   const isStorefrontRoute = location.pathname.startsWith('/storefront') || location.pathname.startsWith('/origin') || location.pathname.startsWith('/events');
-  const showPublicChrome = !isAuthPage && !isAdminRoute && !isStorefrontRoute;
+  const isOrganizerRoute = location.pathname.startsWith('/organizer') || isOrganizerSubdomain();
+  const showPublicChrome = !isAuthPage && !isAdminRoute && !isStorefrontRoute && !isOrganizerRoute;
 
   return (
     <div className={`min-h-screen flex flex-col font-sans antialiased ${
@@ -131,6 +133,8 @@ const AppContent: React.FC = () => {
         ? 'bg-[#F5F7FA] text-[#101722]'
         : isStorefrontRoute
         ? 'bg-[#0B0F17] text-[#CBD5E1] selection:bg-[#E11D48] selection:text-white'
+        : isOrganizerRoute
+        ? 'bg-[#06090E] text-[#E2E8F0] selection:bg-[#FF5A36] selection:text-white'
         : 'bg-[#05070A] text-[#F5F5F2] selection:bg-[#FF5A36] selection:text-white'
     }`}>
       {showPublicChrome && <Navbar />}

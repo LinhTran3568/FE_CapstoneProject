@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   ScrollView,
@@ -6,15 +6,15 @@ import {
   Platform,
   TouchableOpacity,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { Text } from '../../src/components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import * as WebBrowser from 'expo-web-browser';
-import * as Google from 'expo-auth-session/providers/google';
-import * as AuthSession from 'expo-auth-session';
-import { ResponseType, Prompt } from 'expo-auth-session';
-import Constants, { ExecutionEnvironment } from 'expo-constants';
+import {
+  GoogleSignin,
+  statusCodes,
+} from '@react-native-google-signin/google-signin';
 import { Mail, Lock, ShieldCheck } from 'lucide-react-native';
 import { theme } from '../../src/theme';
 import { useAuthStore } from '../../src/stores/authStore';
@@ -25,18 +25,14 @@ import { GatewayStatusBadge } from '../../src/components/GatewayStatusBadge';
 import { GoogleIcon } from '../../src/components/GoogleIcon';
 import { styles } from '../../src/styles/login.styles';
 
-WebBrowser.maybeCompleteAuthSession();
-
 declare const process: { env: Record<string, string | undefined> };
 
 const GOOGLE_WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '';
-const GOOGLE_ANDROID_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || '';
 
-// Auto-detect environment: Expo Go in development vs Standalone/Production build
-const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
-const GOOGLE_REDIRECT_URI = isExpoGo
-  ? 'https://auth.expo.io/@anonymous/ticketshield-mobile'
-  : AuthSession.makeRedirectUri({ scheme: 'ticketshield' });
+GoogleSignin.configure({
+  webClientId: GOOGLE_WEB_CLIENT_ID,
+  offlineAccess: false,
+});
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -49,69 +45,30 @@ export default function LoginScreen() {
   );
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
-  const [request, response, promptAsync] = Google.useAuthRequest({
-    clientId: GOOGLE_WEB_CLIENT_ID,
-    webClientId: GOOGLE_WEB_CLIENT_ID,
-    androidClientId: GOOGLE_ANDROID_CLIENT_ID,
-    responseType: ResponseType.IdToken,
-    redirectUri: GOOGLE_REDIRECT_URI,
-    scopes: ['openid', 'profile', 'email'],
-    prompt: Prompt.SelectAccount,
-  });
-
-  useEffect(() => {
-    if (response?.type === 'success') {
-      const { id_token } = response.params;
-      if (id_token) {
-        setIsGoogleLoading(true);
-        googleLogin(id_token).finally(() => setIsGoogleLoading(false));
-      }
-    }
-  }, [response]);
-
   const handleGoogleSignIn = async () => {
     clearError();
     setIsGoogleLoading(true);
     try {
-      if (request) {
-        if (isExpoGo && request.url) {
-          const defaultReturnUrl = AuthSession.getDefaultReturnUrl();
-          const startUrl = `https://auth.expo.io/@anonymous/ticketshield-mobile/start?authUrl=${encodeURIComponent(request.url)}&returnUrl=${encodeURIComponent(defaultReturnUrl)}`;
-          const result = await WebBrowser.openAuthSessionAsync(startUrl, defaultReturnUrl);
-          if (result.type === 'success' && result.url) {
-            const parsed = request.parseReturnUrl(result.url);
-            if (parsed.type === 'success') {
-              let idToken: string | undefined = parsed.params?.id_token;
-              if (!idToken && parsed.params?.code) {
-                try {
-                  const tokenResponse = await AuthSession.exchangeCodeAsync(
-                    {
-                      clientId: GOOGLE_WEB_CLIENT_ID || '',
-                      code: parsed.params.code,
-                      redirectUri: GOOGLE_REDIRECT_URI,
-                      extraParams: request.codeVerifier ? { code_verifier: request.codeVerifier } : undefined,
-                    },
-                    Google.discovery
-                  );
-                  idToken = tokenResponse.idToken;
-                } catch {
-                  // Fallback exchange failed
-                }
-              }
-              if (idToken) {
-                await googleLogin(idToken);
-              }
-            }
-          }
-        } else if (promptAsync) {
-          const result = await promptAsync();
-          if (result?.type === 'success' && result.params?.id_token) {
-            await googleLogin(result.params.id_token);
-          }
-        }
+      if (!GOOGLE_WEB_CLIENT_ID) {
+        throw new Error('Google Web Client ID is not configured.');
       }
+
+      await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+      const userInfo = await GoogleSignin.signIn();
+
+      if (!userInfo.idToken) {
+        throw new Error('Google did not return an ID token.');
+      }
+
+      await googleLogin(userInfo.idToken);
     } catch (err: any) {
       console.log('[GoogleSignIn] Info:', err);
+      if (err?.code !== statusCodes.SIGN_IN_CANCELLED) {
+        Alert.alert(
+          'Google sign-in failed',
+          err?.message || 'Unable to sign in with Google. Please try again.'
+        );
+      }
     } finally {
       setIsGoogleLoading(false);
     }

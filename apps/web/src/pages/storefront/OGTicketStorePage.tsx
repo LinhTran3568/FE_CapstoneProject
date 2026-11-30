@@ -20,8 +20,21 @@ export interface EnrichedTier extends StorefrontTier {
 
 export const OGTicketStorePage: React.FC = () => {
   const { eventId } = useParams<{ eventId?: string }>();
+  const [, setMediaVersion] = useState<number>(0);
 
-  // 1. Resolve event metadata from catalog
+  // Live reload media assets if updated from Organizer Portal
+  useEffect(() => {
+    const onMediaUpdate = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      if (!eventId || !customEvent.detail?.eventId || customEvent.detail.eventId === eventId) {
+        setMediaVersion((v) => v + 1);
+      }
+    };
+    window.addEventListener('event_media_updated', onMediaUpdate);
+    return () => window.removeEventListener('event_media_updated', onMediaUpdate);
+  }, [eventId]);
+
+  // 1. Resolve event metadata from catalog (with custom media overrides)
   const event: StorefrontEvent = getStorefrontEventById(eventId);
 
   // 2. State management

@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { ProtectedRoute, GuestRoute, StaffRoute, AdminRoute, UserRoute } from './ProtectedRoute';
 import { useAuthStore } from '../stores/authStore';
 import { isAdminRole } from '../utils/staffRole';
+import { isOrganizerSubdomain } from '../utils/subdomain';
 
 const lazyNamed = (loader: () => Promise<any>, exportName: string) =>
   lazy(async () => ({ default: (await loader())[exportName] }));
@@ -39,6 +40,7 @@ const StorefrontCheckoutPage = lazyNamed(() => import('../pages/storefront/Store
 const StorefrontEventListPage = lazyNamed(() => import('../pages/storefront/StorefrontEventListPage'), 'StorefrontEventListPage');
 const OGTicketStorePage = lazyNamed(() => import('../pages/storefront/OGTicketStorePage'), 'OGTicketStorePage');
 const AdminLayout = lazyNamed(() => import('../components/admin/layout/AdminLayout'), 'AdminLayout');
+const OrganizerLayout = lazyNamed(() => import('../components/layout/OrganizerLayout'), 'OrganizerLayout');
 
 const RouteLoading: React.FC = () => (
   <div className="min-h-[40vh] flex items-center justify-center" role="status" aria-label="Loading page">
@@ -55,6 +57,22 @@ const FallbackRoute: React.FC = () => {
 };
 
 export const AppRoutes: React.FC = () => {
+  // If accessing via organizer subdomain (organizer.ticketshield.id.vn or organizer.localhost),
+  // render solely the isolated Event Organizer Console.
+  if (isOrganizerSubdomain()) {
+    return (
+      <Suspense fallback={<RouteLoading />}>
+        <Routes>
+          <Route element={<OrganizerLayout />}>
+            <Route path="/" element={<OrganizerPortalPage />} />
+            <Route path="/organizer" element={<OrganizerPortalPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        </Routes>
+      </Suspense>
+    );
+  }
+
   return (
     <Suspense fallback={<RouteLoading />}>
       <Routes>
@@ -63,7 +81,9 @@ export const AppRoutes: React.FC = () => {
         <Route path="/" element={<HomePage />} />
         <Route path="/marketplace" element={<MarketplacePage />} />
         <Route path="/p/:shareToken" element={<PrivateListingPage />} />
-        <Route path="/organizer" element={<OrganizerPortalPage />} />
+        <Route element={<OrganizerLayout />}>
+          <Route path="/organizer" element={<OrganizerPortalPage />} />
+        </Route>
         {import.meta.env.DEV && <Route path="/preview/doanh-thu" element={<RevenuePreviewPage />} />}
 
         {/* Organizer Public Storefront (US-7.2 - Dedicated Origin Storefront) */}

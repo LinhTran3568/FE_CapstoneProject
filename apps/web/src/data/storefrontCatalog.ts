@@ -314,12 +314,34 @@ export const UPCOMING_CONCERTS: UpcomingConcertItem[] = [
   }
 ];
 
-export const getStorefrontEvents = (): StorefrontEvent[] => STOREFRONT_EVENTS;
+const applyMediaOverrides = (event: StorefrontEvent): StorefrontEvent => {
+  if (typeof window === 'undefined') return event;
+  try {
+    const saved = localStorage.getItem(`event_media_${event.id}`);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      return {
+        ...event,
+        posterImage: parsed.posterUrl || event.posterImage,
+        bannerImage: parsed.bannerUrl || event.bannerImage,
+        stageLayoutImage: parsed.stageLayoutUrl || event.stageLayoutImage,
+      };
+    }
+  } catch {}
+  return event;
+};
+
+export const getStorefrontEvents = (): StorefrontEvent[] => {
+  if (typeof window !== 'undefined') {
+    return STOREFRONT_EVENTS.map(applyMediaOverrides);
+  }
+  return STOREFRONT_EVENTS;
+};
 
 export const getStorefrontEventById = (eventId?: string): StorefrontEvent => {
-  if (!eventId) return STOREFRONT_EVENTS[0];
+  if (!eventId) return applyMediaOverrides(STOREFRONT_EVENTS[0]);
   const found = STOREFRONT_EVENTS.find((e) => e.id === eventId);
-  return found || STOREFRONT_EVENTS[0];
+  return applyMediaOverrides(found || STOREFRONT_EVENTS[0]);
 };
 
 export const getStorefrontTier = (

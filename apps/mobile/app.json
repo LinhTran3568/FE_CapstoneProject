@@ -27,7 +27,17 @@
       "package": "com.ticketshield.mobile"
     },
     "plugins": [
-      "expo-router"
-    ]
+      "expo-router",
+      "@react-native-google-signin/google-signin"
+    ],
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "0576ed0e-b1ef-4581-a7bb-51e9c3dab2bc"
+      }
+    },
+    "owner": "ticketshield-team"
   }
 }

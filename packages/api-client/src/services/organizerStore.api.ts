@@ -281,6 +281,20 @@ export interface AntiBotAnalyticsSummary {
   recentLogs?: any[];
 }
 
+export interface EventMediaConfig {
+  eventId: string;
+  posterUrl: string;
+  bannerUrl: string;
+  stageLayoutUrl: string;
+  updatedAt?: string;
+}
+
+export interface UpdateEventMediaPayload {
+  posterUrl?: string;
+  bannerUrl?: string;
+  stageLayoutUrl?: string;
+}
+
 export const organizerStoreApi = {
   createSession: async (tierId: string): Promise<SessionTokenResponse> => {
     return organizerStoreApi.getCheckoutSession(tierId);
@@ -483,5 +497,32 @@ export const organizerStoreApi = {
     const base = getMockOrganizerBaseUrl();
     const url = eventId ? `${base}/api/anti-bot/analytics/reset?eventId=${encodeURIComponent(eventId)}` : `${base}/api/anti-bot/analytics/reset`;
     await fetch(url, { method: 'POST' });
+  },
+
+  getEventMedia: async (eventId: string): Promise<EventMediaConfig> => {
+    const res = await fetchWithOrganizerFallback(`/events/${encodeURIComponent(eventId)}/media`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) throw new Error(`Unable to load media for event ${eventId} (HTTP ${res.status})`);
+    return res.json();
+  },
+
+  updateEventMedia: async (eventId: string, payload: UpdateEventMediaPayload): Promise<EventMediaConfig> => {
+    const res = await fetchWithOrganizerFallback(`/events/${encodeURIComponent(eventId)}/media`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`Unable to update media for event ${eventId} (HTTP ${res.status})`);
+    return res.json();
+  },
+
+  resetEventMedia: async (eventId: string): Promise<EventMediaConfig> => {
+    const res = await fetchWithOrganizerFallback(`/events/${encodeURIComponent(eventId)}/media/reset`, {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) throw new Error(`Unable to reset media for event ${eventId} (HTTP ${res.status})`);
+    return res.json();
   },
 };
