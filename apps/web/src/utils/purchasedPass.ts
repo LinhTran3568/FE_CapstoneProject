@@ -21,7 +21,8 @@ const passStatus = (purchaseStatus: string, gateStatus?: string) =>
 
 /**
  * Ghép trạng thái cổng vào vé đã mua. Thẻ combo đi theo vé đầu tiên còn dùng được,
- * để quét một vé không khóa luôn các vé còn lại.
+ * để quét một vé không khóa luôn các vé còn lại. Vé còn VALID ở cổng giữ trạng thái của đơn (IN_ESCROW...),
+ * vì nút báo lỗi dựa vào trạng thái đó.
  */
 export const withGateStatuses = (
   ticket: PurchasedTicketDto,
@@ -29,13 +30,11 @@ export const withGateStatuses = (
 ): PurchasedTicketDto => {
   const bundleItems = ticket.bundleItems?.map((item) => ({
     ...item,
-    status: liveStatuses.get(item.ticketCode) || item.status,
+    status: passStatus(item.status || ticket.status, liveStatuses.get(item.ticketCode)),
   }));
 
-  const statusOf = (item: PurchasedTicketItemDto) =>
-    passStatus(item.status || ticket.status, liveStatuses.get(item.ticketCode));
-  const issued = (ticket.bundleItems ?? []).filter((item) => item.ticketCode);
-  const primary = issued.find((item) => !blockedPassLabel(statusOf(item))) ?? issued[0];
+  const issued = (bundleItems ?? []).filter((item) => item.ticketCode);
+  const primary = issued.find((item) => !blockedPassLabel(item.status)) ?? issued[0];
 
   if (!primary) {
     return {
@@ -51,7 +50,7 @@ export const withGateStatuses = (
     seatZone: primary.seatZone || ticket.seatZone,
     qrCodeData: primary.qrCodeData || ticket.qrCodeData,
     qrCodeImageUrl: primary.qrCodeImageUrl || ticket.qrCodeImageUrl,
-    status: statusOf(primary),
+    status: primary.status,
     bundleItems,
   };
 };
@@ -59,7 +58,3 @@ export const withGateStatuses = (
 /** Vé mở sẵn trong khung QR. Không còn vé nào dùng được thì mở vé đầu. */
 export const firstUsableIndex = (items: ReadonlyArray<Pick<PurchasedTicketItemDto, 'status'>>): number =>
   Math.max(0, items.findIndex((item) => !blockedPassLabel(item.status)));
-
-/** Các vé của đơn còn báo lỗi được: đã phát mã, chưa quét và chưa rao bán lại. */
-export const reportableItems = (ticket: Pick<PurchasedTicketDto, 'bundleItems'>): PurchasedTicketItemDto[] =>
-  (ticket.bundleItems ?? []).filter((item) => item.ticketCode && !blockedPassLabel(item.status));

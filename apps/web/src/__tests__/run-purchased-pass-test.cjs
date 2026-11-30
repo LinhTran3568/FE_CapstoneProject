@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 
 const lib = () => require('../utils/purchasedPass');
+const { getDisputableTickets } = require('../../../../packages/api-client/src/utils/disputableTickets');
 
 const item = (n, overrides = {}) => ({
   listingId: `l-${n}`,
@@ -64,7 +65,7 @@ test('quet het thi ca combo la USED', () => {
 
 test('tung ve trong combo mang trang thai rieng', () => {
   const result = lib().withGateStatuses(combo(), live({ 'CODE-1': 'USED', 'CODE-2': 'VALID' }));
-  assert.deepEqual(result.bundleItems.map((i) => i.status), ['USED', 'VALID']);
+  assert.deepEqual(result.bundleItems.map((i) => i.status), ['USED', 'IN_ESCROW']);
 });
 
 test('khong goi duoc Organizer thi giu nguyen cau tra loi cua BE', () => {
@@ -115,14 +116,32 @@ test('ve da quet hoac dang rao ban thi khong duoc hien QR', () => {
 });
 
 // ---------- Khieu nai ----------
+// Di qua dung ham ma nut Report va form bao loi dang goi.
+const reportable = (ticket, gate) => getDisputableTickets(lib().withGateStatuses(ticket, live(gate))).map((i) => i.ticketCode);
+
+test('combo chua quet ve nao thi bao loi duoc ca hai', () => {
+  assert.deepEqual(reportable(combo(), { 'CODE-1': 'VALID', 'CODE-2': 'VALID' }), ['CODE-1', 'CODE-2']);
+});
+
 test('da quet mot ve thi chi con bao loi duoc ve con lai', () => {
-  const { reportableItems } = lib();
-  const codes = (ticket) => reportableItems(ticket).map((i) => i.ticketCode);
-  assert.deepEqual(codes(combo({ bundleItems: [item(1, { status: 'USED' }), item(2)] })), ['CODE-2']);
-  assert.deepEqual(codes(combo()), ['CODE-1', 'CODE-2']);
-  assert.deepEqual(codes(combo({ bundleItems: [item(1, { status: 'LOCKED_FOR_RESALE' }), item(2, { status: 'USED' })] })), []);
-  assert.deepEqual(codes(combo({ bundleItems: [item(1, { ticketCode: '' }), item(2)] })), ['CODE-2']);
-  assert.deepEqual(codes(combo({ bundleItems: undefined })), []);
+  const scanned = combo({ bundleItems: [item(1, { status: 'USED' }), item(2)] });
+  assert.deepEqual(reportable(scanned, { 'CODE-1': 'USED', 'CODE-2': 'VALID' }), ['CODE-2']);
+  assert.deepEqual(reportable(combo(), { 'CODE-1': 'VALID', 'CODE-2': 'USED' }), ['CODE-1']);
+});
+
+test('ve le co mot dong bundleItems van bao loi duoc', () => {
+  const single = combo({ bundleTotalTickets: null, bundleItems: [item(1)] });
+  assert.deepEqual(reportable(single, { 'CODE-1': 'VALID' }), ['CODE-1']);
+  assert.deepEqual(reportable(single, { 'CODE-1': 'USED' }), []);
+});
+
+test('ve dang rao ban, chua phat ma, dang tranh chap hoac da tra tien thi khong bao loi duoc', () => {
+  assert.deepEqual(reportable(combo(), { 'CODE-1': 'LOCKED_FOR_RESALE', 'CODE-2': 'USED' }), []);
+  assert.deepEqual(reportable(combo({ bundleItems: [item(1, { ticketCode: '' }), item(2)] }), { 'CODE-2': 'VALID' }), ['CODE-2']);
+  for (const status of ['DISPUTED', 'RELEASING', 'VALID']) {
+    const order = combo({ status, bundleItems: [item(1, { status }), item(2, { status })] });
+    assert.deepEqual(reportable(order, { 'CODE-1': 'VALID', 'CODE-2': 'VALID' }), []);
+  }
 });
 
 (async () => {
