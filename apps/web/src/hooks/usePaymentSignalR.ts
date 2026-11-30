@@ -11,6 +11,9 @@ export interface SignalRPaymentPayload {
   totalBuyerPaid?: number;
   newTicketCode?: string;
   qrCodeData?: string;
+  paymentReceived?: boolean;
+  refundRequired?: boolean;
+  statusMessage?: string;
 }
 
 export interface SignalRPayoutPayload {

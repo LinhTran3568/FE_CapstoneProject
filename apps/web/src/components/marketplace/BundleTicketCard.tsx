@@ -28,6 +28,8 @@ export interface BundleTicketCardProps {
   currency?: string;
   priceVerified?: boolean;
   ctaLabel?: string;
+  reserved?: boolean;
+  reservedTimeLeft?: string;
   onView?: () => void;
   className?: string;
   backdropUrl?: string;
@@ -378,6 +380,8 @@ export function BundleTicketCard({
   currency = "VND",
   priceVerified = true,
   ctaLabel = "VIEW & BUY",
+  reserved = false,
+  reservedTimeLeft,
   onView,
   className = "",
   backdropUrl,
@@ -402,8 +406,24 @@ export function BundleTicketCard({
         setHover(true);
       }}
       onMouseLeave={() => setHover(false)}
-      onClick={onView}
+      onClick={() => {
+        if (!reserved) onView?.();
+      }}
     >
+      {reserved && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center rounded-[20px] border border-amber-400/60 bg-[#07080b]/85 backdrop-blur-[5px] pointer-events-auto">
+          <div className="text-center px-5">
+            <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/60 bg-amber-500/15 px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-amber-200">
+              <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
+              Reserved by another buyer
+            </div>
+            <div className="mt-3 font-mono text-xl font-black tracking-wider text-amber-400">
+              {reservedTimeLeft || '10:00'}
+            </div>
+            <p className="mt-1 text-[11px] text-zinc-300">Reopens automatically if payment is not completed.</p>
+          </div>
+        </div>
+      )}
       {/* 3D Box Container: width scaled to calc(100% - ${RIGHT_RESERVED}px) so that right face + resting stubs stay strictly inside grid cell */}
       <div
         className="relative h-full"
@@ -556,8 +576,9 @@ export function BundleTicketCard({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                onView?.();
+                if (!reserved) onView?.();
               }}
+              disabled={reserved}
               className="w-full cursor-pointer rounded-xl py-2 text-[11px] sm:text-xs font-bold text-white shadow-[0_2px_10px_rgba(255,90,31,.4),inset_0_1px_1px_rgba(255,255,255,.35)] transition hover:-translate-y-px hover:shadow-[0_4px_18px_rgba(255,90,31,.65),inset_0_1px_1px_rgba(255,255,255,.5)] active:translate-y-px focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-300 motion-reduce:transition-none"
               style={{ background: "linear-gradient(180deg, #ff6a33 0%, #FF5A1F 100%)" }}
             >
