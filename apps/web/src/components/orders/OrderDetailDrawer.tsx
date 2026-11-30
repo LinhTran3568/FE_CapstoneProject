@@ -22,6 +22,7 @@ import { formatEventDateTime, formatShortDate, formatVND } from '../../utils/for
 
 interface OrderDetailDrawerProps {
   order: BuyerOrderDto;
+  ownershipStatus?: string;
   onClose: () => void;
   /** Đơn có khiếu nại: trang đóng khung này rồi mở khung tiến độ khiếu nại. */
   onViewDispute: (order: BuyerOrderDto) => void;
@@ -103,7 +104,12 @@ const StepItem: React.FC<{ step: TimelineStep; isLast: boolean }> = ({ step, isL
 };
 
 /** Khung chi tiết một đơn của người mua: vé, thanh toán VietQR và mã SePay, tiến trình, hoàn tiền. */
-export const OrderDetailDrawer: React.FC<OrderDetailDrawerProps> = ({ order, onClose, onViewDispute }) => {
+export const OrderDetailDrawer: React.FC<OrderDetailDrawerProps> = ({
+  order,
+  ownershipStatus,
+  onClose,
+  onViewDispute,
+}) => {
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -127,6 +133,7 @@ export const OrderDetailDrawer: React.FC<OrderDetailDrawerProps> = ({ order, onC
   const timeline = orderTimeline(order, new Date());
   const refund = refundLine(order);
   const source = refundSource(order);
+  const wasResold = ownershipStatus?.trim().toUpperCase() === 'TRANSFERRED';
 
   return createPortal(
     <div className="fixed inset-0 z-[90] flex justify-end bg-black/70 backdrop-blur-sm" onClick={onClose}>
@@ -152,6 +159,11 @@ export const OrderDetailDrawer: React.FC<OrderDetailDrawerProps> = ({ order, onC
               {order.eventName || 'Order details'}
             </h2>
             <OrderStatusPill status={order.status} />
+            {wasResold && (
+              <span className="inline-flex rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-mono font-bold uppercase text-cyan-300">
+                Ticket resold
+              </span>
+            )}
           </div>
           <button
             ref={closeRef}
@@ -167,6 +179,14 @@ export const OrderDetailDrawer: React.FC<OrderDetailDrawerProps> = ({ order, onC
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
           <section>
             <SectionLabel>Event</SectionLabel>
+            {wasResold && (
+              <div className="mb-3 rounded-xl border border-cyan-400/30 bg-cyan-400/10 px-3.5 py-3">
+                <p className="text-xs font-bold text-cyan-200">This purchase is complete, but you no longer own this ticket.</p>
+                <p className="mt-1 text-[11.5px] text-cyan-100/75">
+                  The ticket was resold and its entry QR was transferred to the new buyer.
+                </p>
+              </div>
+            )}
             <div className="space-y-1 text-[12px] text-slate-300">
               <p className="flex items-center gap-1.5">
                 <Calendar className="h-3.5 w-3.5 text-[#8B929C]" />
@@ -181,7 +201,7 @@ export const OrderDetailDrawer: React.FC<OrderDetailDrawerProps> = ({ order, onC
                 {orderTierLabel(order)}
               </p>
             </div>
-            <ul className="mt-3 divide-y divide-white/5 rounded-xl border border-white/10 bg-white/[0.03]" aria-label="Tickets">
+            <ul className="mt-3 divide-y divide-white/5 rounded-xl border border-white/10 bg-white/[0.03]" aria-label={wasResold ? 'Original tickets' : 'Tickets'}>
               {tickets.length === 0 ? (
                 <li className="px-3.5 py-2.5 text-xs text-[#8B929C]">No ticket code yet.</li>
               ) : (
@@ -268,7 +288,7 @@ export const OrderDetailDrawer: React.FC<OrderDetailDrawerProps> = ({ order, onC
                   to="/my-tickets"
                   className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-white/10"
                 >
-                  View ticket in My Tickets
+                  {wasResold ? 'View ticket history in My Tickets' : 'View ticket in My Tickets'}
                   <ArrowRight className="h-4 w-4" />
                 </Link>
               )}

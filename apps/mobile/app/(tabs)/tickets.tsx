@@ -41,6 +41,7 @@ import { DisputeTicketModal } from '../../src/components/DisputeTicketModal';
 const STATUS_LABELS: Record<string, string> = {
   VALID: 'Valid for Entry',
   IN_ESCROW: 'Pass Issued · Escrow Active',
+  LOCKED_FOR_RESALE: 'Listed for Resale · QR Locked',
   USED: 'Checked In · Completed',
   EXPIRED: 'Expired',
   CANCELLED: 'Cancelled',

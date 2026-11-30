@@ -10,7 +10,15 @@ const unpaidOrRefundedStatuses = new Set(['PENDING_PAYMENT', 'REFUNDED', 'REFUND
 
 /** A valid entry pass can still have its payment held in escrow. */
 const walletStatus = (purchaseStatus: string, gateStatus?: string) => {
-  if (gateStatus === 'USED' || gateStatus === 'EXPIRED') return gateStatus;
+  if (
+    gateStatus === 'USED' ||
+    gateStatus === 'LOCKED_FOR_RESALE' ||
+    gateStatus === 'EXPIRED' ||
+    gateStatus === 'TRANSFERRED' ||
+    gateStatus === 'CANCELLED'
+  ) {
+    return gateStatus;
+  }
   return purchaseStatus;
 };
 
