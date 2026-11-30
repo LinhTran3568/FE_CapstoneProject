@@ -23,7 +23,7 @@ import {
 import { theme } from '../../src/theme';
 import type { PurchasedTicketDto } from '@ticketshield/types';
 import { mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
-import { expandPurchasedTickets, getIssuedQrImageUrl } from '../../src/utils/purchasedTickets';
+import { expandPurchasedTickets, getIssuedQrImageUrl, withGateStatus } from '../../src/utils/purchasedTickets';
 import { FintechButton } from '../../src/components/FintechButton';
 import { formatEventDateTime } from '../../src/utils/format';
 import { styles } from '../../src/styles/ticket-detail.styles';
@@ -59,16 +59,13 @@ export default function TicketDetailScreen() {
     setLoadError(null);
     try {
       const allTickets = expandPurchasedTickets(await resaleListingsApi.getMyPurchasedTickets());
-      const found =
+      let found =
         (allTickets || []).find(
           (t) => t.ticketPassCode === id || t.listingId === id || t.escrowId === id
         ) || null;
       if (found?.ticketPassCode) {
         const liveStatuses = await mockTicketsApi.getTicketStatuses([found.ticketPassCode]);
-        const organizerStatus = liveStatuses.get(found.ticketPassCode);
-        if (organizerStatus) {
-          found.status = organizerStatus;
-        }
+        found = withGateStatus(found, liveStatuses.get(found.ticketPassCode));
       }
       setTicket(found);
     } catch (error) {

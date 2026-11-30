@@ -54,6 +54,8 @@ interface MobileEscrowOrder {
   disputeWaived?: boolean;
   /** The pass was accepted at the gate; its escrow payout has been initiated. */
   isCheckedIn?: boolean;
+  /** Every ticket of a combo order, so one faulty ticket can be reported on its own. */
+  bundleItems?: PurchasedTicketDto['bundleItems'];
   type?: 'BUY' | 'SELL';
 }
 
@@ -220,6 +222,7 @@ export default function MobileOrdersScreen() {
           escrowId: t.escrowId || null,
           disputeWaived: Boolean(t.disputeWaived),
           isCheckedIn,
+          bundleItems: t.bundleItems,
           type: 'BUY',
         };
       });
@@ -423,6 +426,7 @@ export default function MobileOrdersScreen() {
       qrCodeData: item.ticketPassCode,
       qrCodeImageUrl: '',
       purchasedAt: item.createdAt,
+      bundleItems: item.bundleItems,
     };
     setSelectedOrderTicket(syntheticTicket);
     setIsDisputeModalOpen(true);
@@ -745,6 +749,7 @@ export default function MobileOrdersScreen() {
           setSelectedOrderTicket((prev) =>
             prev ? { ...prev, status: 'DISPUTED', disputeId } : null
           );
+          void fetchOrders(true);
         }}
       />
       <Modal

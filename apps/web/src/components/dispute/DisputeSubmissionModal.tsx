@@ -22,6 +22,7 @@ import { useMyBankAccounts } from '../../hooks/useMyBankAccounts';
 import { SellerBankAccountModal } from '../profile/SellerBankAccountModal';
 import { useUIStore } from '../../stores/uiStore';
 import { DISPUTE_REASONS } from './disputeReasons';
+import { blockedPassLabel, reportableItems } from '../../utils/purchasedPass';
 
 interface DisputeSubmissionModalProps {
   ticket: PurchasedTicketDto;
@@ -61,6 +62,17 @@ export const DisputeSubmissionModal: React.FC<DisputeSubmissionModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [createdDispute, setCreatedDispute] = useState<{ id: string; code: string } | null>(null);
+
+  // A combo is reported ticket by ticket; the other tickets keep their own payout.
+  const comboItems = (ticket.bundleItems?.length ?? 0) >= 2 ? ticket.bundleItems ?? [] : [];
+  const reportable = reportableItems(ticket);
+  const [selectedCodes, setSelectedCodes] = useState<string[]>(() =>
+    reportable.length === 1 ? [reportable[0].ticketCode] : []
+  );
+  const toggleCode = (ticketCode: string) =>
+    setSelectedCodes((prev) =>
+      prev.includes(ticketCode) ? prev.filter((c) => c !== ticketCode) : [...prev, ticketCode]
+    );
 
   const activeUrlsRef = useRef<Set<string>>(new Set());
   const uploadedEvidenceIdsRef = useRef<Set<string>>(new Set());
@@ -150,6 +162,11 @@ export const DisputeSubmissionModal: React.FC<DisputeSubmissionModalProps> = ({
       return;
     }
 
+    if (comboItems.length > 0 && selectedCodes.length === 0) {
+      setErrorMsg('Please select the ticket that has the problem.');
+      return;
+    }
+
     if (!hasBankAccount) {
       setErrorMsg('Please link a bank account before submitting a dispute to receive refunds.');
       setIsBankModalOpen(true);
@@ -179,6 +196,7 @@ export const DisputeSubmissionModal: React.FC<DisputeSubmissionModalProps> = ({
           escrowId: ticket.escrowId,
           reason: description.trim(),
           reasonCode,
+          ...(comboItems.length > 0 ? { ticketCodes: selectedCodes } : {}),
         });
         disputeId = disputeRes.disputeId;
         disputeCode = disputeRes.disputeCode;
@@ -327,6 +345,47 @@ export const DisputeSubmissionModal: React.FC<DisputeSubmissionModalProps> = ({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="space-y-3">
+          {/* Ticket Selection (combo only) */}
+          {comboItems.length > 0 && (
+            <fieldset className="space-y-1.5" disabled={isSubmitting || Boolean(createdDispute)}>
+              <legend className="block text-[11px] font-semibold text-white uppercase tracking-wider">
+                Ticket with the problem <span className="text-rose-400">*</span>
+              </legend>
+              {comboItems.map((item, idx) => {
+                const blocked = blockedPassLabel(item.status) || (item.ticketCode ? null : 'Not issued');
+                return (
+                  <label
+                    key={item.listingId || item.ticketCode}
+                    className={`flex items-center gap-2.5 p-2 px-2.5 rounded-lg border transition-all ${
+                      blocked
+                        ? 'bg-[#0B0E17] border-white/5 opacity-50 cursor-not-allowed'
+                        : selectedCodes.includes(item.ticketCode)
+                          ? 'bg-rose-500/15 border-rose-500 cursor-pointer'
+                          : 'bg-[#0B0E17] border-white/10 hover:border-white/20 cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedCodes.includes(item.ticketCode)}
+                      disabled={Boolean(blocked)}
+                      onChange={() => toggleCode(item.ticketCode)}
+                      className="accent-rose-500 shrink-0"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-[11.5px] font-bold text-white truncate">
+                        #{idx + 1} {item.seatZone}
+                      </span>
+                      <span className="block text-[10px] font-mono text-[#94A3B8] truncate">{blocked || item.ticketCode}</span>
+                    </span>
+                  </label>
+                );
+              })}
+              <p className="text-[10px] text-[#94A3B8] leading-snug">
+                If accepted, the selected tickets are refunded in full, including their service fee. The other tickets are not affected.
+              </p>
+            </fieldset>
+          )}
+
           {/* Reason Selection */}
           <div className="space-y-1.5">
             <label className="block text-[11px] font-semibold text-white uppercase tracking-wider">

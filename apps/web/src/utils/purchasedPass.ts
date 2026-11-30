@@ -60,7 +60,6 @@ export const withGateStatuses = (
 export const firstUsableIndex = (items: ReadonlyArray<Pick<PurchasedTicketItemDto, 'status'>>): number =>
   Math.max(0, items.findIndex((item) => !blockedPassLabel(item.status)));
 
-/** Đã có vé qua cổng: BE từ chối khiếu nại cả đơn. */
-export const hasScannedPass = (ticket: Pick<PurchasedTicketDto, 'status' | 'bundleItems'>): boolean =>
-  normalize(ticket.status) === 'USED' ||
-  (ticket.bundleItems ?? []).some((item) => normalize(item.status) === 'USED');
+/** Các vé của đơn còn báo lỗi được: đã phát mã, chưa quét và chưa rao bán lại. */
+export const reportableItems = (ticket: Pick<PurchasedTicketDto, 'bundleItems'>): PurchasedTicketItemDto[] =>
+  (ticket.bundleItems ?? []).filter((item) => item.ticketCode && !blockedPassLabel(item.status));

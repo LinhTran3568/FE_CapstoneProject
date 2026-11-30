@@ -29,6 +29,7 @@ import { theme } from '../theme';
 import { fontFamilies } from '../theme/typography';
 import { FintechButton } from './FintechButton';
 import { styles } from './DisputeTicketModal.styles';
+import { reportableItems } from '../utils/purchasedTickets';
 
 export const MOBILE_DISPUTE_REASONS = [
   {
@@ -79,6 +80,8 @@ export function DisputeTicketModal({
     code: string;
   } | null>(null);
 
+  const [selectedCodes, setSelectedCodes] = useState<string[]>([]);
+
   // Progress state
   const [isLoadingProgress, setIsLoadingProgress] = useState(false);
   const [progressData, setProgressData] = useState<MyDisputeProgressDto | null>(
@@ -103,6 +106,8 @@ export function DisputeTicketModal({
     } else {
       setMode('SUBMIT');
       setCreatedDispute(null);
+      const reportable = reportableItems(ticket);
+      setSelectedCodes(reportable.length === 1 ? [reportable[0].ticketCode] : []);
     }
   }, [visible, ticket]);
 
@@ -125,6 +130,15 @@ export function DisputeTicketModal({
 
   if (!ticket) return null;
 
+  // The orders tab reports a whole order, so a combo asks which ticket is faulty.
+  // The wallet already shows one pass per ticket and reports exactly that pass.
+  const comboItems = (ticket.bundleItems?.length ?? 0) >= 2 ? ticket.bundleItems ?? [] : [];
+  const reportableCodes = new Set(reportableItems(ticket).map((item) => item.ticketCode));
+  const toggleCode = (ticketCode: string) =>
+    setSelectedCodes((prev) =>
+      prev.includes(ticketCode) ? prev.filter((code) => code !== ticketCode) : [...prev, ticketCode]
+    );
+
   const handleSubmit = async () => {
     if (!description.trim()) {
       setErrorMsg('Please provide incident details at the gate turnstile.');
@@ -143,14 +157,21 @@ export function DisputeTicketModal({
       return;
     }
 
+    if (comboItems.length > 0 && selectedCodes.length === 0) {
+      setErrorMsg('Please select the ticket that has the problem.');
+      return;
+    }
+
     setIsSubmitting(true);
     setErrorMsg(null);
 
     try {
+      const ticketCodes = comboItems.length > 0 ? selectedCodes : [ticket.ticketPassCode].filter(Boolean);
       const res = await disputesApi.createDispute({
         escrowId: ticket.escrowId,
         reason: description.trim(),
         reasonCode,
+        ticketCodes,
       });
 
       setCreatedDispute({
@@ -249,6 +270,46 @@ export function DisputeTicketModal({
                     {ticket.ticketPassCode.slice(-4)}
                   </Text>
                 </View>
+
+                {/* Ticket Selection (combo only) */}
+                {comboItems.length > 0 && (
+                  <>
+                    <Text style={styles.sectionTitle}>Ticket with the Problem</Text>
+                    <View style={styles.reasonList}>
+                      {comboItems.map((item, index) => {
+                        const canReport = reportableCodes.has(item.ticketCode);
+                        const isSelected = selectedCodes.includes(item.ticketCode);
+                        return (
+                          <TouchableOpacity
+                            key={item.listingId || item.ticketCode}
+                            style={[
+                              styles.reasonOption,
+                              isSelected && styles.reasonOptionActive,
+                              !canReport && { opacity: 0.5 },
+                            ]}
+                            onPress={() => toggleCode(item.ticketCode)}
+                            disabled={!canReport}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: isSelected, disabled: !canReport }}
+                            activeOpacity={0.85}
+                          >
+                            <View style={[styles.radioCircle, isSelected && styles.radioCircleActive]}>
+                              {isSelected && <View style={styles.radioDot} />}
+                            </View>
+                            <View style={styles.reasonTextCol}>
+                              <Text style={[styles.reasonTitle, isSelected && styles.reasonTitleActive]}>
+                                #{index + 1} {item.seatZone}
+                              </Text>
+                              <Text style={styles.reasonDesc}>
+                                {canReport ? item.ticketCode : 'Already used or not available'}
+                              </Text>
+                            </View>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </>
+                )}
 
                 {/* Reason Selection */}
                 <Text style={styles.sectionTitle}>Select Issue Reason</Text>

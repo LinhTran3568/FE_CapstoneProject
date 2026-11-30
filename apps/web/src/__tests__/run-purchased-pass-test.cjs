@@ -115,11 +115,14 @@ test('ve da quet hoac dang rao ban thi khong duoc hien QR', () => {
 });
 
 // ---------- Khieu nai ----------
-test('da quet mot ve thi khong con moi khieu nai', () => {
-  const { hasScannedPass } = lib();
-  assert.equal(hasScannedPass(combo({ bundleItems: [item(1, { status: 'USED' }), item(2)] })), true);
-  assert.equal(hasScannedPass(combo()), false);
-  assert.equal(hasScannedPass(combo({ bundleItems: undefined, status: 'USED' })), true);
+test('da quet mot ve thi chi con bao loi duoc ve con lai', () => {
+  const { reportableItems } = lib();
+  const codes = (ticket) => reportableItems(ticket).map((i) => i.ticketCode);
+  assert.deepEqual(codes(combo({ bundleItems: [item(1, { status: 'USED' }), item(2)] })), ['CODE-2']);
+  assert.deepEqual(codes(combo()), ['CODE-1', 'CODE-2']);
+  assert.deepEqual(codes(combo({ bundleItems: [item(1, { status: 'LOCKED_FOR_RESALE' }), item(2, { status: 'USED' })] })), []);
+  assert.deepEqual(codes(combo({ bundleItems: [item(1, { ticketCode: '' }), item(2)] })), ['CODE-2']);
+  assert.deepEqual(codes(combo({ bundleItems: undefined })), []);
 });
 
 (async () => {

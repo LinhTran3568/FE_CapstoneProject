@@ -11,6 +11,8 @@ export interface CreateDisputeRequest {
   escrowId: string;
   reason: string;
   reasonCode?: DisputeReasonCode | number;
+  /** Faulty tickets of a combo. Leave out to report the whole order. */
+  ticketCodes?: string[];
 }
 
 export interface CreateDisputeResponse {

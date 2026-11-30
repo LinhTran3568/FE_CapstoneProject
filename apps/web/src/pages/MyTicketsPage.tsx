@@ -29,7 +29,7 @@ import {
   DisputeProgressDrawer,
   type DisputeProgressTarget,
 } from '../components/dispute/DisputeProgressDrawer';
-import { blockedPassLabel, firstUsableIndex, hasScannedPass } from '../utils/purchasedPass';
+import { blockedPassLabel, firstUsableIndex } from '../utils/purchasedPass';
 
 
 const entryPayload = (ticket: PurchasedTicketDto) =>
@@ -372,7 +372,7 @@ export const MyTicketsPage: React.FC = () => {
                 ticket={ticket}
                 onViewQr={() => setQrTicket(ticket)}
                 onOpenDispute={() => {
-                  if (hasScannedPass(ticket)) return;
+                  if ((ticket.status || '').trim().toUpperCase() === 'USED') return;
                   setDisputeTicket(ticket);
                 }}
                 onOpenProgress={() => {
@@ -814,7 +814,7 @@ const OfficialTicketPassCard: React.FC<OfficialTicketPassCardProps> = ({ ticket,
             </div>
           ) : (
             ticket.escrowId &&
-            !hasScannedPass(ticket) &&
+            !isUsed &&
             (ticket.status === 'IN_ESCROW' || ticket.status === 'LOCKED') && (
               <button
                 type="button"
