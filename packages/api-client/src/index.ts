@@ -8,6 +8,7 @@ export * from './services/mockTickets.api';
 export * from './services/organizers.api';
 export * from './services/payouts.api';
 export * from './services/disputes.api';
+export * from './utils/disputableTickets';
 export * from './services/admin.api';
 export * from './services/organizerStore.api';
 export * from './services/orders.api';

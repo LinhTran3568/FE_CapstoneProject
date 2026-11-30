@@ -89,7 +89,7 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
     if (decision === 'Approve') {
       defaultReason = dossier.recommendation === 'RECOMMEND_REFUND'
         ? 'Refund Approved: Automated venue checks confirmed ticket issue prior to transfer or gate scan failure.'
-        : '100% Escrow refund approved for buyer upon evidence review.';
+        : `${dossier.isPartialRefund ? 'Partial refund' : 'Refund'} approved for buyer after evidence review.`;
     } else {
       defaultReason = dossier.recommendation === 'RECOMMEND_REJECT_FRAUD'
         ? 'Dispute Rejected: Venue access logs confirm ticket was successfully scanned at gates after transfer timestamp.'
@@ -101,6 +101,10 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
 
   const handleSubmitVerdict = async () => {
     if (!verdictModal) return;
+    if (verdictModal.decision === 'Approve' && !canApprove) {
+      setVerdictError('The refund amounts could not be verified for this ticket.');
+      return;
+    }
     if (!adminReason.trim()) {
       setVerdictError('Please provide an adjudication reason.');
       return;
@@ -142,6 +146,8 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
   };
 
   const isResolved = dossier.status.toUpperCase() === 'RESOLVED' || dossier.status.toUpperCase() === 'REJECTED';
+  const canApprove = typeof dossier.buyerRefundAmount === 'number' && typeof dossier.sellerPayoutAmount === 'number';
+  const formatAmount = (amount: number | null) => amount == null ? 'Unavailable' : `${amount.toLocaleString('vi-VN')} VNĐ`;
 
   return (
     <div className="flex flex-col h-full bg-[#0A0D14] border border-slate-800 rounded-xl overflow-hidden text-slate-100 shadow-2xl">
@@ -161,7 +167,7 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
                   ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
                   : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'
               }`}>
-                {dossier.status.toUpperCase() === 'OPEN' ? 'PENDING ADJUDICATION' : dossier.status.toUpperCase() === 'RESOLVED' ? 'REFUNDED' : 'REJECTED'}
+                {dossier.status.toUpperCase() === 'OPEN' ? 'PENDING ADJUDICATION' : dossier.status.toUpperCase() === 'RESOLVED' ? 'REFUND APPROVED' : 'REJECTED'}
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-2 font-sans">
@@ -471,7 +477,7 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
                   <ShieldAlert className="w-5 h-5 text-rose-400" />
                 )}
                 <h3 className="font-bold text-base text-white">
-                  Confirm Verdict: {verdictModal.decision === 'Approve' ? 'Approve 100% Refund' : 'Reject Dispute'}
+                  {verdictModal.decision === 'Approve' ? 'Confirm refund' : 'Confirm rejection'}
                 </h3>
               </div>
               <button
@@ -488,8 +494,22 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
               </p>
               
               {verdictModal.decision === 'Approve' ? (
-                <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
-                  This command will refund <strong>{dossier.totalBuyerPaid ? dossier.totalBuyerPaid.toLocaleString('en-US') : '0'} VNĐ</strong> from Escrow back to the buyer and cancel this transaction.
+                <div className="overflow-hidden rounded-lg border border-slate-700 bg-slate-900/70">
+                  {dossier.disputedTicketCode && (
+                    <div className="flex items-center justify-between gap-4 border-b border-slate-700 px-3 py-2">
+                      <span className="text-slate-400">Ticket</span>
+                      <code className="text-right text-slate-100">{dossier.disputedTicketCode}</code>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-4 border-b border-slate-700 px-3 py-2">
+                    <span className="text-slate-400">Refund to buyer</span>
+                    <strong className="font-mono text-emerald-300">{formatAmount(dossier.buyerRefundAmount)}</strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 px-3 py-2">
+                    <span className="text-slate-400">Release to seller</span>
+                    <strong className="font-mono text-slate-100">{formatAmount(dossier.sellerPayoutAmount)}</strong>
+                  </div>
+                  {!canApprove && <p className="px-3 pb-2 text-amber-300">Refund amounts could not be verified for this ticket.</p>}
                 </div>
               ) : (
                 <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300">
@@ -524,7 +544,7 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
                 Cancel
               </button>
               <button
-                disabled={isSubmittingVerdict}
+                disabled={isSubmittingVerdict || (verdictModal.decision === 'Approve' && !canApprove)}
                 onClick={handleSubmitVerdict}
                 className={`px-5 py-2 rounded-lg text-xs font-bold text-white flex items-center gap-2 transition-all ${
                   verdictModal.decision === 'Approve'

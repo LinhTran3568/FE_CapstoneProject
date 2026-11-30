@@ -55,7 +55,8 @@ const statusPill = (status: string) => {
 };
 
 const MONEY_STATUS_LABELS: Record<string, string> = {
-  APPROVED: 'Approved',
+  APPROVED: 'Awaiting Transfer',
+  COMPLETED: 'Completed',
   PENDING: 'Pending Transfer',
   PROCESSING: 'Transferring',
   SUCCESS: 'Completed',
@@ -125,11 +126,11 @@ const MoneyBlock: React.FC<{ money: DisputeMoneyDto }> = ({ money }) => {
   const isRefund = money.kind === 'REFUND';
   const statusLabel = MONEY_STATUS_LABELS[money.status] ?? 'Processing';
   const processedAt = formatDateTime(money.processedAt);
-  const settled = money.status === 'APPROVED' || money.status === 'SUCCESS';
+  const settled = money.status === 'COMPLETED' || money.status === 'SUCCESS';
 
   return (
     <section>
-      <SectionLabel>Escrow Funds</SectionLabel>
+      <SectionLabel>Payment</SectionLabel>
       <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3">
         <div className="flex items-center justify-between gap-3 text-xs text-slate-300">
           <span>{isRefund ? 'Buyer Refund' : 'Seller Payout'}</span>

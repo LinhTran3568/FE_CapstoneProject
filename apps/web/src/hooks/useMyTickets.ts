@@ -7,7 +7,7 @@ import { withGateStatuses } from '../utils/purchasedPass';
 
 export const myPurchasedTicketsQueryKey = ['resale-listings', 'my-purchased-tickets'] as const;
 
-const unpaidOrRefundedStatuses = new Set(['PENDING_PAYMENT', 'REFUNDED', 'REFUNDQUEUED']);
+const unpaidOrRefundedStatuses = new Set(['PENDING_PAYMENT', 'REFUNDED', 'REFUNDQUEUED', 'REFUND_QUEUED']);
 
 const isPaidPurchasedPass = (ticket: PurchasedTicketDto) => {
   const status = (ticket.status || '').trim().toUpperCase();
@@ -16,7 +16,7 @@ const isPaidPurchasedPass = (ticket: PurchasedTicketDto) => {
 
 /** A sale refunded through a dispute: no ticket any more, but the buyer still needs to read the result. */
 const isRefundedWithDispute = (ticket: PurchasedTicketDto) =>
-  (ticket.status || '').trim().toUpperCase() === 'REFUNDED' && Boolean(ticket.disputeId);
+  ['REFUNDED', 'REFUND_QUEUED'].includes(ticket.status.trim().toUpperCase()) && Boolean(ticket.disputeId);
 
 interface UseMyTicketsOptions {
   /** Also keep refunded sales that have a dispute. Only the "My tickets" page wants them. */

@@ -242,6 +242,7 @@ export interface AntiBotPolicyConfig {
   blockThreshold: number;
   guardTimeoutMs: number;
   challengeMode?: 'turnstile' | 'recaptcha' | 'sequential';
+  maxClockSkewSeconds?: number;
   updatedAtUtc?: string;
   lastUpdatedAtUtc?: string;
   updatedBy?: string;
@@ -253,6 +254,7 @@ export interface UpdateAntiBotPolicyRequest {
   blockThreshold?: number;
   guardTimeoutMs?: number;
   challengeMode?: string;
+  maxClockSkewSeconds?: number;
   updatedBy?: string;
 }
 
@@ -385,7 +387,16 @@ export const organizerStoreApi = {
 
       if (errorJson) {
         if (res.status === 409 && errorJson.code) {
-          errMsg = 'Checkout session expired. Please refresh and try again.';
+          if (errorJson.code === 'CLOCK_SKEW') {
+            errMsg = 'Thời gian phiên gửi đơn bị lệch hoặc quá hạn. Hệ thống đã làm mới phiên, vui lòng bấm xác nhận lại.';
+          } else if (errorJson.code === 'REPLAY') {
+            errMsg = 'Mã giao dịch vừa được gửi. Hệ thống đã làm mới mã phiên, vui lòng thử lại.';
+          } else {
+            errMsg = errorJson.message || 'Phiên đặt vé đã hết hạn. Hệ thống đã tự động làm mới, vui lòng thử lại.';
+          }
+          const conflictErr = new Error(errMsg);
+          Object.assign(conflictErr, { code: errorJson.code, status: 409 });
+          throw conflictErr;
         } else if (res.status === 403 && (errorJson.challengeRequired || errorJson.decision === 'Challenge')) {
           const challengeErr = new Error('CHALLENGE_REQUIRED');
           Object.assign(challengeErr, {
@@ -405,6 +416,16 @@ export const organizerStoreApi = {
             isHardCutoff: errorJson.isHardCutoff,
           });
           throw blockErr;
+        } else if (res.status === 503) {
+          const retryHeader = res.headers.get('Retry-After');
+          const retrySec = retryHeader ? parseInt(retryHeader, 10) : (errorJson?.retryAfter || errorJson?.retryAfterSeconds || 3);
+          const serviceErr = new Error(errorJson?.message || `Hệ thống đang tạm thời bận. Vui lòng thử lại sau ${retrySec}s.`);
+          Object.assign(serviceErr, {
+            status: 503,
+            code: errorJson?.code || 'ServiceUnavailable',
+            retryAfterSeconds: retrySec,
+          });
+          throw serviceErr;
         } else if (errorJson.message) {
           if (res.status === 409) {
             errMsg = `Ticket tier is sold out or has insufficient inventory (Remaining: ${errorJson.available ?? 0})`;

@@ -36,7 +36,8 @@ type GatePassStatus =
   | 'USED'
   | 'EXPIRED'
   | 'TRANSFERRED'
-  | 'CANCELLED';
+  | 'CANCELLED'
+  | 'REVOKED';
 
 const isGatePassStatus = (status: string): status is GatePassStatus =>
   status === 'VALID' ||
@@ -44,7 +45,8 @@ const isGatePassStatus = (status: string): status is GatePassStatus =>
   status === 'USED' ||
   status === 'EXPIRED' ||
   status === 'TRANSFERRED' ||
-  status === 'CANCELLED';
+  status === 'CANCELLED' ||
+  status === 'REVOKED';
 
 export const mockTicketsApi = {
   /**

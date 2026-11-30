@@ -11,6 +11,8 @@ export interface CreateDisputeRequest {
   escrowId: string;
   reason: string;
   reasonCode?: DisputeReasonCode | number;
+  ticketCode?: string;
+  listingId?: string;
   /** Faulty tickets of a combo. Leave out to report the whole order. */
   ticketCodes?: string[];
 }
@@ -19,6 +21,7 @@ export interface CreateDisputeResponse {
   disputeId: string;
   disputeCode: string;
   createdAt: string;
+  disputedTicketCode?: string;
 }
 
 export interface AddDisputeEvidenceResponse {
@@ -47,6 +50,10 @@ export interface DisputeListItemDto {
   status: string;
   resolution?: string;
   refundAmount: number;
+  buyerRefundAmount: number | null;
+  sellerPayoutAmount: number | null;
+  isPartialRefund: boolean;
+  disputedTicketCode?: string;
   adminNotes?: string;
   recommendation?: string;
   createdAt: string;

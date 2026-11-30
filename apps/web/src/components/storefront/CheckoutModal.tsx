@@ -84,6 +84,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   // Track nonces submitted to Backend to eliminate ReplayGuard (409) race conditions (SCRUM-247)
   const consumedNoncesRef = useRef<Set<string>>(new Set());
+  const forceRefreshRef = useRef<boolean>(false);
   const lastSubmitTimeRef = useRef<number>(0);
 
   // Challenge State (Google reCAPTCHA v2 / Cloudflare Turnstile / Sequential)
@@ -157,14 +158,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       if (selectedItems.length === 0) throw new Error('Please select a ticket tier.');
 
       // Resolve valid, unconsumed session token for each selected tier (SCRUM-247, US-13.2.3)
+      const shouldForce = forceRefreshRef.current;
       const lines = await Promise.all(
         selectedItems.map(async (item) => {
           let session = sessionTokens[item.tier.id];
           const isConsumed = session?.nonce ? consumedNoncesRef.current.has(session.nonce) : false;
           const isStale = !isSessionValid(session);
+          const needsFresh = !session || isConsumed || isStale || Boolean(challengeToken) || shouldForce;
 
           // Procure a fresh session if missing, consumed in earlier attempt, expired, or solving challenge
-          if (!session || isConsumed || isStale || challengeToken) {
+          if (needsFresh) {
             session = await organizerStoreApi.createSession(item.tier.id);
             antiBotSdk.setServerClock(session.issuedAtUtc);
             onUpdateSessionToken?.(item.tier.id, session);
@@ -172,6 +175,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           return { tierId: item.tier.id, quantity: item.quantity, session };
         })
       );
+      forceRefreshRef.current = false;
 
       const [first, ...rest] = lines;
 
@@ -236,6 +240,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         createdAt: timestamp,
       });
     } catch (err: unknown) {
+      // HTTP 503 Infrastructure unavailable: Preserve session & nonce, do not force refresh
+      if (err && typeof err === 'object' && ('status' in err && (err as { status: number }).status === 503)) {
+        forceRefreshRef.current = false;
+        const retrySec = (err as { retryAfterSeconds?: number }).retryAfterSeconds || 3;
+        setApiError(`Hệ thống đang tạm thời bận. Vui lòng bấm thử lại sau ${retrySec} giây.`);
+        return;
+      }
+
+      // Mark sessions for fresh procurement on next attempt to avoid burned nonce 409
+      forceRefreshRef.current = true;
       // Tier 2: Challenge Required -> Open Google reCAPTCHA / Cloudflare Turnstile modal
       if (
         err &&

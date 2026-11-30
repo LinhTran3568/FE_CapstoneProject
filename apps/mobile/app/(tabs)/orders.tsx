@@ -29,13 +29,13 @@ import {
   ChevronRight,
 } from 'lucide-react-native';
 import { theme } from '../../src/theme';
-import { API_CONFIG, resaleListingsApi } from '@ticketshield/api-client';
+import { API_CONFIG, getDisputableTickets, resaleListingsApi } from '@ticketshield/api-client';
 import * as signalR from '@microsoft/signalr';
 import { FintechButton } from '../../src/components/FintechButton';
 import { formatPrice, formatEventDateTime } from '../../src/utils/format';
 import { styles } from '../../src/styles/orders.styles';
 import type { PurchasedTicketDto } from '@ticketshield/types';
-import { DisputeTicketModal } from '../../src/components/DisputeTicketModal';
+import { DisputeTicketModal, type DisputeTicketTarget } from '../../src/components/DisputeTicketModal';
 import { PayoutStatusLine } from '../../src/components/PayoutStatusLine';
 import type { PayoutInfo } from '../../src/utils/payoutRelease';
 import { useAuthStore } from '../../src/stores/authStore';
@@ -53,8 +53,8 @@ interface MobileEscrowOrder {
   ticketPassCode: string;
   disputeId?: string | null;
   escrowId?: string | null;
-  disputeWaived?: boolean;
-  /** The pass was accepted at the gate; its escrow payout has been initiated. */
+  purchasedTicket?: PurchasedTicketDto;
+  /** Every pass in the purchase has been accepted at the gate. */
   isCheckedIn?: boolean;
   /** Every ticket of a combo order, so one faulty ticket can be reported on its own. */
   bundleItems?: PurchasedTicketDto['bundleItems'];
@@ -102,7 +102,7 @@ export default function MobileOrdersScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [isDisputeModalOpen, setIsDisputeModalOpen] = useState(false);
-  const [selectedOrderTicket, setSelectedOrderTicket] = useState<PurchasedTicketDto | null>(null);
+  const [selectedOrderTicket, setSelectedOrderTicket] = useState<DisputeTicketTarget | null>(null);
   const [cancellingListingId, setCancellingListingId] = useState<string | null>(null);
   const [listingToCancel, setListingToCancel] = useState<MobileEscrowOrder | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
@@ -193,7 +193,7 @@ export default function MobileOrdersScreen() {
         }),
       ]);
 
-      const safeTickets: any[] = Array.isArray(tickets)
+      const safeTickets: PurchasedTicketDto[] = Array.isArray(tickets)
         ? tickets
         : (tickets as any)?.data || (tickets as any)?.items || [];
       const safeListings: any[] = Array.isArray(listings)
@@ -202,7 +202,10 @@ export default function MobileOrdersScreen() {
 
       const buyOrders: MobileEscrowOrder[] = safeTickets.map((t) => {
         const isDisputed = t.status === 'DISPUTED' || Boolean(t.disputeId);
-        const isCheckedIn = t.status === 'USED';
+        const isCheckedIn = t.bundleItems?.length
+          ? t.bundleItems.every((item) => item.status === 'USED')
+          : t.status === 'USED';
+        const canReport = getDisputableTickets(t).length > 0;
         return {
           orderId: t.escrowId ? `ORD-${t.escrowId.slice(-8).toUpperCase()}` : `ORD-${t.ticketPassCode}`,
           listingId: t.listingId,
@@ -215,7 +218,7 @@ export default function MobileOrdersScreen() {
             ? 'DISPUTED'
             : t.status === 'REFUNDED'
               ? 'REFUNDED'
-            : t.status === 'VALID' || isCheckedIn
+            : !canReport && (t.status === 'VALID' || isCheckedIn)
               ? 'COMPLETED'
               : t.status === 'CANCELLED'
                 ? 'CANCELLED'
@@ -224,7 +227,7 @@ export default function MobileOrdersScreen() {
           ticketPassCode: t.ticketPassCode,
           disputeId: t.disputeId || null,
           escrowId: t.escrowId || null,
-          disputeWaived: Boolean(t.disputeWaived),
+          purchasedTicket: t,
           isCheckedIn,
           bundleItems: t.bundleItems,
           payout: { type: 'BUY', escrowStatus: t.escrowStatus, unlockAt: t.escrowUnlockAt },
@@ -423,32 +426,23 @@ export default function MobileOrdersScreen() {
   };
 
   const handleReportOrder = (item: MobileEscrowOrder) => {
-    // The API rejects this as well, but keep the client from opening a dispute
-    // form after the pass has already been accepted at the gate or escrow has completed.
-    if (item.isCheckedIn || (item.status !== 'ESCROW_HOLDING' && item.status !== 'DISPUTED')) return;
+    if (item.disputeId) {
+      setSelectedOrderTicket({
+        escrowId: item.escrowId ?? '',
+        listingId: item.listingId,
+        eventName: item.eventName,
+        tierName: item.tierName,
+        seatZone: item.seatZone,
+        ticketPassCode: item.ticketPassCode,
+        status: 'DISPUTED',
+        disputeId: item.disputeId,
+      });
+    } else if (item.purchasedTicket && getDisputableTickets(item.purchasedTicket).length > 0) {
+      setSelectedOrderTicket(item.purchasedTicket);
+    } else {
+      return;
+    }
 
-    const isDisputed = item.status === 'DISPUTED' || Boolean(item.disputeId);
-    const syntheticTicket: PurchasedTicketDto = {
-      escrowId: item.escrowId || item.orderId.replace('ORD-', ''),
-      listingId: item.listingId,
-      eventId: '',
-      eventName: item.eventName,
-      eventVenue: 'Venue',
-      eventStartAt: item.createdAt,
-      tierName: item.tierName,
-      seatZone: item.seatZone,
-      ticketPassCode: item.ticketPassCode,
-      totalAmountPaid: item.totalPaid,
-      status: isDisputed ? 'DISPUTED' : item.isCheckedIn ? 'USED' : 'IN_ESCROW',
-      disputeId: item.disputeId || null,
-      recipientName: 'Ticket Holder',
-      recipientEmail: '',
-      qrCodeData: item.ticketPassCode,
-      qrCodeImageUrl: '',
-      purchasedAt: item.createdAt,
-      bundleItems: item.bundleItems,
-    };
-    setSelectedOrderTicket(syntheticTicket);
     setIsDisputeModalOpen(true);
   };
 
@@ -560,7 +554,7 @@ export default function MobileOrdersScreen() {
           </TouchableOpacity>
         ) : null}
 
-        {item.status === 'DISPUTED' || Boolean(item.disputeId) ? (
+        {item.disputeId ? (
           <TouchableOpacity
             style={styles.disputeProgressOrderBtn}
             onPress={() => handleReportOrder(item)}
@@ -569,10 +563,7 @@ export default function MobileOrdersScreen() {
             <Clock size={14} color={theme.colors.warning} />
             <Text style={styles.disputeProgressOrderBtnText}>View Dispute</Text>
           </TouchableOpacity>
-        ) : item.status === 'ESCROW_HOLDING' &&
-          item.type === 'BUY' &&
-          !item.disputeWaived &&
-          !item.isCheckedIn ? (
+        ) : item.purchasedTicket && getDisputableTickets(item.purchasedTicket).length > 0 ? (
           <TouchableOpacity
             style={styles.reportOrderBtn}
             onPress={() => handleReportOrder(item)}
@@ -759,12 +750,16 @@ export default function MobileOrdersScreen() {
           setIsDisputeModalOpen(false);
           setSelectedOrderTicket(null);
         }}
-        onDisputeSubmitted={(disputeId, ticketCode) => {
+        onDisputeSubmitted={(disputeId) => {
           setOrders((prev) =>
             prev.map((o) =>
-              o.ticketPassCode === ticketCode ||
-              (selectedOrderTicket?.escrowId && o.escrowId === selectedOrderTicket.escrowId)
-                ? { ...o, status: 'DISPUTED', disputeId }
+              o.purchasedTicket && o.escrowId === selectedOrderTicket?.escrowId
+                ? {
+                    ...o,
+                    status: 'DISPUTED',
+                    disputeId,
+                    purchasedTicket: { ...o.purchasedTicket, status: 'DISPUTED', disputeId },
+                  }
                 : o
             )
           );

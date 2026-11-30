@@ -22,7 +22,7 @@ import {
 } from 'lucide-react-native';
 import { theme } from '../../src/theme';
 import type { PurchasedTicketDto } from '@ticketshield/types';
-import { mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
+import { getDisputableTickets, mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
 import { expandPurchasedTickets, getIssuedQrImageUrl, withGateStatus } from '../../src/utils/purchasedTickets';
 import { PayoutStatusLine } from '../../src/components/PayoutStatusLine';
 import { FintechButton } from '../../src/components/FintechButton';
@@ -248,7 +248,7 @@ export default function TicketDetailScreen() {
           </TouchableOpacity>
 
           {Boolean(ticket.escrowId) && !ticket.disputeWaived && (
-            ticket.status === 'USED' ? (
+            ticket.status === 'USED' && !ticket.disputeId ? (
               <View
                 style={[
                   styles.disputeBtn,
@@ -257,7 +257,7 @@ export default function TicketDetailScreen() {
               >
                 <Check size={16} color="#10B981" />
                 <Text style={[styles.disputeBtnText, { color: '#10B981' }]}>
-                  Checked In · Cycle Completed
+                  Checked In
                 </Text>
               </View>
             ) : (ticket.status === 'VALID' || ticket.status === 'COMPLETED') && !ticket.disputeId ? (
@@ -272,7 +272,7 @@ export default function TicketDetailScreen() {
                   Escrow Completed · Payout Done
                 </Text>
               </View>
-            ) : (
+            ) : (ticket.disputeId || getDisputableTickets(ticket).length > 0) ? (
               <TouchableOpacity
                 style={[
                   styles.disputeBtn,
@@ -280,7 +280,6 @@ export default function TicketDetailScreen() {
                     styles.disputeBtnActive,
                 ]}
                 onPress={() => {
-                  if (ticket.status === 'USED' || ticket.status === 'VALID' || ticket.status === 'COMPLETED') return;
                   setIsDisputeModalOpen(true);
                 }}
                 activeOpacity={0.85}
@@ -296,12 +295,12 @@ export default function TicketDetailScreen() {
                   <>
                     <ShieldAlert size={16} color={theme.colors.danger} />
                     <Text style={styles.disputeBtnText}>
-                      Report Ticket Issue (Escrow)
+                      Report Ticket Issue
                     </Text>
                   </>
                 )}
               </TouchableOpacity>
-            )
+            ) : null
           )}
 
           <DisputeTicketModal
