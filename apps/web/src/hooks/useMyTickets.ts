@@ -1,26 +1,12 @@
 import { useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
+import { mergePurchasedTicketStatus, mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
 import type { PurchasedTicketDto } from '@ticketshield/types';
 import { useAuthStore } from '../stores/authStore';
 
 export const myPurchasedTicketsQueryKey = ['resale-listings', 'my-purchased-tickets'] as const;
 
-const unpaidOrRefundedStatuses = new Set(['PENDING_PAYMENT', 'REFUNDED', 'REFUNDQUEUED']);
-
-/** A valid entry pass can still have its payment held in escrow. */
-const walletStatus = (purchaseStatus: string, gateStatus?: string) => {
-  if (
-    gateStatus === 'USED' ||
-    gateStatus === 'LOCKED_FOR_RESALE' ||
-    gateStatus === 'EXPIRED' ||
-    gateStatus === 'TRANSFERRED' ||
-    gateStatus === 'CANCELLED'
-  ) {
-    return gateStatus;
-  }
-  return purchaseStatus;
-};
+const unpaidOrRefundedStatuses = new Set(['PENDING_PAYMENT', 'REFUNDED', 'REFUNDQUEUED', 'REFUND_QUEUED']);
 
 const isPaidPurchasedPass = (ticket: PurchasedTicketDto) => {
   const status = (ticket.status || '').trim().toUpperCase();
@@ -29,7 +15,7 @@ const isPaidPurchasedPass = (ticket: PurchasedTicketDto) => {
 
 /** A sale refunded through a dispute: no ticket any more, but the buyer still needs to read the result. */
 const isRefundedWithDispute = (ticket: PurchasedTicketDto) =>
-  (ticket.status || '').trim().toUpperCase() === 'REFUNDED' && Boolean(ticket.disputeId);
+  ['REFUNDED', 'REFUND_QUEUED'].includes(ticket.status.trim().toUpperCase()) && Boolean(ticket.disputeId);
 
 interface UseMyTicketsOptions {
   /** Also keep refunded sales that have a dispute. Only the "My tickets" page wants them. */
@@ -64,12 +50,12 @@ export const useMyTickets = ({ includeDisputeHistory = false }: UseMyTicketsOpti
       return tickets.map((ticket) => {
         const bundleItems = ticket.bundleItems?.map((item) => ({
           ...item,
-          status: liveStatuses.get(item.ticketCode) || item.status,
+          status: mergePurchasedTicketStatus(item.status || ticket.status, liveStatuses.get(item.ticketCode)),
         }));
         const organizerStatus = liveStatuses.get(ticket.ticketPassCode);
         return {
           ...ticket,
-          status: walletStatus(ticket.status, organizerStatus),
+          status: mergePurchasedTicketStatus(ticket.status, organizerStatus),
           bundleItems,
         };
       });

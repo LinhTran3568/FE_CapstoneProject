@@ -31,7 +31,7 @@ import {
 } from 'lucide-react-native';
 import { theme, fontFamilies } from '../../src/theme';
 import type { PurchasedTicketDto } from '@ticketshield/types';
-import { mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
+import { getDisputableTickets, mergePurchasedTicketStatus, mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
 import { expandPurchasedTickets, getIssuedQrImageUrl } from '../../src/utils/purchasedTickets';
 import { FintechButton } from '../../src/components/FintechButton';
 import { formatEventDate } from '../../src/utils/format';
@@ -155,7 +155,7 @@ export default function MobileTicketsScreen() {
       setTickets(
         passes.map((ticket) => {
           const organizerStatus = liveStatuses.get(ticket.ticketPassCode);
-          return organizerStatus ? { ...ticket, status: organizerStatus } : ticket;
+          return { ...ticket, status: mergePurchasedTicketStatus(ticket.status, organizerStatus) };
         })
       );
     } catch (err) {
@@ -564,7 +564,7 @@ export default function MobileTicketsScreen() {
                 </View>
 
                 {Boolean(selectedTicket.escrowId) && !selectedTicket.disputeWaived && (
-                  selectedTicket.status === 'USED' ? (
+                  selectedTicket.status === 'USED' && !selectedTicket.disputeId ? (
                     <View
                       style={[
                         styles.disputeActionBtn,
@@ -573,7 +573,7 @@ export default function MobileTicketsScreen() {
                     >
                       <Check size={16} color="#10B981" />
                       <Text style={[styles.disputeActionText, { color: '#10B981' }]}>
-                        Checked In · Cycle Completed
+                        Checked In
                       </Text>
                     </View>
                   ) : (selectedTicket.status === 'VALID' || selectedTicket.status === 'COMPLETED') && !selectedTicket.disputeId ? (
@@ -588,7 +588,7 @@ export default function MobileTicketsScreen() {
                         Escrow Completed · Payout Done
                       </Text>
                     </View>
-                  ) : (
+                  ) : (selectedTicket.disputeId || getDisputableTickets(selectedTicket).length > 0) ? (
                     <TouchableOpacity
                       style={[
                         styles.disputeActionBtn,
@@ -596,7 +596,6 @@ export default function MobileTicketsScreen() {
                           styles.disputeActionBtnActive,
                       ]}
                       onPress={() => {
-                        if (selectedTicket.status === 'USED' || selectedTicket.status === 'VALID' || selectedTicket.status === 'COMPLETED') return;
                         setDisputeModalTicket(selectedTicket);
                         setIsDisputeModalOpen(true);
                       }}
@@ -613,12 +612,12 @@ export default function MobileTicketsScreen() {
                         <>
                           <ShieldAlert size={16} color={theme.colors.danger} />
                           <Text style={styles.disputeActionText}>
-                            Report Ticket Issue (Escrow)
+                            Report Ticket Issue
                           </Text>
                         </>
                       )}
                     </TouchableOpacity>
-                  )
+                  ) : null
                 )}
               </ScrollView>
             )}
@@ -636,8 +635,8 @@ export default function MobileTicketsScreen() {
         onDisputeSubmitted={(disputeId, ticketCode) => {
           setTickets((prev) =>
             prev.map((t) =>
-              t.ticketPassCode === ticketCode
-                ? { ...t, status: 'DISPUTED', disputeId }
+              t.escrowId === disputeModalTicket?.escrowId
+                ? { ...t, status: t.status === 'USED' ? t.status : 'DISPUTED', disputeId }
                 : t
             )
           );

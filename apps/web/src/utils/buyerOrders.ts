@@ -259,6 +259,8 @@ const PROFILE_TABS: ProfileTab[] = ['tickets', 'listings', 'orders'];
 export const readProfileTab = (value?: string | null): ProfileTab =>
   PROFILE_TABS.includes(value as ProfileTab) ? (value as ProfileTab) : 'account';
 
-/** Có vé trong ví để mở mã QR vào cổng: vé đã chuyển và đơn không bị hoàn. */
-export const canOpenMyTickets = (order: Pick<BuyerOrderDto, 'status' | 'transferredAt'>): boolean =>
-  !!order.transferredAt && order.status !== 'Refunded' && order.status !== 'RefundQueued';
+export const canOpenMyTickets = (
+  order: Pick<BuyerOrderDto, 'status' | 'transferredAt' | 'disputeId' | 'tickets'>
+): boolean => Boolean(order.transferredAt) &&
+  ((order.status !== 'Refunded' && order.status !== 'RefundQueued') ||
+   (Boolean(order.disputeId) && (order.tickets?.length ?? 0) > 0));

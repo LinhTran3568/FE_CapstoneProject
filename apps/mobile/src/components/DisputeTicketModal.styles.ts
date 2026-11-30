@@ -93,6 +93,38 @@ export const styles = StyleSheet.create({
     fontFamily: fontFamilies.regular,
     color: theme.colors.textSecondary,
   },
+  ticketSelectionList: {
+    gap: theme.spacing.sm,
+  },
+  ticketSelectionOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: theme.spacing.md,
+    padding: theme.spacing.md,
+    backgroundColor: theme.colors.surfaceElevated,
+    borderRadius: theme.radii.lg,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  ticketSelectionOptionActive: {
+    borderColor: theme.colors.danger,
+    backgroundColor: theme.colors.dangerLight,
+  },
+  ticketSelectionText: {
+    flex: 1,
+    gap: 2,
+  },
+  ticketSelectionTitle: {
+    fontSize: theme.typography.sizes.sm,
+    fontFamily: fontFamilies.semibold,
+    color: theme.colors.text,
+  },
+  ticketSelectionCode: {
+    fontSize: theme.typography.sizes.xs,
+    fontFamily: fontFamilies.regular,
+    color: theme.colors.textSecondary,
+  },
   sectionTitle: {
     fontSize: theme.typography.sizes.xs,
     fontFamily: fontFamilies.bold,

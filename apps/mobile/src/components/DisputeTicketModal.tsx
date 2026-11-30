@@ -21,6 +21,7 @@ import {
 import type { PurchasedTicketDto } from '@ticketshield/types';
 import {
   disputesApi,
+  getDisputableTickets,
   DisputeReasonCode,
   MyDisputeProgressDto,
   DisputeTimelineStepDto,
@@ -28,6 +29,7 @@ import {
 import { theme } from '../theme';
 import { fontFamilies } from '../theme/typography';
 import { FintechButton } from './FintechButton';
+import { formatPrice } from '../utils/format';
 import { styles } from './DisputeTicketModal.styles';
 
 export const MOBILE_DISPUTE_REASONS = [
@@ -54,9 +56,14 @@ const STEP_LABELS: Record<string, string> = {
   RESOLVED: 'Dispute Resolution Finalized',
 };
 
+export type DisputeTicketTarget = Pick<PurchasedTicketDto,
+  'escrowId' | 'disputeId' | 'disputeWaived' | 'bundleItems' | 'status' | 'ticketPassCode' |
+  'seatZone' | 'listingId' | 'eventName' | 'tierName'
+>;
+
 export interface DisputeTicketModalProps {
   visible: boolean;
-  ticket: PurchasedTicketDto | null;
+  ticket: DisputeTicketTarget | null;
   onClose: () => void;
   onDisputeSubmitted?: (disputeId: string, ticketCode: string) => void;
 }
@@ -72,6 +79,12 @@ export function DisputeTicketModal({
     DisputeReasonCode.TicketInvalid
   );
   const [description, setDescription] = useState('');
+  const selectableTickets = ticket ? getDisputableTickets(ticket) : [];
+  const showTicketSelection = (ticket?.bundleItems?.length ?? 0) > 1;
+  const [ticketChoice, setTicketChoice] = useState('');
+  const selectedTicketCode = selectableTickets.length === 1
+    ? selectableTickets[0].ticketCode
+    : selectableTickets.find((item) => item.ticketCode === ticketChoice)?.ticketCode;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [createdDispute, setCreatedDispute] = useState<{
@@ -94,6 +107,8 @@ export function DisputeTicketModal({
       setProgressData(null);
       return;
     }
+
+    setTicketChoice('');
 
     if (ticket.disputeId || ticket.status === 'DISPUTED') {
       setMode('PROGRESS');
@@ -135,11 +150,13 @@ export function DisputeTicketModal({
       return;
     }
     if (!ticket.escrowId) {
-      setErrorMsg('This ticket does not have a valid Escrow ID.');
+      setErrorMsg('This ticket is not linked to a purchase.');
       return;
     }
-    if (ticket.status === 'USED') {
-      setErrorMsg('This ticket has already been checked in. Disputes are locked.');
+    if (!selectedTicketCode) {
+      setErrorMsg(selectableTickets.length
+        ? 'Select the ticket with the issue.'
+        : 'No ticket in this order can be disputed.');
       return;
     }
 
@@ -151,6 +168,7 @@ export function DisputeTicketModal({
         escrowId: ticket.escrowId,
         reason: description.trim(),
         reasonCode,
+        ticketCode: selectedTicketCode,
       });
 
       setCreatedDispute({
@@ -158,7 +176,7 @@ export function DisputeTicketModal({
         code: res.disputeCode,
       });
 
-      onDisputeSubmitted?.(res.disputeId, ticket.ticketPassCode);
+      onDisputeSubmitted?.(res.disputeId, selectedTicketCode);
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -175,7 +193,7 @@ export function DisputeTicketModal({
       return (
         <View style={[styles.statusBadge, styles.statusBadgeSuccess]}>
           <Text style={[styles.statusBadgeText, { color: theme.colors.success }]}>
-            Dispute Approved (Refunded)
+            Refund Approved
           </Text>
         </View>
       );
@@ -244,11 +262,49 @@ export function DisputeTicketModal({
                   <Text style={styles.ticketBadgeEvent} numberOfLines={1}>
                     {ticket.eventName}
                   </Text>
-                  <Text style={styles.ticketBadgeMeta}>
-                    Tier: {ticket.tierName} • Zone: {ticket.seatZone} • Pass: ••••{' '}
-                    {ticket.ticketPassCode.slice(-4)}
-                  </Text>
+                  {!showTicketSelection && (
+                    <Text style={styles.ticketBadgeMeta}>
+                      Tier: {ticket.tierName} • Zone: {ticket.seatZone} • Pass: ••••{' '}
+                      {ticket.ticketPassCode.slice(-4)}
+                    </Text>
+                  )}
                 </View>
+
+                {showTicketSelection && (
+                  <>
+                    <Text style={styles.sectionTitle}>Ticket with issue</Text>
+                    <View style={styles.ticketSelectionList}>
+                      {selectableTickets.map((item) => {
+                        const isSelected = selectedTicketCode === item.ticketCode;
+                        return (
+                          <TouchableOpacity
+                            key={item.listingId || item.ticketCode}
+                            style={[
+                              styles.ticketSelectionOption,
+                              isSelected && styles.ticketSelectionOptionActive,
+                            ]}
+                            disabled={isSubmitting}
+                            onPress={() => setTicketChoice(item.ticketCode)}
+                            accessibilityRole="radio"
+                            accessibilityState={{ checked: isSelected, disabled: isSubmitting }}
+                          >
+                            <View style={styles.ticketSelectionText}>
+                              <Text style={styles.ticketSelectionTitle}>
+                                Ticket {item.position}{item.seatZone && ` · ${item.seatZone}`}
+                              </Text>
+                              <Text style={styles.ticketSelectionCode} numberOfLines={1}>
+                                {item.ticketCode}
+                              </Text>
+                            </View>
+                            <View style={[styles.radioCircle, isSelected && styles.radioCircleActive]}>
+                              {isSelected && <View style={styles.radioDot} />}
+                            </View>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </>
+                )}
 
                 {/* Reason Selection */}
                 <Text style={styles.sectionTitle}>Select Issue Reason</Text>
@@ -323,10 +379,10 @@ export function DisputeTicketModal({
                   <TouchableOpacity
                     style={[
                       styles.submitBtn,
-                      isSubmitting && styles.submitBtnDisabled,
+                      (isSubmitting || !selectedTicketCode) && styles.submitBtnDisabled,
                     ]}
                     onPress={handleSubmit}
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || !selectedTicketCode}
                     activeOpacity={0.85}
                   >
                     {isSubmitting ? (
@@ -335,7 +391,7 @@ export function DisputeTicketModal({
                       <>
                         <ShieldAlert size={16} color="#FFFFFF" />
                         <Text style={styles.submitBtnText}>
-                          Submit Dispute & Freeze Escrow
+                          Submit Dispute
                         </Text>
                       </>
                     )}
@@ -472,6 +528,13 @@ export function DisputeTicketModal({
                           {progressData.resolutionMessage}
                         </Text>
                       </View>
+                    )}
+                    {progressData?.money && (
+                      <Text style={styles.ticketBadgeMeta}>
+                        {progressData.money.kind === 'REFUND' ? 'Refund' : 'Seller payout'}
+                        {' · '}{formatPrice(progressData.money.amount)}
+                        {progressData.money.status === 'APPROVED' ? ' · Awaiting transfer' : ''}
+                      </Text>
                     )}
 
                     <FintechButton
