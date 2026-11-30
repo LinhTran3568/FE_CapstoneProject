@@ -202,7 +202,7 @@ export const AiVectorInspectionModal: React.FC<AiVectorInspectionModalProps> = (
                 <span>Tier 2: Network & Protocol Consistency (2D)</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {renderFlag('ua_match_level (UA Consistency)', 'ua_match_level', true)}
+                {renderFlag('ua_match_level (UA Consistency)', 'ua_match_level', false)}
                 {renderMetric(
                   'network_inconsistency_score',
                   'network_inconsistency_score',

@@ -54,6 +54,7 @@ export const OrganizerPortalPage: React.FC = () => {
   const [allowThreshold, setAllowThreshold] = useState<number>(0.35);
   const [blockThreshold, setBlockThreshold] = useState<number>(0.75);
   const [challengeMode, setChallengeMode] = useState<'recaptcha' | 'turnstile' | 'sequential'>('recaptcha');
+  const [maxClockSkewSeconds, setMaxClockSkewSeconds] = useState<number>(15);
   const [isSavingPolicy, setIsSavingPolicy] = useState<boolean>(false);
   const [policyError, setPolicyError] = useState<string | null>(null);
   const hasInitializedPolicy = useRef<boolean>(false);
@@ -179,6 +180,9 @@ export const OrganizerPortalPage: React.FC = () => {
         if (data.currentPolicy.challengeMode) {
           setChallengeMode(data.currentPolicy.challengeMode);
         }
+        if (data.currentPolicy.maxClockSkewSeconds !== undefined) {
+          setMaxClockSkewSeconds(data.currentPolicy.maxClockSkewSeconds);
+        }
         hasInitializedPolicy.current = true;
       }
       setIsConnected(true);
@@ -275,9 +279,10 @@ export const OrganizerPortalPage: React.FC = () => {
         allowThreshold,
         blockThreshold,
         challengeMode,
+        maxClockSkewSeconds,
         updatedBy: 'OrganizerAdmin'
       });
-      showToast(`Policy updated: Allow < ${updated.allowThreshold}, Block >= ${updated.blockThreshold}`, 'success');
+      showToast(`Policy updated: Allow < ${updated.allowThreshold}, Block >= ${updated.blockThreshold}, Clock Skew ${updated.maxClockSkewSeconds ?? maxClockSkewSeconds}s`, 'success');
       fetchAnalytics();
     } catch (err: any) {
       setPolicyError(err.message || 'Policy update failed');
@@ -294,7 +299,8 @@ export const OrganizerPortalPage: React.FC = () => {
       setAllowThreshold(res.allowThreshold);
       setBlockThreshold(res.blockThreshold);
       setChallengeMode('recaptcha');
-      showToast('Default policy restored (0.35 / 0.75 - reCAPTCHA)', 'success');
+      setMaxClockSkewSeconds(res.maxClockSkewSeconds ?? 15);
+      showToast('Default policy restored (0.35 / 0.75 - 15s - reCAPTCHA)', 'success');
       fetchAnalytics();
     } catch {
       showToast('Could not reset policy thresholds', 'error');
@@ -505,6 +511,32 @@ export const OrganizerPortalPage: React.FC = () => {
                   </div>
                   <span className="text-[11px] text-slate-400">
                     Triggered when risk score falls into threshold range between Allow and Block
+                  </span>
+                </div>
+
+                {/* Clock Skew Tolerance Control */}
+                <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-[#080c14] border border-white/5 rounded-xl">
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs font-medium text-slate-300 whitespace-nowrap">
+                      Dung sai lệch thời gian (Clock Skew):
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="range"
+                        min="5"
+                        max="30"
+                        step="1"
+                        value={maxClockSkewSeconds}
+                        onChange={(e) => setMaxClockSkewSeconds(parseInt(e.target.value, 10))}
+                        className="w-28 accent-[#FF5A36] cursor-pointer"
+                      />
+                      <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10 font-mono text-xs font-bold text-amber-300">
+                        {maxClockSkewSeconds}s
+                      </span>
+                    </div>
+                  </div>
+                  <span className="text-[11px] text-slate-400">
+                    Khoảng dung sai an toàn: 5s - 30s (Khuyến nghị 15s cho mạng di động & giải Captcha)
                   </span>
                 </div>
 
