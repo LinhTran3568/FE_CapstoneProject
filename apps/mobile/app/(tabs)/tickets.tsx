@@ -33,6 +33,7 @@ import { theme, fontFamilies } from '../../src/theme';
 import type { PurchasedTicketDto } from '@ticketshield/types';
 import { mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
 import { expandPurchasedTickets, getIssuedQrImageUrl, withGateStatus } from '../../src/utils/purchasedTickets';
+import { PayoutStatusLine } from '../../src/components/PayoutStatusLine';
 import { FintechButton } from '../../src/components/FintechButton';
 import { formatEventDate } from '../../src/utils/format';
 import { styles } from '../../src/styles/tickets.styles';
@@ -536,6 +537,12 @@ export default function MobileTicketsScreen() {
                     </Text>
                   </View>
                 </View>
+
+                <PayoutStatusLine
+                  type="BUY"
+                  escrowStatus={selectedTicket.escrowStatus}
+                  unlockAt={selectedTicket.escrowUnlockAt}
+                />
 
                 <View style={styles.modalActions}>
                   <TouchableOpacity

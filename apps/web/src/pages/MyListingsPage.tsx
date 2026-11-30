@@ -228,12 +228,12 @@ const ListingFinancialBreakdown: React.FC<{
             <span className="text-gray-400"> ({listing.payoutAccountName})</span>
           )}
         </div>
-        <div className="shrink-0">
-          <span className="text-gray-500">Ref: </span>
-          <span className="text-cyan-400 font-medium">
-            {listing.payoutCode || `PO-${listing.listingId.substring(0, 8).toUpperCase()}`}
-          </span>
-        </div>
+        {listing.payoutCode && (
+          <div className="shrink-0">
+            <span className="text-gray-500">Ref: </span>
+            <span className="text-cyan-400 font-medium">{listing.payoutCode}</span>
+          </div>
+        )}
       </div>
     </div>
   );

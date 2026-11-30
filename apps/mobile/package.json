@@ -13,6 +13,7 @@
     "test:foundation": "npx tsx src/__tests__/run-mobile-foundation-test.cjs",
     "test:marketplace": "npx tsx src/__tests__/run-mobile-marketplace-test.cjs",
     "test:passes": "npx tsx src/__tests__/run-mobile-passes-test.cjs",
+    "test:payout": "npx tsx src/__tests__/run-mobile-payout-test.cjs",
     "lint": "npm run typecheck && npx eslint src/__tests__"
   },
   "dependencies": {

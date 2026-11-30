@@ -36,6 +36,8 @@ import { formatPrice, formatEventDateTime } from '../../src/utils/format';
 import { styles } from '../../src/styles/orders.styles';
 import type { PurchasedTicketDto } from '@ticketshield/types';
 import { DisputeTicketModal } from '../../src/components/DisputeTicketModal';
+import { PayoutStatusLine } from '../../src/components/PayoutStatusLine';
+import type { PayoutInfo } from '../../src/utils/payoutRelease';
 import { useAuthStore } from '../../src/stores/authStore';
 
 interface MobileEscrowOrder {
@@ -56,6 +58,8 @@ interface MobileEscrowOrder {
   isCheckedIn?: boolean;
   /** Every ticket of a combo order, so one faulty ticket can be reported on its own. */
   bundleItems?: PurchasedTicketDto['bundleItems'];
+  /** Where the money of this order is */
+  payout?: PayoutInfo;
   type?: 'BUY' | 'SELL';
 }
 
@@ -223,6 +227,7 @@ export default function MobileOrdersScreen() {
           disputeWaived: Boolean(t.disputeWaived),
           isCheckedIn,
           bundleItems: t.bundleItems,
+          payout: { type: 'BUY', escrowStatus: t.escrowStatus, unlockAt: t.escrowUnlockAt },
           type: 'BUY',
         };
       });
@@ -251,6 +256,15 @@ export default function MobileOrdersScreen() {
           ticketPassCode: l.originalTicketCode || '',
           disputeId: l.disputeId || null,
           escrowId: null,
+          payout: rawStatus === 'sold'
+            ? {
+                type: 'SELL',
+                escrowStatus: l.escrowStatus,
+                unlockAt: l.unlockAt,
+                netPayout: l.netSellerPayout,
+                payoutCode: l.payoutCode,
+              }
+            : undefined,
           type: 'SELL',
         };
       });
@@ -266,7 +280,7 @@ export default function MobileOrdersScreen() {
       // every purchased listing after each refresh, including a newly paid pass.
       const connection = connectionRef.current;
       if (connection?.state === signalR.HubConnectionState.Connected) {
-        const listingIds = [...new Set(combined.filter((order) => order.type === 'BUY').map((order) => order.listingId))];
+        const listingIds = [...new Set(combined.map((order) => order.listingId))];
         await Promise.all(listingIds.map((listingId) => connection.invoke('JoinListing', listingId).catch(() => {})));
       }
     } catch (err) {
@@ -313,9 +327,7 @@ export default function MobileOrdersScreen() {
           return;
         }
 
-        const listingIds = [...new Set(ordersRef.current
-          .filter((order) => order.type === 'BUY')
-          .map((order) => order.listingId))];
+        const listingIds = [...new Set(ordersRef.current.map((order) => order.listingId))];
         await Promise.all(listingIds.map((listingId) => connection.invoke('JoinListing', listingId).catch(() => {})));
       })
       .catch(() => {});
@@ -331,6 +343,14 @@ export default function MobileOrdersScreen() {
       }
     };
   }, [fetchOrders, isAuthenticated]);
+
+  // A payout takes a few seconds after the gate scan; follow it until it is sent.
+  const hasPayoutInProgress = orders.some((order) => order.payout?.escrowStatus === 'Releasing');
+  useEffect(() => {
+    if (!hasPayoutInProgress) return;
+    const timer = setInterval(() => { void fetchOrders(true); }, 5000);
+    return () => clearInterval(timer);
+  }, [fetchOrders, hasPayoutInProgress]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -495,6 +515,8 @@ export default function MobileOrdersScreen() {
           <Text style={styles.priceValue} numberOfLines={1} ellipsizeMode="tail">{formatPrice(item.totalPaid)}</Text>
         </View>
       </View>
+
+      {item.payout && <PayoutStatusLine {...item.payout} />}
 
       <View style={styles.orderActionsRow}>
         {item.type === 'SELL' ? (
