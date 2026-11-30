@@ -3,24 +3,11 @@ import { useQuery } from '@tanstack/react-query';
 import { mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
 import type { PurchasedTicketDto } from '@ticketshield/types';
 import { useAuthStore } from '../stores/authStore';
+import { withGateStatuses } from '../utils/purchasedPass';
 
 export const myPurchasedTicketsQueryKey = ['resale-listings', 'my-purchased-tickets'] as const;
 
 const unpaidOrRefundedStatuses = new Set(['PENDING_PAYMENT', 'REFUNDED', 'REFUNDQUEUED']);
-
-/** A valid entry pass can still have its payment held in escrow. */
-const walletStatus = (purchaseStatus: string, gateStatus?: string) => {
-  if (
-    gateStatus === 'USED' ||
-    gateStatus === 'LOCKED_FOR_RESALE' ||
-    gateStatus === 'EXPIRED' ||
-    gateStatus === 'TRANSFERRED' ||
-    gateStatus === 'CANCELLED'
-  ) {
-    return gateStatus;
-  }
-  return purchaseStatus;
-};
 
 const isPaidPurchasedPass = (ticket: PurchasedTicketDto) => {
   const status = (ticket.status || '').trim().toUpperCase();
@@ -61,18 +48,7 @@ export const useMyTickets = ({ includeDisputeHistory = false }: UseMyTicketsOpti
       ]);
       const liveStatuses = await mockTicketsApi.getTicketStatuses(ticketCodes);
 
-      return tickets.map((ticket) => {
-        const bundleItems = ticket.bundleItems?.map((item) => ({
-          ...item,
-          status: liveStatuses.get(item.ticketCode) || item.status,
-        }));
-        const organizerStatus = liveStatuses.get(ticket.ticketPassCode);
-        return {
-          ...ticket,
-          status: walletStatus(ticket.status, organizerStatus),
-          bundleItems,
-        };
-      });
+      return tickets.map((ticket) => withGateStatuses(ticket, liveStatuses));
     },
     select,
     refetchInterval: 5000,

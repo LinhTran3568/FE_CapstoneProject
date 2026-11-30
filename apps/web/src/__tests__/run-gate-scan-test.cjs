@@ -80,6 +80,14 @@ test('INVALID_TICKET ra the do dung ly do', () => {
   assert.equal(view.title, 'REJECTED - TICKET NOT FOUND');
 });
 
+test('WRONG_DATE ra the do, khong cho thu lai', () => {
+  const view = gate().getScanResultView(response({ result: 'WRONG_DATE' }));
+  assert.equal(view.tone, 'danger');
+  assert.equal(view.title, 'REJECTED - WRONG EVENT DATE');
+  assert.equal(view.detail, 'This ticket is for another event date.');
+  assert.equal(view.canRetry, false);
+});
+
 test('ma ket qua la ra the vang va cho thu lai', () => {
   const view = gate().getScanResultView(response({ result: 'SOMETHING_NEW' }));
   assert.equal(view.tone, 'warning');
@@ -108,6 +116,7 @@ test('nhan nhat ky cong theo ket qua', () => {
   assert.equal(getScanLogLabel('SUCCESS'), 'Valid');
   assert.equal(getScanLogLabel('DUPLICATE_ENTRY'), 'Already used');
   assert.equal(getScanLogLabel('REVOKED'), 'Transferred or cancelled');
+  assert.equal(getScanLogLabel('WRONG_DATE'), 'Wrong event date');
   assert.equal(getScanLogLabel('INVALID_TICKET'), 'Not found');
   assert.equal(getScanLogLabel('SOMETHING_NEW'), 'SOMETHING_NEW');
 });

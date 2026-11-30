@@ -69,7 +69,7 @@ function getDuplicateDetail(response: GateScanResponse): string | null {
     : `Previously scanned at ${time}`;
 }
 
-// Chỉ 4 mã đã biết mới ra xanh hoặc đỏ. Mọi thứ khác là chưa kiểm tra được.
+// Chỉ 5 mã đã biết mới ra xanh hoặc đỏ. Mọi thứ khác là chưa kiểm tra được.
 export function getScanResultView(response: GateScanResponse | null | undefined): ScanResultView {
   switch (response?.result) {
     case 'SUCCESS':
@@ -95,6 +95,13 @@ export function getScanResultView(response: GateScanResponse | null | undefined)
       };
     case 'INVALID_TICKET':
       return { tone: 'danger', title: 'REJECTED - TICKET NOT FOUND', detail: null, canRetry: false };
+    case 'WRONG_DATE':
+      return {
+        tone: 'danger',
+        title: 'REJECTED - WRONG EVENT DATE',
+        detail: 'This ticket is for another event date.',
+        canRetry: false,
+      };
     default:
       return UNVERIFIED_VIEW;
   }
@@ -105,6 +112,7 @@ const SCAN_LOG_LABEL: Record<string, string> = {
   DUPLICATE_ENTRY: 'Already used',
   REVOKED: 'Transferred or cancelled',
   INVALID_TICKET: 'Not found',
+  WRONG_DATE: 'Wrong event date',
 };
 
 export function getScanLogLabel(scanResult: string): string {
