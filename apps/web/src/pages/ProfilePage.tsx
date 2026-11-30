@@ -41,6 +41,69 @@ const STATUS_STYLES: Record<string, string> = {
   Expired:     'bg-white/10 text-zinc-400',
 };
 
+const getListingStateCopy = (status: string) => {
+  switch (status) {
+    case 'Sold':
+      return { detail: 'Ownership transferred to the buyer', priceLabel: 'Sold for' };
+    case 'Transacting':
+      return { detail: 'Reserved while the buyer completes payment', priceLabel: 'Reserved at' };
+    case 'Cancelled':
+      return { detail: 'Cancelled — the ticket is available in My Tickets', priceLabel: 'Was listed at' };
+    case 'Expired':
+      return { detail: 'Expired — the ticket is available in My Tickets', priceLabel: 'Was listed at' };
+    default:
+      return { detail: 'Active listing — available to buyers', priceLabel: 'Listed at' };
+  }
+};
+
+const INACTIVE_WALLET_STATUSES = new Set([
+  'USED',
+  'TRANSFERRED',
+  'CANCELLED',
+  'EXPIRED',
+  'REFUNDED',
+  'REFUNDQUEUED',
+]);
+const ENTRY_READY_WALLET_STATUSES = new Set(['VALID', 'IN_ESCROW']);
+
+const getWalletTicketStatus = (status: string) => {
+  const normalized = (status || '').trim().toUpperCase();
+  if (normalized === 'TRANSFERRED') {
+    return { label: 'SOLD · TRANSFERRED', classes: 'border-sky-400/30 bg-sky-400/10 text-sky-300' };
+  }
+  if (normalized === 'USED') {
+    return { label: 'CHECKED IN', classes: 'border-amber-400/30 bg-amber-400/10 text-amber-300' };
+  }
+  if (normalized === 'LOCKED_FOR_RESALE') {
+    return { label: 'LISTED · QR LOCKED', classes: 'border-violet-400/30 bg-violet-400/10 text-violet-300' };
+  }
+  if (normalized === 'IN_ESCROW') {
+    return { label: 'IN ESCROW', classes: 'border-amber-400/30 bg-amber-400/10 text-amber-300' };
+  }
+  if (normalized === 'RELEASING') {
+    return { label: 'ISSUING TICKET', classes: 'border-amber-400/30 bg-amber-400/10 text-amber-300' };
+  }
+  if (normalized === 'CANCELLED') {
+    return { label: 'CANCELLED', classes: 'border-slate-400/30 bg-slate-400/10 text-slate-300' };
+  }
+  if (normalized === 'EXPIRED') {
+    return { label: 'EXPIRED', classes: 'border-slate-400/30 bg-slate-400/10 text-slate-300' };
+  }
+  if (normalized === 'REFUNDED' || normalized === 'REFUNDQUEUED') {
+    return { label: 'REFUNDED', classes: 'border-indigo-400/30 bg-indigo-400/10 text-indigo-300' };
+  }
+  if (normalized === 'DISPUTED') {
+    return { label: 'DISPUTED', classes: 'border-rose-400/30 bg-rose-400/10 text-rose-300' };
+  }
+  if (normalized === 'VALID') {
+    return { label: 'READY FOR ENTRY', classes: 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300' };
+  }
+  return {
+    label: normalized.replace(/_/g, ' ') || 'STATUS UNKNOWN',
+    classes: 'border-slate-400/30 bg-slate-400/10 text-slate-300',
+  };
+};
+
 export const ProfilePage: React.FC = () => {
   const { user, logout, setUser } = useAuthStore();
   const { showToast } = useUIStore();
@@ -91,6 +154,12 @@ export const ProfilePage: React.FC = () => {
   // Preview: 3 most recent items each
   const recentListings = myListings.slice(0, 3);
   const recentTickets  = myTickets.slice(0, 3);
+  const readyTicketCount = myTickets.filter(
+    (ticket) => ENTRY_READY_WALLET_STATUSES.has((ticket.status || '').trim().toUpperCase())
+  ).length;
+  const ticketStatusByListingId = new Map(
+    myTickets.map((ticket) => [ticket.listingId, ticket.status] as const)
+  );
 
   useEffect(() => {
     if (user) {
@@ -169,7 +238,7 @@ export const ProfilePage: React.FC = () => {
 
   const tabs: { id: TabId; label: string; badge?: number }[] = [
     { id: 'account',  label: 'Account Details' },
-    { id: 'tickets',  label: 'My Tickets',  badge: myTickets.length || undefined },
+    { id: 'tickets',  label: 'My Tickets',  badge: readyTicketCount || undefined },
     { id: 'listings', label: 'My Listings', badge: myListings.filter(l => l.listingStatus === 'Verified').length || undefined },
     { id: 'orders',   label: 'Orders' },
   ];
@@ -427,7 +496,9 @@ export const ProfilePage: React.FC = () => {
                 <h3 className="text-lg font-bold font-display text-white flex items-center gap-2">
                   <Ticket className="w-4.5 h-[18px] w-[18px] text-cyan-400" /> My Tickets
                 </h3>
-                <p className="text-xs text-[#8B929C] mt-0.5">Your purchased event passes — showing {recentTickets.length} of {myTickets.length}.</p>
+                <p className="text-xs text-[#8B929C] mt-0.5">
+                  Your ticket wallet and transfer history — {readyTicketCount} ready for entry.
+                </p>
               </div>
               <Link
                 to="/my-tickets"
@@ -455,31 +526,51 @@ export const ProfilePage: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-3">
-                {recentTickets.map(ticket => (
-                  <div
-                    key={ticket.escrowId}
-                    className="p-4 bg-[#05070A] border border-white/10 hover:border-white/20 rounded-2xl flex items-center gap-4 transition-colors"
-                  >
-                    <div className="p-3 rounded-xl bg-cyan-500/10 text-cyan-400 shrink-0">
-                      <Ticket className="w-5 h-5" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-bold text-white text-sm truncate">{ticket.eventName}</p>
-                      <div className="flex flex-wrap gap-3 mt-1 text-[11px] text-[#8B929C] font-mono">
-                        <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{ticket.eventVenue}</span>
-                        <span className="flex items-center gap-1"><Calendar className="w-3 h-3" />{formatEventDateTime(ticket.eventStartAt)}</span>
+                {recentTickets.map(ticket => {
+                  const normalizedStatus = (ticket.status || '').trim().toUpperCase();
+                  const isInactive = INACTIVE_WALLET_STATUSES.has(normalizedStatus);
+                  const statusMeta = getWalletTicketStatus(normalizedStatus);
+
+                  return (
+                    <div
+                      key={ticket.escrowId}
+                      className={`p-4 bg-[#05070A] border rounded-2xl flex items-center gap-4 transition-all ${
+                        isInactive
+                          ? 'border-white/5 opacity-65'
+                          : 'border-white/10 hover:border-white/20'
+                      }`}
+                    >
+                      <div className={`p-3 rounded-xl shrink-0 ${
+                        isInactive ? 'bg-slate-500/10 text-slate-500' : 'bg-cyan-500/10 text-cyan-400'
+                      }`}>
+                        <Ticket className="w-5 h-5" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <p className="font-bold text-white text-sm truncate">{ticket.eventName}</p>
+                          <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-mono font-bold tracking-wide ${statusMeta.classes}`}>
+                            {statusMeta.label}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-3 mt-1 text-[11px] text-[#8B929C] font-mono">
+                          <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{ticket.eventVenue}</span>
+                          <span className="flex items-center gap-1"><Calendar className="w-3 h-3" />{formatEventDateTime(ticket.eventStartAt)}</span>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="text-xs font-mono text-zinc-400">
+                          {ticket.bundleTotalTickets && ticket.bundleTotalTickets >= 2
+                            ? `${ticket.tierName} · Combo (${ticket.bundleTotalTickets} tickets)`
+                            : ticket.tierName}
+                        </p>
+                        <p className="text-[9px] font-mono uppercase tracking-wide text-zinc-600 mt-1">
+                          {normalizedStatus === 'TRANSFERRED' ? 'Original amount paid' : 'Amount paid'}
+                        </p>
+                        <p className="text-sm font-bold text-white">{formatVND(ticket.totalAmountPaid)}</p>
                       </div>
                     </div>
-                    <div className="text-right shrink-0">
-                      <p className="text-xs font-mono text-zinc-400">
-                        {ticket.bundleTotalTickets && ticket.bundleTotalTickets >= 2
-                          ? `${ticket.tierName} · Combo (${ticket.bundleTotalTickets} tickets)`
-                          : ticket.tierName}
-                      </p>
-                      <p className="text-sm font-bold text-white mt-0.5">{formatVND(ticket.totalAmountPaid)}</p>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
 
                 {myTickets.length > 3 && (
                   <Link
@@ -570,10 +661,17 @@ export const ProfilePage: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-3">
-                {recentListings.map(listing => (
+                {recentListings.map(listing => {
+                  const stateCopy = getListingStateCopy(listing.listingStatus);
+                  const inactive = listing.listingStatus === 'Cancelled' || listing.listingStatus === 'Expired';
+                  return (
                   <div
                     key={listing.listingId}
-                    className="p-4 bg-[#05070A] border border-white/10 hover:border-white/20 rounded-2xl flex items-center gap-4 transition-colors"
+                    className={`p-4 bg-[#05070A] border rounded-2xl flex items-center gap-4 transition-colors ${
+                      listing.listingStatus === 'Sold'
+                        ? 'border-cyan-400/25 hover:border-cyan-400/40'
+                        : 'border-white/10 hover:border-white/20'
+                    } ${inactive ? 'opacity-65' : ''}`}
                   >
                     <div className="p-3 rounded-xl bg-[#FF5A36]/10 text-[#FF5A36] shrink-0">
                       <Ticket className="w-5 h-5" />
@@ -588,15 +686,22 @@ export const ProfilePage: React.FC = () => {
                         </span>
                         <span className="flex items-center gap-1"><Calendar className="w-3 h-3" />{formatEventDateTime(listing.eventStartAt)}</span>
                       </div>
+                      <p className={`mt-1.5 text-[11px] font-semibold ${
+                        listing.listingStatus === 'Sold' ? 'text-cyan-300' : 'text-[#8B929C]'
+                      }`}>
+                        {stateCopy.detail}
+                      </p>
                     </div>
                     <div className="text-right shrink-0 space-y-1">
+                      <p className="text-[9px] font-mono uppercase tracking-wider text-[#6F7782]">{stateCopy.priceLabel}</p>
                       <p className="text-sm font-bold text-white">{formatVND(listing.resalePrice)}</p>
                       <span className={`text-[10px] font-bold font-mono px-2 py-0.5 rounded-full ${STATUS_STYLES[listing.listingStatus] || 'bg-white/10 text-zinc-400'}`}>
                         {listing.listingStatus.toUpperCase()}
                       </span>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
 
                 {myListings.length > 3 && (
                   <Link
@@ -612,7 +717,7 @@ export const ProfilePage: React.FC = () => {
         )}
 
         {/* ── TAB: Orders (SCRUM-342) ── */}
-        {activeTab === 'orders' && <OrderHistoryTab />}
+        {activeTab === 'orders' && <OrderHistoryTab ticketStatusByListingId={ticketStatusByListingId} />}
 
       </div>
 

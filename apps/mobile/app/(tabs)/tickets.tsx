@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState, useMemo } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import {
   View,
   FlatList,
@@ -41,6 +41,7 @@ import { DisputeTicketModal } from '../../src/components/DisputeTicketModal';
 const STATUS_LABELS: Record<string, string> = {
   VALID: 'Valid for Entry',
   IN_ESCROW: 'Pass Issued · Escrow Active',
+  LOCKED_FOR_RESALE: 'Listed for Resale · QR Locked',
   USED: 'Checked In · Completed',
   EXPIRED: 'Expired',
   CANCELLED: 'Cancelled',
@@ -77,6 +78,7 @@ export default function MobileTicketsScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const hasLoadedOnce = useRef(false);
 
   const [selectedTicket, setSelectedTicket] = useState<PurchasedTicketDto | null>(null);
   const [qrLoadFailed, setQrLoadFailed] = useState(false);
@@ -142,6 +144,11 @@ export default function MobileTicketsScreen() {
     try {
       const data = await resaleListingsApi.getMyPurchasedTickets();
       const passes = expandPurchasedTickets(data);
+      // Core owns the wallet. Render its response immediately instead of
+      // blocking the whole screen while the organizer status is reconciled.
+      setTickets(passes);
+      if (!silent) setLoading(false);
+
       const liveStatuses = await mockTicketsApi.getTicketStatuses(
         passes.map((ticket) => ticket.ticketPassCode)
       );
@@ -160,13 +167,10 @@ export default function MobileTicketsScreen() {
     }
   }, []);
 
-  useEffect(() => {
-    fetchTickets();
-  }, [fetchTickets]);
-
   useFocusEffect(
     useCallback(() => {
-      fetchTickets(true);
+      void fetchTickets(hasLoadedOnce.current);
+      hasLoadedOnce.current = true;
     }, [fetchTickets])
   );
 

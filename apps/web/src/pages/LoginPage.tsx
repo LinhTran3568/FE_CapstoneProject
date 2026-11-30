@@ -11,6 +11,7 @@ import { Mail, Lock, ArrowLeft } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { TicketShieldLogo } from '../components/ui/TicketShieldLogo';
 import { isAdminRole, isStaffRole } from '../utils/staffRole';
+import { resolveAuthReturnPath } from '../utils/authReturnPath';
 
 export const LoginPage: React.FC = () => {
   const { login } = useAuthStore();
@@ -19,8 +20,7 @@ export const LoginPage: React.FC = () => {
   const location = useLocation();
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
-  const rawFrom = (location.state as any)?.from;
-  const targetPath = typeof rawFrom === 'string' ? rawFrom : rawFrom?.pathname;
+  const targetPath = resolveAuthReturnPath(location.state, location.search);
   const from = (!targetPath || targetPath === '/sell-ticket' || targetPath === '/sell') ? '/marketplace' : targetPath;
 
   const {

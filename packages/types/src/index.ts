@@ -405,6 +405,9 @@ export interface PaymentStatusDto {
   paymentReference: string;
   unlockAt: string | null;
   inSettlementBuffer: boolean;
+  paymentReceived: boolean;
+  refundRequired: boolean;
+  statusMessage: string;
 }
 
 /** GET /api/v1/mock-tickets/my-tickets (MockOrganizer :5001, Linh SCRUM-93) */

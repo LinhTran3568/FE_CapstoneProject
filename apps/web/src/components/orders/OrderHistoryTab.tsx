@@ -54,10 +54,15 @@ const RetryButton: React.FC<{ onClick: () => void; busy: boolean }> = ({ onClick
   </button>
 );
 
-const OrderCard: React.FC<{ order: BuyerOrderDto; onOpen: () => void }> = ({ order, onOpen }) => {
+const OrderCard: React.FC<{ order: BuyerOrderDto; ownershipStatus?: string; onOpen: () => void }> = ({
+  order,
+  ownershipStatus,
+  onOpen,
+}) => {
   const unpaid = isUnpaidOrder(order.status);
   const faded = order.status === 'Expired' || order.status === 'Cancelled';
   const refund = refundLine(order);
+  const wasResold = ownershipStatus?.trim().toUpperCase() === 'TRANSFERRED';
 
   return (
     <div
@@ -102,6 +107,11 @@ const OrderCard: React.FC<{ order: BuyerOrderDto; onOpen: () => void }> = ({ ord
             {refund.text}
           </p>
         )}
+        {wasResold && (
+          <p className="text-[11px] font-semibold text-cyan-300">
+            Ownership transferred — this ticket was resold to another buyer.
+          </p>
+        )}
       </div>
       <div className="flex sm:flex-col items-center sm:items-end justify-between gap-1.5 shrink-0">
         <div className="text-left sm:text-right">
@@ -110,7 +120,14 @@ const OrderCard: React.FC<{ order: BuyerOrderDto; onOpen: () => void }> = ({ ord
           </p>
           {unpaid && <p className="text-[10px] font-mono font-bold uppercase text-zinc-500">Not paid</p>}
         </div>
-        <OrderStatusPill status={order.status} />
+        <div className="flex flex-wrap justify-end gap-1.5">
+          <OrderStatusPill status={order.status} />
+          {wasResold && (
+            <span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-mono font-bold uppercase text-cyan-300">
+              Ticket resold
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -120,7 +137,12 @@ const OrderCard: React.FC<{ order: BuyerOrderDto; onOpen: () => void }> = ({ ord
  * Tab Orders của trang Tài khoản (SCRUM-342): mọi đơn mua vé của người mua, kèm ô tổng,
  * ô tìm, nút lọc, phân trang và khung chi tiết. Chỉ mount khi tab đang mở.
  */
-export const OrderHistoryTab: React.FC = () => {
+interface OrderHistoryTabProps {
+  /** Current wallet status keyed by the listing originally purchased in each order. */
+  ticketStatusByListingId?: ReadonlyMap<string, string>;
+}
+
+export const OrderHistoryTab: React.FC<OrderHistoryTabProps> = ({ ticketStatusByListingId }) => {
   const [state, setState] = useState<OrderListState>(INITIAL_STATE);
   const [draft, setDraft] = useState('');
   const [selected, setSelected] = useState<BuyerOrderDto | null>(null);
@@ -270,7 +292,12 @@ export const OrderHistoryTab: React.FC = () => {
       ) : (
         <div className="space-y-3">
           {rows.map((order) => (
-            <OrderCard key={order.orderId} order={order} onOpen={() => setSelected(order)} />
+            <OrderCard
+              key={order.orderId}
+              order={order}
+              ownershipStatus={ticketStatusByListingId?.get(order.listingId)}
+              onOpen={() => setSelected(order)}
+            />
           ))}
         </div>
       )}
@@ -303,6 +330,7 @@ export const OrderHistoryTab: React.FC = () => {
         <OrderDetailDrawer
           key={selected.orderId}
           order={selected}
+          ownershipStatus={ticketStatusByListingId?.get(selected.listingId)}
           onClose={() => setSelected(null)}
           onViewDispute={(order) => {
             if (!order.disputeId) return;

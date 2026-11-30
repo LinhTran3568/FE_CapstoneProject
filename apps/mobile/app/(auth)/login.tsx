@@ -54,6 +54,9 @@ export default function LoginScreen() {
       }
 
       await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+      // Clear the native Google session before starting a new login so Android
+      // shows the account chooser instead of silently reusing the last account.
+      await GoogleSignin.signOut();
       const userInfo = await GoogleSignin.signIn();
 
       if (!userInfo.idToken) {

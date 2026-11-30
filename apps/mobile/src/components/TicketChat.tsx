@@ -173,8 +173,10 @@ export function TicketChat() {
                 <RotateCcw size={17} color={busy ? '#59616D' : '#A3A8B3'} />
               </Pressable>
               <Pressable accessibilityLabel="Close chat" accessibilityRole="button" onPress={() => setOpen(false)}
-                style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}>
-                <X size={19} color="#A3A8B3" />
+                hitSlop={8}
+                style={({ pressed }) => [styles.closeAction, pressed && styles.closeActionPressed]}>
+                <X size={16} color="#FFFFFF" />
+                <Text style={styles.closeActionText}>Close</Text>
               </Pressable>
             </View>
           </View>
@@ -293,6 +295,9 @@ const styles = StyleSheet.create({
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   action: { width: 40, height: 40, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   actionPressed: { backgroundColor: 'rgba(255,255,255,0.06)' },
+  closeAction: { height: 38, paddingHorizontal: 11, borderRadius: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, backgroundColor: colors.primary, borderWidth: 1, borderColor: 'rgba(255,255,255,0.16)' },
+  closeActionPressed: { opacity: 0.78, transform: [{ scale: 0.97 }] },
+  closeActionText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
   threadScroll: { flex: 1 }, thread: { padding: 14, gap: 12 },
   userMessageGroup: { alignItems: 'flex-end' }, assistantMessageGroup: { alignItems: 'flex-start' },
   message: { maxWidth: '88%', paddingHorizontal: 13, paddingVertical: 10, borderRadius: 17, fontSize: 13, lineHeight: 19 },

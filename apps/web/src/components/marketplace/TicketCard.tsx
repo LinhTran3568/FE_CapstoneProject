@@ -177,6 +177,8 @@ export const TicketCard: React.FC<TicketCardProps> = ({
         currency="VND"
         backdropUrl={backdropUrl}
         ctaLabel={isTransacting ? 'RESERVED' : isSold ? 'SOLD' : isOwner ? 'YOUR LISTING' : 'VIEW & BUY'}
+        reserved={isTransacting}
+        reservedTimeLeft={countdown.formattedTime}
         onView={() => {
           if (!isTransacting && onViewDetails) {
             onViewDetails(listing);
