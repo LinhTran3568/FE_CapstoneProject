@@ -73,6 +73,8 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
   const [isHolding, setIsHolding] = useState(false);
   const [holdData, setHoldData] = useState<HoldListingForPurchaseResponse | null>(null);
   const [holdError, setHoldError] = useState<string | null>(null);
+  const [refundRequiredMessage, setRefundRequiredMessage] = useState<string | null>(null);
+  const [transferReviewMessage, setTransferReviewMessage] = useState<string | null>(null);
 
   // Verification & Status Handlers
   const [isVerifyingManual, setIsVerifyingManual] = useState(false);
@@ -121,11 +123,21 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
   );
 
   const handleHoldExpired = useCallback(
-    () => {
+    (payload: SignalRPaymentPayload) => {
       if (paidHandledRef.current) return;
       paidHandledRef.current = true;
       setPollStopped(true);
-      showToast('Transaction was not accepted or hold session has expired. Any transferred funds will be automatically refunded.', 'error');
+      if (payload.refundRequired || payload.escrowStatus === 'RefundQueued') {
+        const message = payload.statusMessage || 'Payment received — refund required. Ticket ownership could not be transferred; the full payment is queued for refund.';
+        setRefundRequiredMessage(message);
+        showToast(message, 'error');
+      } else if (payload.escrowStatus === 'TransferNeedsReview') {
+        const message = payload.statusMessage || 'Payment received. Ticket transfer requires review; your funds remain protected in escrow.';
+        setTransferReviewMessage(message);
+        showToast(message, 'warning');
+      } else {
+        showToast('The 10-minute reservation expired before payment was received. The ticket is available again.', 'warning');
+      }
     },
     [showToast]
   );
@@ -164,6 +176,8 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
     if (isOpen) {
       setHoldData(null);
       setHoldError(null);
+      setRefundRequiredMessage(null);
+      setTransferReviewMessage(null);
       setPollStopped(false);
       setIsVerifyingManual(false);
       paidHandledRef.current = false;
@@ -332,6 +346,18 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
           buyerName: fullName,
           buyerEmail: email,
         });
+      } else if (res.refundRequired || res.escrowStatus === 'RefundQueued') {
+        const message = res.statusMessage || 'Payment received — refund required. The full payment is queued for refund.';
+        paidHandledRef.current = true;
+        setPollStopped(true);
+        setRefundRequiredMessage(message);
+        showToast(message, 'error');
+      } else if (res.escrowStatus === 'TransferNeedsReview') {
+        const message = res.statusMessage || 'Payment received. Ticket transfer requires review; your funds remain protected in escrow.';
+        paidHandledRef.current = true;
+        setPollStopped(true);
+        setTransferReviewMessage(message);
+        showToast(message, 'warning');
       } else {
         showToast('Verifying VietQR transaction with banking network. Please wait a moment...', 'info');
       }
@@ -386,6 +412,22 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
             {isHolding ? (
               <div className="p-6">
                 <CheckoutSkeleton />
+              </div>
+            ) : refundRequiredMessage ? (
+              <div className="p-6">
+                <PaymentStatusView
+                  status="ERROR"
+                  errorMessage={refundRequiredMessage}
+                  onClose={handleCancelAndClose}
+                />
+              </div>
+            ) : transferReviewMessage ? (
+              <div className="p-6">
+                <PaymentStatusView
+                  status="ERROR"
+                  errorMessage={transferReviewMessage}
+                  onClose={handleCancelAndClose}
+                />
               </div>
             ) : holdError && !holdData ? (
               /* Hold Error View */
