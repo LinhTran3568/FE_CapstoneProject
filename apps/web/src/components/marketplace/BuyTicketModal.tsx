@@ -115,8 +115,6 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
         totalBuyerPaid: payload.totalBuyerPaid || holdData?.totalBuyerPaid || listing.resalePrice,
         buyerName: fullName,
         buyerEmail: email,
-        newTicketCode: payload.newTicketCode,
-        qrCodeData: payload.qrCodeData,
       });
     },
     [listing, holdData, fullName, email, onSuccess, showToast]
