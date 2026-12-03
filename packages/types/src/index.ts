@@ -246,6 +246,8 @@ export interface MyPayoutDto {
   unlockAt: string | null;
   eventName: string;
   originalTicketCode: string;
+  /** D10: every ticket of the order (the seller's own codes); a combo has several. Missing on older BE. */
+  ticketCodes?: string[];
   amount: number;
   status: string;
   recipientBankCode: string;
@@ -393,6 +395,9 @@ export interface HoldListingForPurchaseResponse {
   unlockAt: string;
   holdDurationSeconds: number;
   serverNow?: string;
+  /** D2: extensions used on this hold, and the most allowed (admin setting Hold_MaxExtensions). */
+  holdExtensionCount?: number;
+  maxHoldExtensions?: number;
 
   // Bundle support (FE-5.2.6 / BE-CORE-5.2.3)
   bundleId?: string | null;

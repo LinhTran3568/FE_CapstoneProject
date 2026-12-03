@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { MarketplaceListingDto, HoldListingForPurchaseResponse } from '@ticketshield/types';
 import { resaleListingsApi } from '@ticketshield/api-client';
+import { holdExtensionMessage } from '@ticketshield/validation';
 import { formatVND } from '../../utils/formatters';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../stores/authStore';
@@ -307,9 +308,11 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
         selectedListingIds: effectiveBundleListings.map((l) => l.listingId),
       });
 
+      const previousCount = holdData?.holdExtensionCount;
       setHoldData(response);
       void queryClient.invalidateQueries({ queryKey: ['resale-listings'] });
-      showToast('Ticket reserved for 10 minutes! Please scan the VietQR code to pay.', 'success');
+      // D2: an extension keeps the amount and payment code, and is limited.
+      showToast(holdExtensionMessage(response, previousCount), 'success');
     } catch (err: any) {
       const msg = err?.message || 'Unable to hold ticket at this moment. Please try again later.';
       setHoldError(msg);

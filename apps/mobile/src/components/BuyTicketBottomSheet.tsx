@@ -35,6 +35,7 @@ import type {
   ResaleFeeConfigDto,
 } from '@ticketshield/types';
 import { resaleListingsApi } from '@ticketshield/api-client';
+import { holdExtensionMessage } from '@ticketshield/validation';
 import { Text } from './AppText';
 import { EventPoster } from './EventPoster';
 import { FintechButton } from './FintechButton';
@@ -91,6 +92,8 @@ export const BuyTicketBottomSheet: React.FC<BuyTicketBottomSheetProps> = ({
   // Hold transaction state
   const [isHolding, setIsHolding] = useState(false);
   const [holdData, setHoldData] = useState<HoldListingForPurchaseResponse | null>(null);
+  // D2: shown above the QR when the hold was extended (same amount and payment code).
+  const [holdNotice, setHoldNotice] = useState<string | null>(null);
   const [holdError, setHoldError] = useState<string | null>(null);
   const [feeConfig, setFeeConfig] = useState<ResaleFeeConfigDto | null>(null);
   const [isLoadingFeeConfig, setIsLoadingFeeConfig] = useState(false);
@@ -408,6 +411,7 @@ export const BuyTicketBottomSheet: React.FC<BuyTicketBottomSheetProps> = ({
         selectedListingIds: activeSelectedTickets.map((ticket) => ticket.listingId),
       });
 
+      setHoldNotice(response.holdExtensionCount ? holdExtensionMessage(response, holdData?.holdExtensionCount) : null);
       setHoldData(response);
     } catch (err) {
       const message =
@@ -936,6 +940,8 @@ export const BuyTicketBottomSheet: React.FC<BuyTicketBottomSheetProps> = ({
                         />
                       </View>
                     </View>
+
+                    {holdNotice && <Text style={styles.qrHint}>{holdNotice}</Text>}
 
                     {/* VietQR Image Card */}
                     <View style={styles.qrCard}>
