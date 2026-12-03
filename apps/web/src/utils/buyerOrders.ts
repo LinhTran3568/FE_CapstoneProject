@@ -18,6 +18,8 @@ export const BUYER_ORDER_STATUS_LABEL: Record<string, string> = {
   Disputed: 'In dispute',
   RefundQueued: 'Refunding',
   Refunded: 'Refunded',
+  // BR-E08: đã trả tiền, đang xác nhận việc chuyển vé với BTC (tối đa 30 phút, không được thì hoàn 100%).
+  TransferNeedsReview: 'Processing',
   Expired: 'Expired',
   Cancelled: 'Cancelled',
 };
@@ -33,6 +35,7 @@ export type OrderTone = 'amber' | 'emerald' | 'rose' | 'indigo' | 'zinc';
 const STATUS_TONE: Record<string, OrderTone> = {
   Pending: 'amber',
   Locked: 'amber',
+  TransferNeedsReview: 'amber',
   Releasing: 'emerald',
   Released: 'emerald',
   Disputed: 'rose',

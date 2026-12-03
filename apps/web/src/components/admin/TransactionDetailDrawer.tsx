@@ -160,6 +160,15 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
             <DrawerRow label="Retries">{tx.payoutRetryCount}</DrawerRow>
           </div>
         )}
+        {(tx.transferReviewNote || tx.organizerRevokePending) && (
+          <div role="status" className="mt-2 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+            <span className="break-words">
+              {tx.transferReviewNote}
+              {tx.organizerRevokePending ? ' Revoke not confirmed by the organizer yet; asked again every minute.' : ''}
+            </span>
+          </div>
+        )}
         {tx.payoutErrorMessage && (
           <div role="alert" className="mt-2 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-800">
             <AlertTriangle className="h-4 w-4 shrink-0 text-rose-500" />

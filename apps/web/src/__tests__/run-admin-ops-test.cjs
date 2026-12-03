@@ -151,6 +151,14 @@ test('Released ra ngay gio, khong dem nguoc', () => {
   assert.equal(ops().unlockLabel(tx({ status: 'Released', unlockAt: plus(5 * HOUR) }), NOW), '15 Nov 2026, 15:00');
 });
 
+test('BR-E08: don cho xac nhan chuyen ve dem nguoc toi luc tu quyet', () => {
+  const review = (decideAt) => tx({ status: 'TransferNeedsReview', unlockAt: null, transferReviewDecideAt: decideAt });
+  assert.equal(ops().unlockLabel(review(plus(23 * MIN)), NOW), 'Auto-decision in 23m');
+  assert.equal(ops().unlockLabel(review(plus(-1 * MIN)), NOW), 'Auto-decision due');
+  assert.equal(ops().unlockLabel(review(null), NOW), 'Checking with organizer');
+  assert.equal(ops().transferReviewLabel(tx({ status: 'Locked', transferReviewDecideAt: plus(5 * MIN) }), NOW), null);
+});
+
 test('khong co unlockAt ra gach ngang', () => {
   assert.equal(ops().unlockLabel(tx({ unlockAt: null }), NOW), '—');
 });

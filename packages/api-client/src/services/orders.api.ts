@@ -10,6 +10,7 @@ export type BuyerOrderStatus =
   | 'Refunded'
   | 'Disputed'
   | 'RefundQueued'
+  | 'TransferNeedsReview'
   | 'Expired'
   | 'Cancelled'
   | (string & {});

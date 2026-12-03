@@ -21,23 +21,46 @@ export const formatMoney = (amount?: number | null): string =>
 
 const MINUTE_MS = 60 * 1000;
 
+const countdown = (diff: number): string => {
+  const totalMinutes = Math.floor(diff / MINUTE_MS);
+  if (totalMinutes < 1) return 'in <1m';
+  const days = Math.floor(totalMinutes / (24 * 60));
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return `in ${days}d ${hours}h`;
+  if (hours > 0) return `in ${hours}h ${minutes}m`;
+  return `in ${minutes}m`;
+};
+
+/**
+ * BR-E08: đơn TransferNeedsReview được hỏi lại BTC mỗi phút, tới hạn thì tự hoàn 100%.
+ * Ghi thời gian còn lại tới lúc tự quyết; chưa có hạn (worker chưa xem lần nào) thì ghi đang hỏi.
+ */
+export const transferReviewLabel = (
+  tx: Pick<AdminTransactionDto, 'status' | 'transferReviewDecideAt'>,
+  now: Date
+): string | null => {
+  if (tx.status !== 'TransferNeedsReview') return null;
+  if (!tx.transferReviewDecideAt) return 'Checking with organizer';
+  const at = new Date(tx.transferReviewDecideAt);
+  if (Number.isNaN(at.getTime())) return 'Checking with organizer';
+  const diff = at.getTime() - now.getTime();
+  return diff > 0 ? `Auto-decision ${countdown(diff)}` : 'Auto-decision due';
+};
+
 /** Giao dịch còn giữ tiền thì đếm ngược tới lúc mở khoá, ngược lại ghi ngày giờ mở khoá. */
-export const unlockLabel = (tx: Pick<AdminTransactionDto, 'status' | 'unlockAt'>, now: Date): string => {
+export const unlockLabel = (
+  tx: Pick<AdminTransactionDto, 'status' | 'unlockAt'> & Partial<Pick<AdminTransactionDto, 'transferReviewDecideAt'>>,
+  now: Date
+): string => {
+  const review = transferReviewLabel(tx, now);
+  if (review) return review;
   if (!tx.unlockAt) return '—';
   const at = new Date(tx.unlockAt);
   if (Number.isNaN(at.getTime())) return '—';
 
   const diff = at.getTime() - now.getTime();
-  if (tx.status === 'Locked' && diff > 0) {
-    const totalMinutes = Math.floor(diff / MINUTE_MS);
-    if (totalMinutes < 1) return 'in <1m';
-    const days = Math.floor(totalMinutes / (24 * 60));
-    const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
-    const minutes = totalMinutes % 60;
-    if (days > 0) return `in ${days}d ${hours}h`;
-    if (hours > 0) return `in ${hours}h ${minutes}m`;
-    return `in ${minutes}m`;
-  }
+  if (tx.status === 'Locked' && diff > 0) return countdown(diff);
   return formatEventDateTime(tx.unlockAt);
 };
 
@@ -107,7 +130,7 @@ const OPEN_SUMMARY: Record<string, string> = {
   Releasing: 'Held while the payout to the seller is being sent.',
   Disputed: 'Held until the dispute is decided.',
   RefundQueued: 'Held until the refund to the buyer is sent.',
-  TransferNeedsReview: 'Held until staff check the ticket transfer.',
+  TransferNeedsReview: 'Held while TicketShield re-checks the ticket transfer with the organizer every minute; refunded in full if it is not confirmed in time.',
 };
 
 const CLOSED_SUMMARY: Record<string, string> = {

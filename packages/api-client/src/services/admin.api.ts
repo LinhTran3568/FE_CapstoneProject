@@ -273,6 +273,14 @@ export interface AdminTransactionDto {
   disputeWaived: boolean;
   disputeWaivedAt: string | null;
   refundedAt: string | null;
+  /** BR-E08: when the order entered TransferNeedsReview (null on older rows). */
+  transferReviewStartedAt?: string | null;
+  /** BR-E08: when Core stops asking the organizer and refunds in full. Null until the first check. */
+  transferReviewDecideAt?: string | null;
+  /** BR-E08: what the last check with the organizer found. */
+  transferReviewNote?: string | null;
+  /** BR-E08: buyer refunded, organizer still being asked to revoke the ticket. */
+  organizerRevokePending?: boolean;
   createdAt: string;
   updatedAt: string;
   payoutId: string | null;
