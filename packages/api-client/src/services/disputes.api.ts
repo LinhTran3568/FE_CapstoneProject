@@ -52,6 +52,16 @@ export interface DisputeListItemDto {
   refundAmount: number;
   buyerRefundAmount: number | null;
   sellerPayoutAmount: number | null;
+  /** D10: status of the payout behind sellerPayoutAmount (Pending, Processing, Success, Failed). */
+  sellerPayoutStatus?: string | null;
+  /** BR-D06: nobody decided within 72 hours, so the system decided. */
+  resolvedBySystem?: boolean;
+  /** BR-D06: when admins were warned (48 hours without a decision). */
+  escalatedAt?: string | null;
+  /** BR-D06: when the system decides this open dispute if nobody does. */
+  autoResolveAt?: string | null;
+  /** Why the automatic decision could not be applied (staff must decide). */
+  autoResolveError?: string | null;
   isPartialRefund: boolean;
   disputedTicketCode?: string;
   adminNotes?: string;
