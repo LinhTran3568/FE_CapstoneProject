@@ -583,6 +583,106 @@ test('nhan ngay va tien rut gon tren truc', () => {
   assert.equal(ops().formatCompactVnd(0), '0');
 });
 
+// ---- money-flow group 3: fees, polling, ledger, event cancel, dispute SLA, hold extension ----
+const feeCfg = { buyerFeePercentage: 0.05, sellerFeePercentage: 0.05, minimumBuyerFee: 0, minimumSellerFee: 0 };
+
+test('fees round a half to the even neighbour like the backend (500.5 -> 500, 501.5 -> 502)', () => {
+  const { roundHalfEven, calculateBuyerFee } = require('../utils/resaleFees');
+  assert.equal(roundHalfEven(500.5), 500);
+  assert.equal(roundHalfEven(501.5), 502);
+  assert.equal(roundHalfEven(500.4), 500);
+  assert.equal(roundHalfEven(500.6), 501);
+  assert.equal(calculateBuyerFee(10_010, feeCfg).buyerFee, 500);
+  assert.equal(calculateBuyerFee(10_010, feeCfg).totalBuyerPaid, 10_510);
+});
+
+test('the minimum fee applies when the percentage is smaller', () => {
+  const { calculateBuyerFee, calculateSellerFee } = require('../utils/resaleFees');
+  const cfg = { ...feeCfg, minimumBuyerFee: 10_000, minimumSellerFee: 10_000 };
+  const buyer = calculateBuyerFee(100_000, cfg);
+  assert.equal(buyer.buyerFee, 10_000);
+  assert.equal(buyer.isMinimumApplied, true);
+  const seller = calculateSellerFee(100_000, cfg);
+  assert.equal(seller.netSellerPayout, 90_000);
+  assert.equal(calculateSellerFee(1_000_000, cfg).isMinimumApplied, false);
+});
+
+test('a price at or below the minimum seller fee is refused (BR-L07)', () => {
+  const { minimumSellerFeeError } = require('../utils/resaleFees');
+  const cfg = { ...feeCfg, minimumSellerFee: 10_000 };
+  assert.ok(minimumSellerFeeError(10_000, cfg));
+  assert.ok(minimumSellerFeeError(5_000, cfg));
+  assert.equal(minimumSellerFeeError(10_001, cfg), null);
+  assert.equal(minimumSellerFeeError(5_000, feeCfg), null);
+});
+
+test('payout polling backs off and then stops', () => {
+  const { settlePollDelay, settleWaitText } = require('../utils/settlePolling');
+  assert.equal(settlePollDelay(0), 1500);
+  assert.equal(settlePollDelay(5), 30000);
+  assert.equal(settlePollDelay(6), null);
+  assert.equal(settlePollDelay(-1), null);
+  assert.match(settleWaitText(true), /Processing your payout/);
+  assert.match(settleWaitText(false), /Sending your payout/);
+  assert.match(settleWaitText(true, true, 'Bank account missing'), /Bank account missing/);
+});
+
+test('listing refresh is fast only while a buyer holds a listing', () => {
+  const { listingsPollInterval } = require('../utils/settlePolling');
+  const now = NOW.getTime();
+  assert.equal(listingsPollInterval([{ listingStatus: 'Transacting', escrowStatus: 'PendingPayment' }], now), 3000);
+  assert.equal(listingsPollInterval([{ listingStatus: 'Sold', escrowStatus: 'Locked', unlockAt: plus(HOUR) }], now), 15000);
+  assert.equal(listingsPollInterval([{ listingStatus: 'Sold', escrowStatus: 'Released' }], now), 30000);
+});
+
+test('ledger rows have labels, a return countdown and a checked payment code', () => {
+  const { INCOMING_STATUS_LABEL, incomingTone, matchDeadlineLabel, normalizeMatchReference } = require('../utils/incomingMoney');
+  assert.equal(INCOMING_STATUS_LABEL.Unmatched, 'No order found');
+  assert.equal(incomingTone('Unknown'), 'slate');
+  assert.equal(matchDeadlineLabel({ matchDeadline: plus(5 * HOUR + 12 * MIN), canMatch: true }, NOW), 'Returned automatically in 5h 12m');
+  assert.equal(matchDeadlineLabel({ matchDeadline: plus(-MIN), canMatch: true }, NOW), 'Being returned to the sender');
+  assert.equal(matchDeadlineLabel({ matchDeadline: null, canMatch: true }, NOW), null);
+  assert.deepEqual(normalizeMatchReference(' ts ab12cd '), { reference: 'TSAB12CD', error: null });
+  assert.ok(normalizeMatchReference('').error);
+  assert.ok(normalizeMatchReference('XX1234').error);
+});
+
+test('event cancel summary lists refunds and orders already paid out', () => {
+  const { cancelEventSummary, isEventCancelled } = require('../utils/eventCancel');
+  const text = cancelEventSummary({
+    eventName: 'Concert', wasAlreadyCancelled: false, unlistedListings: 2, cancelledHolds: 1,
+    refundedOrders: [{ orderId: 'a', totalBuyerPaid: 105_000 }],
+    paidOutOrders: [{ orderId: 'abcdef1234', paymentReference: null, totalBuyerPaid: 50_000 }],
+    organizerFailures: [],
+  });
+  assert.match(text, /1 paid order\(s\) refunded/);
+  assert.match(text, /abcdef12/);
+  assert.equal(isEventCancelled('cancelled'), true);
+  assert.equal(isEventCancelled('Active'), false);
+});
+
+test('dispute note warns at 48 hours and says what the system will decide', () => {
+  const { disputeSlaNote, payoutStatusText } = require('../utils/disputeSla');
+  const open = { status: 'Open', recommendation: 'RECOMMEND_REFUND', autoResolveAt: plus(10 * HOUR) };
+  assert.equal(disputeSlaNote(open, NOW).tone, 'info');
+  assert.match(disputeSlaNote(open, NOW).text, /in about 10 hours: the buyer is refunded/);
+  const late = { ...open, recommendation: 'RECOMMEND_REJECT_FRAUD', escalatedAt: plus(-HOUR) };
+  assert.equal(disputeSlaNote(late, NOW).tone, 'warning');
+  assert.match(disputeSlaNote(late, NOW).text, /the seller is paid/);
+  assert.equal(disputeSlaNote({ ...open, autoResolveError: 'No bank account.' }, NOW).tone, 'danger');
+  assert.match(disputeSlaNote({ status: 'Resolved', resolvedBySystem: true }, NOW).text, /automatically/);
+  assert.equal(disputeSlaNote({ status: 'Resolved' }, NOW), null);
+  assert.equal(payoutStatusText('Failed'), 'failed, being retried');
+  assert.equal(payoutStatusText(null), null);
+});
+
+test('hold extension message says how many extensions are left', () => {
+  const { holdExtensionMessage } = require('../../../../packages/validation/src/holdExtension');
+  assert.match(holdExtensionMessage({ holdExtensionCount: 0, maxHoldExtensions: 1 }), /reserved for 10 minutes/);
+  assert.match(holdExtensionMessage({ holdExtensionCount: 1, maxHoldExtensions: 1 }, 0), /Hold extended \(1 of 1\).*cannot be extended again/);
+  assert.match(holdExtensionMessage({ holdExtensionCount: 1, maxHoldExtensions: 1 }, 1), /cannot be extended any more/);
+});
+
 (async () => {
   console.log('\n TICKETSHIELD WEB - US-11.1 ADMIN OPERATIONS\n');
   let failed = 0;
