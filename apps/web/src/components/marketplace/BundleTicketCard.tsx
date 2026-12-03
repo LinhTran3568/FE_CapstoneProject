@@ -24,6 +24,7 @@ export interface BundleTicketCardProps {
   organizer: string;
   seller: string;
   count: number;
+  allowsSeparatePurchase: boolean;
   totalPrice: number;
   currency?: string;
   priceVerified?: boolean;
@@ -376,6 +377,7 @@ export function BundleTicketCard({
   organizer,
   seller,
   count,
+  allowsSeparatePurchase,
   totalPrice,
   currency = "VND",
   priceVerified = true,
@@ -393,13 +395,16 @@ export function BundleTicketCard({
 
   const fmt = new Intl.NumberFormat("vi-VN");
   const total = fmt.format(totalPrice);
-  const perTicket = fmt.format(Math.round(totalPrice / Math.max(count, 1)));
   const stubCount = Math.min(Math.max(count, 1), 3);
   const firstDepth = 0.5 - ((stubCount - 1) / 2) * STUB_STEP;
+  const saleLabel = allowsSeparatePurchase ? "Separately" : "Bundle";
+  const saleDescription = allowsSeparatePurchase
+    ? "Tickets can be purchased separately"
+    : "All tickets must be purchased together";
 
   return (
     <article
-      aria-label={`${title}, combo of ${count} tickets`}
+      aria-label={`${title}, ${count} tickets. ${saleDescription}`}
       className={`relative h-[195px] sm:h-[200px] w-full transform-gpu transition-transform duration-200 ease-out hover:-translate-y-1.5 cursor-pointer select-none hover:z-20 will-change-transform ${className}`}
       onMouseEnter={() => {
         setSweepKey((k) => k + 1);
@@ -504,9 +509,14 @@ export function BundleTicketCard({
                 </span>
               </span>
               <span
-                className={`${PIXEL} rounded-full bg-[#FF5A1F] px-2.5 py-0.5 text-[10px] tracking-wider text-white shadow-sm`}
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
+                  allowsSeparatePurchase
+                    ? "border-sky-400/50 bg-sky-950 text-sky-100"
+                    : "border-orange-400/50 bg-orange-950 text-orange-100"
+                }`}
+                title={saleDescription}
               >
-                COMBO · {count} {count > 1 ? 'TICKETS' : 'TICKET'}
+                {saleLabel} · {count} {count === 1 ? "ticket" : "tickets"}
               </span>
             </div>
 
@@ -566,9 +576,6 @@ export function BundleTicketCard({
                   {total}
                 </span>
                 <span className={`${PIXEL} text-[10px] text-zinc-400`}>{currency}</span>
-              </div>
-              <div className="mt-1 text-[10px] text-zinc-400 font-mono">
-                ~{perTicket} {currency} / ticket
               </div>
             </div>
 

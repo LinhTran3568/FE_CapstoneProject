@@ -82,7 +82,26 @@ function extractMetroHostIp(): string | null {
  * Resolves the active backend gateway URL
  */
 export async function resolveApiGatewayUrl(): Promise<GatewayInfo> {
-  // 1. Check user manual override stored in SecureStore
+  const appEnvironment = String(process.env.EXPO_PUBLIC_APP_ENV || '')
+    .trim()
+    .toLowerCase();
+  const envUrl = process.env.EXPO_PUBLIC_API_BASE_URL;
+
+  // Production builds must always use their explicitly embedded HTTPS API.
+  // Ignoring a previously saved development override prevents an installed
+  // release APK from continuing to call localhost/10.0.2.2 after an upgrade.
+  if (appEnvironment === 'production' && envUrl && envUrl.trim().length > 0) {
+    const cleanUrl = envUrl.trim().replace(/\/+$/, '');
+    const url = cleanUrl.endsWith(API_PATH) ? cleanUrl : `${cleanUrl}${API_PATH}`;
+    return {
+      url,
+      ...getGatewayHostAndPort(url),
+      source: 'env_config',
+      isLan: false,
+    };
+  }
+
+  // 1. Check user manual override stored in SecureStore for development builds.
   const customOverride = await secureStorage.getCustomGateway();
   if (customOverride && customOverride.trim().length > 0) {
     const cleanUrl = customOverride.trim().replace(/\/+$/, '');
@@ -98,7 +117,6 @@ export async function resolveApiGatewayUrl(): Promise<GatewayInfo> {
   // 2. Honor an explicit environment target before inferring a LAN server.
   // This makes staging/production configuration deterministic when Metro is
   // also reachable through a local network address.
-  const envUrl = process.env.EXPO_PUBLIC_API_BASE_URL;
   if (envUrl && envUrl.trim().length > 0) {
     const cleanUrl = envUrl.trim().replace(/\/+$/, '');
     const url = cleanUrl.endsWith(API_PATH) ? cleanUrl : `${cleanUrl}${API_PATH}`;
