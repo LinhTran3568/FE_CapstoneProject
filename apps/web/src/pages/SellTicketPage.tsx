@@ -762,9 +762,10 @@ const DRAFT_STORAGE_KEY = 'ticketshield_sell_draft';
         );
         return;
       }
-      if (p < minSellerFee) {
+      // BR-L07: strictly above the minimum seller fee, otherwise the seller would receive nothing.
+      if (minSellerFee > 0 && p <= minSellerFee) {
         showToast(
-          `Listing price for ticket ${s.code} must be at least ${minSellerFee.toLocaleString('en-US')} ₫ (minimum platform fee).`,
+          `Listing price for ticket ${s.code} must be greater than ${minSellerFee.toLocaleString('en-US')} ₫ (the minimum seller fee), otherwise you would receive nothing.`,
           'warning'
         );
         return;
@@ -832,6 +833,14 @@ const DRAFT_STORAGE_KEY = 'ticketshield_sell_draft';
       if (errorCode === 'PAYOUT_ACCOUNT_INVALID' || rawMsg.includes('PAYOUT_ACCOUNT_INVALID')) {
         showToast('Your payout bank account number is not valid (it must be 6 to 19 digits). Please link a correct account.', 'warning');
         setIsAddBankModalOpen(true);
+        return;
+      }
+
+      if (errorCode === 'PRICE_BELOW_MINIMUM_SELLER_FEE' || rawMsg.includes('PRICE_BELOW_MINIMUM_SELLER_FEE')) {
+        showToast(
+          `The price must be greater than the minimum seller fee (${minSellerFee.toLocaleString('en-US')} ₫). The fee may have just changed: please raise the price.`,
+          'warning'
+        );
         return;
       }
 
