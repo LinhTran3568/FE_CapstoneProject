@@ -87,7 +87,7 @@ export const AdminTransactionsPage: React.FC = () => {
       </PageHeader>
 
       {/* Tính trên đúng các dòng khớp bộ lọc, đủ mọi trang (SCRUM-394). Xếp cùng thứ tự với Dashboard.
-          Net revenue lấy số BE tính từ phí, không lấy các ô khác trừ nhau. */}
+          BE chia tiền từng đơn giống Dashboard, nên Inflow = Held + Paid out + Refunded + Net revenue. */}
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3.5">
         <StatCard label="Inflow" value={summary ? formatMoney(summary.totalInflowAmount) : '—'} />
         <StatCard label="Net revenue" value={summary ? formatMoney(summary.totalNetRevenue) : '—'} />

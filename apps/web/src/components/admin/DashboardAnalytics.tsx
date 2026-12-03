@@ -65,7 +65,7 @@ export const DashboardMoneyRow: React.FC<{ analytics: AnalyticsState; range: Das
   if (!data) return null;
 
   const { revenue } = data;
-  // SCRUM-392/393: cùng cách tính với trang Giao dịch, nên Inflow − Payout − Refunded − Held = Net revenue.
+  // SCRUM-392/393: BE chia tiền từng đơn, cùng số với trang Giao dịch, nên Inflow = Held + Payout + Refunded + Net revenue.
   return (
     <div className="grid grid-cols-2 md:grid-cols-3 gap-3.5">
       <StatCard label="Inflow" value={formatMoney(revenue.totalInflow)} />

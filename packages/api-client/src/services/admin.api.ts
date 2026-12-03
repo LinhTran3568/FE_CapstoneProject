@@ -282,11 +282,15 @@ export interface AdminTransactionDto {
  * Ô tổng trang Giao dịch, tính trên đúng các dòng khớp bộ lọc (SCRUM-394).
  * Tên field giữ như cũ, nghĩa theo SCRUM-390: `totalEscrowLockedAmount` là Held in escrow,
  * `totalPayoutCompletedAmount` là tổng lệnh chuyển tiền thành công, `totalDisputedCount` chỉ đếm đơn đang khiếu nại.
+ * Tiền của từng đơn được BE chia một kiểu với Dashboard, nên Inflow = Held + Paid out + Refunded + Net revenue.
  */
 export interface AdminTransactionsSummaryDto {
   /** Inflow. Thiếu khi BE chưa lên bản SCRUM-390. */
   totalInflowAmount?: number;
-  /** Net revenue: phí người mua + phí người bán của đơn Released khớp bộ lọc, cùng cách tính Dashboard. Thiếu khi BE chưa có bản 22/11. */
+  /**
+   * Net revenue: phần sàn giữ lại của các đơn đã xong (Released, Refunded) khớp bộ lọc,
+   * tức tiền người mua trả − tiền đã chuyển người bán − tiền đã hoàn. Cùng số với Dashboard. Thiếu khi BE chưa có bản 22/11.
+   */
   totalNetRevenue?: number;
   totalEscrowLockedAmount: number;
   totalLockedCount: number;
@@ -370,6 +374,10 @@ export interface AdminAnalyticsParams {
   toDate?: string;
 }
 
+/**
+ * Các ô tiền của Dashboard. BE chia tiền từng đơn (vào, đã chuyển người bán, đã hoàn, phần còn lại: còn giữ khi đơn chưa xong,
+ * thành doanh thu khi đơn đã xong), cùng số với trang Giao dịch: Inflow = Held + Payout + Refunded + Net revenue.
+ */
 export interface PlatformRevenueStatsDto {
   totalNetRevenue: number;
   totalBuyerFees: number;
@@ -383,7 +391,10 @@ export interface PlatformRevenueStatsDto {
   totalHeldInEscrow?: number;
 }
 
-/** Doanh thu sàn một ngày theo giờ Việt Nam. BE chỉ trả ngày có doanh thu. */
+/**
+ * Doanh thu sàn của các đơn đã xong (Released, Refunded) tạo trong một ngày, giờ Việt Nam.
+ * BE chỉ trả ngày có đơn đã xong; cộng các ngày ra đúng Net revenue.
+ */
 export interface DailyRevenueDto {
   /** `yyyy-MM-dd` */
   date: string;
