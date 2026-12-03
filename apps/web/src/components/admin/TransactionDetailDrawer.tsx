@@ -183,6 +183,11 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
           <RefRow label="SePay bank transaction" value={tx.bankTransactionReference} />
           <RefRow label="Escrow ID" value={tx.escrowId} />
         </div>
+        {tx.isSimulated && (
+          <p className="mt-1.5 text-[11px] text-[#667085]">
+            Simulated payment (simulate button, development only): no real money was received for this order.
+          </p>
+        )}
       </DrawerSection>
 
       {tx.disputeId && (

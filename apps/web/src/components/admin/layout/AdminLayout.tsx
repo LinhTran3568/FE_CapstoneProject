@@ -23,6 +23,7 @@ import {
   User,
   ArrowLeftRight,
   Tags,
+  Landmark,
 } from 'lucide-react';
 import { TicketShieldLogo } from '../../ui/TicketShieldLogo';
 
@@ -103,6 +104,14 @@ export const AdminLayout: React.FC = () => {
       adminOnly: true,
     },
     {
+      to: '/admin/incoming-money',
+      aliases: ['/admin/incoming-money'],
+      label: 'Incoming Money',
+      icon: Landmark,
+      badge: null,
+      adminOnly: true,
+    },
+    {
       to: '/admin/listings',
       aliases: ['/admin/listings'],
       label: 'Listings',
@@ -170,6 +179,12 @@ export const AdminLayout: React.FC = () => {
       return [
         { label: portalPrefix, to: portalHome },
         { label: 'Transactions', to: '/admin/transactions' }
+      ];
+    }
+    if (p.startsWith('/admin/incoming-money')) {
+      return [
+        { label: portalPrefix, to: portalHome },
+        { label: 'Incoming Money', to: '/admin/incoming-money' }
       ];
     }
     if (p.startsWith('/admin/listings')) {

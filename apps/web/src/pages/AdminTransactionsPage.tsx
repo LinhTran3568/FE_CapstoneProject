@@ -106,6 +106,14 @@ export const AdminTransactionsPage: React.FC = () => {
           />
           <StatCard label="Refunded" value={summary ? formatMoney(summary.totalRefundedAmount) : '—'} />
           <StatCard label="In dispute" value={summary ? summary.totalDisputedCount : '—'} />
+          {summary?.totalUnmatchedMoney != null && (
+            <StatCard
+              label="Unmatched money"
+              value={formatMoney(summary.totalUnmatchedMoney)}
+              hint={<Link to="/admin/incoming-money" className="underline hover:text-[#F45135]">Review incoming money</Link>}
+              allTime
+            />
+          )}
         </div>
         <p className="text-[11px] text-[#667085]">{orderDateNote()}</p>
       </div>
@@ -190,6 +198,7 @@ export const AdminTransactionsPage: React.FC = () => {
                     {tx.newTicketCode || tx.originalTicketCode}
                   </span>
                   {tx.bundleId && <Pill tone="slate">COMBO</Pill>}
+                  {tx.isSimulated && <Pill tone="zinc" title="Paid with the simulate button: no real money">SIMULATED</Pill>}
                 </div>
               </td>
               <td className="py-3 px-3 text-[#101722]">

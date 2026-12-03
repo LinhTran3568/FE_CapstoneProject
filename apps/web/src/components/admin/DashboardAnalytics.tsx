@@ -2,7 +2,7 @@
 // doanh thu theo sự kiện, kho vé, người dùng, bảng sự kiện.
 // Biểu đồ theo sự kiện vẽ bằng thanh CSS: một chuỗi số nên một màu, không cần chú thích, số ghi ở cuối thanh bằng màu chữ.
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { BarChart3, Boxes, Loader2, TrendingUp, Users } from 'lucide-react';
 import type { AdminPlatformAnalyticsDto } from '@ticketshield/api-client';
 import { RetryButton, StatCard, errorText } from './AdminOpsUi';
@@ -77,12 +77,25 @@ export const DashboardMoneyRow: React.FC<{ analytics: AnalyticsState; range: Das
   return (
     <div className="space-y-1.5">
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3.5">
-        <StatCard label="Inflow" value={formatMoney(revenue.totalInflow)} />
+        <StatCard
+          label="Inflow"
+          value={formatMoney(revenue.totalInflow)}
+          hint={revenue.totalSimulatedInflow ? `incl. ${formatMoney(revenue.totalSimulatedInflow)} simulated` : undefined}
+        />
         <StatCard label="Net revenue" value={formatMoney(revenue.totalNetRevenue)} />
         <StatCard label="Payout" value={formatMoney(revenue.totalPayout)} />
         <StatCard label="Held in escrow" value={formatMoney(revenue.totalHeldInEscrow)} />
         <StatCard label="Refunded" value={formatMoney(revenue.totalRefundedAmount)} />
         <StatCard label="GMV" value={formatMoney(revenue.totalGmv)} />
+        {/* BR-E07: money received that belongs to no order yet. Not part of Inflow, so it is shown apart. */}
+        {revenue.totalUnmatchedMoney != null && (
+          <StatCard
+            label="Unmatched money"
+            value={formatMoney(revenue.totalUnmatchedMoney)}
+            hint={<Link to="/admin/incoming-money" className="underline hover:text-[#F45135]">Review incoming money</Link>}
+            allTime
+          />
+        )}
       </div>
       <p className="text-[11px] text-[#667085]">{orderDateNote(range)}</p>
     </div>

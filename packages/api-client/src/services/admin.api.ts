@@ -44,6 +44,67 @@ export interface EventResaleMarkupDto {
   venue?: string;
   category?: string;
   eventStartAt?: string;
+  /** UPCOMING, CANCELLED (BR-L06), ... Missing on older BE. */
+  status?: string;
+}
+
+/** BR-L06: one order touched by an event cancellation. */
+export interface CancelledEventOrderDto {
+  orderId: string;
+  paymentReference: string | null;
+  status: string;
+  totalBuyerPaid: number;
+  netSellerPayout: number;
+  payoutStatus: string | null;
+  buyerEmail: string;
+  sellerEmail: string;
+}
+
+export interface CancelEventResponse {
+  eventId: string;
+  eventName: string;
+  wasAlreadyCancelled: boolean;
+  unlistedListings: number;
+  cancelledHolds: number;
+  /** Paid orders whose money was still held: refunded 100% (simulated refund). */
+  refundedOrders: CancelledEventOrderDto[];
+  /** Known limitation: the seller was already paid; handle by hand. */
+  paidOutOrders: CancelledEventOrderDto[];
+  organizerFailures: string[];
+}
+
+/** BR-E07: one transfer reported by SePay that is not a plain exact payment of one order. */
+export type IncomingTransferStatus =
+  | 'Received' | 'Matched' | 'Overpaid' | 'Duplicate' | 'Underpaid' | 'Late'
+  | 'Unmatched' | 'PendingVerification' | 'Rejected' | (string & {});
+
+export interface IncomingTransferDto {
+  id: string;
+  bankReference: string;
+  amount: number;
+  content: string;
+  transactionDate: string | null;
+  receivedAt: string;
+  paymentReference: string | null;
+  escrowId: string | null;
+  matchStatus: IncomingTransferStatus;
+  resolution: string | null;
+  refundAmount: number;
+  refundStatus: 'None' | 'Queued' | 'Refunded' | (string & {});
+  refundedAt: string | null;
+  lastVerificationError: string | null;
+  isSimulated: boolean;
+  /** Unmatched rows: until when an admin can still match it before it goes back to the sender. */
+  matchDeadline: string | null;
+  canMatch: boolean;
+}
+
+export interface IncomingTransfersResponseDto {
+  items: IncomingTransferDto[];
+  /** Unmatched money = waitingForMatch + returnPending (same as the dashboard card). */
+  totalUnmatchedMoney: number;
+  waitingForMatch: number;
+  returnPending: number;
 }
 
 export interface UpdateEventResaleMarkupRequest {
@@ -102,6 +163,27 @@ export const adminApi = {
   /**
    * Cập nhật trần giá bán lại (MaxResaleMarkupPercentage) cho một sự kiện
    */
+  /** BR-L06: record that the organizer cancelled the event (unlist, cancel holds, refund held money). */
+  cancelEvent: async (eventId: string, reason: string): Promise<CancelEventResponse> => {
+    return await httpClient<CancelEventResponse>(`/admin/events/${eventId}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  },
+
+  /** BR-E07: the incoming-money ledger (everything except plain exact payments, or one status). */
+  getIncomingTransfers: async (status?: string): Promise<IncomingTransfersResponseDto> => {
+    return await httpClient<IncomingTransfersResponseDto>(`/admin/incoming-transfers${buildQuery({ status })}`);
+  },
+
+  /** BR-E07: match an unmatched transfer to an order (the buyer sent a receipt). Applied like a normal payment. */
+  matchIncomingTransfer: async (id: string, paymentReference: string): Promise<{ matchStatus?: string; message?: string }> => {
+    return await httpClient<{ matchStatus?: string; message?: string }>(`/admin/incoming-transfers/${id}/match`, {
+      method: 'POST',
+      body: JSON.stringify({ paymentReference }),
+    });
+  },
+
   updateEventMarkup: async (eventId: string, payload: UpdateEventResaleMarkupRequest): Promise<EventResaleMarkupDto> => {
     return await httpClient<EventResaleMarkupDto>(`/admin/events/${eventId}/resale-markup`, {
       method: 'PUT',
@@ -265,6 +347,8 @@ export interface AdminTransactionDto {
   moneyRevenue?: number;
   paymentReference: string | null;
   bankTransactionReference: string | null;
+  /** D11: paid with the "simulate payment" button (bank reference SIM_...), no real money. */
+  isSimulated?: boolean;
   status: AdminEscrowStatus;
   inSettlementBuffer: boolean;
   transferredAt: string | null;
@@ -319,6 +403,8 @@ export interface AdminTransactionsSummaryDto {
   totalPayoutCompletedAmount: number;
   totalRefundedAmount: number;
   totalDisputedCount: number;
+  /** BR-E07: money received that belongs to no order yet (waiting for a match + returns queued). */
+  totalUnmatchedMoney?: number;
 }
 
 export interface AdminTransactionsResponse {
@@ -411,6 +497,10 @@ export interface PlatformRevenueStatsDto {
   totalInflow?: number;
   totalPayout?: number;
   totalHeldInEscrow?: number;
+  /** BR-E07: money received that belongs to no order yet (waiting for a match + returns queued). */
+  totalUnmatchedMoney?: number;
+  /** D11: part of Inflow paid with the simulate button (no real money). */
+  totalSimulatedInflow?: number;
 }
 
 /**
