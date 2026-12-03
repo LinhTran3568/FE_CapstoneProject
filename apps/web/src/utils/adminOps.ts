@@ -179,31 +179,48 @@ export const topEvents = <T extends EventMetricFields>(
 
 export type DashboardRange = '7d' | '30d' | 'All';
 
-const startOfLocalDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+// ── Ngày theo giờ Việt Nam ──
+// BE lọc và gom tiền theo ngày tạo đơn tính giờ Việt Nam (UTC+7, không đổi giờ theo mùa), nên mốc ngày ở đây
+// cũng tính theo giờ Việt Nam: máy admin đặt múi giờ nào thì khoảng ngày vẫn như nhau.
 
-/** 7d và 30d tính cả hôm nay, bắt đầu từ đầu ngày theo giờ máy. */
+const DAY_MS = 24 * 60 * MINUTE_MS;
+const VIETNAM_OFFSET_MS = 7 * 60 * MINUTE_MS;
+
+/** Ngày `yyyy-MM-dd` theo giờ Việt Nam của một thời điểm. */
+const vietnamDay = (at: Date): string => new Date(at.getTime() + VIETNAM_OFFSET_MS).toISOString().slice(0, 10);
+
+/** 00:00 giờ Việt Nam của ngày `yyyy-MM-dd`, cộng thêm `addDays` ngày (số âm là lùi lại). */
+const vietnamMidnight = (day: string, addDays = 0): Date =>
+  new Date(Date.parse(`${day}T00:00:00Z`) - VIETNAM_OFFSET_MS + addDays * DAY_MS);
+
+const RANGE_NOTE: Record<DashboardRange, string> = {
+  '7d': 'last 7 days, today included',
+  '30d': 'last 30 days, today included',
+  All: 'all orders',
+};
+
+/** Chú thích dưới các ô tiền: số đếm theo ngày tạo đơn, giờ Việt Nam. Có khoảng ngày thì ghi thêm khoảng. */
+export const orderDateNote = (range?: DashboardRange): string =>
+  range ? `By order date (Vietnam time): ${RANGE_NOTE[range]}` : 'By order date (Vietnam time)';
+
+/** 7d và 30d tính cả hôm nay, bắt đầu từ 00:00 giờ Việt Nam. */
 export const rangeToDates = (range: DashboardRange, now: Date): { fromDate?: string } => {
   if (range === 'All') return {};
   const days = range === '7d' ? 7 : 30;
-  const from = startOfLocalDay(now);
-  from.setDate(from.getDate() - (days - 1));
-  return { fromDate: from.toISOString() };
+  return { fromDate: vietnamMidnight(vietnamDay(now), -(days - 1)).toISOString() };
 };
 
 // ── Biểu đồ doanh thu theo ngày (SCRUM-391) ──
 
 export interface RevenueTrendPoint {
-  /** `yyyy-MM-dd` theo giờ máy, cùng dạng với `DailyRevenueDto.date` của BE (giờ Việt Nam). */
+  /** `yyyy-MM-dd` theo giờ Việt Nam, cùng dạng với `DailyRevenueDto.date` của BE. */
   date: string;
   netRevenue: number;
   gmv: number;
 }
 
-const localDayKey = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
 /**
- * Đủ từng ngày từ đầu khoảng tới hôm nay, ngày BE không trả thì bằng 0.
+ * Đủ từng ngày từ đầu khoảng tới hôm nay (giờ Việt Nam), ngày BE không trả thì bằng 0.
  * 7d và 30d bắt đầu giống `rangeToDates`. All bắt đầu từ ngày sớm nhất có doanh thu,
  * chưa có ngày nào thì trả mảng rỗng.
  */
@@ -214,22 +231,22 @@ export const buildRevenueTrend = (
 ): RevenueTrendPoint[] => {
   const rows = daily ?? [];
   const byDay = new Map(rows.map((row) => [row.date, row]));
-  const today = startOfLocalDay(now);
+  const today = vietnamDay(now);
 
-  let start: Date;
+  let start: string;
   if (range === 'All') {
     const first = rows.map((row) => row.date).filter((date) => DATE_RE.test(date)).sort()[0];
     if (!first) return [];
-    const [y, m, d] = first.split('-').map(Number);
-    start = new Date(y, m - 1, d);
+    start = first;
   } else {
-    start = new Date(today);
-    start.setDate(start.getDate() - ((range === '7d' ? 7 : 30) - 1));
+    start = vietnamDay(vietnamMidnight(today, -((range === '7d' ? 7 : 30) - 1)));
   }
 
+  // Đếm ngày trên lịch (mốc UTC 00:00 của từng ngày) nên không lệch vì múi giờ của máy.
   const points: RevenueTrendPoint[] = [];
-  for (const day = new Date(start); day <= today; day.setDate(day.getDate() + 1)) {
-    const key = localDayKey(day);
+  const last = Date.parse(`${today}T00:00:00Z`);
+  for (let at = Date.parse(`${start}T00:00:00Z`); at <= last; at += DAY_MS) {
+    const key = new Date(at).toISOString().slice(0, 10);
     const row = byDay.get(key);
     points.push({ date: key, netRevenue: row?.netRevenue ?? 0, gmv: row?.gmv ?? 0 });
   }
@@ -278,12 +295,11 @@ const oneOf = (allowed: readonly string[], value: string | null) =>
 
 const readGuid = (value: string | null) => (value && GUID_RE.test(value) ? value : '');
 
-/** "YYYY-MM-DD" → đầu ngày hoặc cuối ngày theo giờ máy, dạng ISO. */
+/** "YYYY-MM-DD" → 00:00:00.000 hoặc 23:59:59.999 giờ Việt Nam của ngày đó, dạng ISO. */
 const dayBoundaryIso = (value: string, end: boolean): string | undefined => {
   if (!value) return undefined;
-  const [y, m, d] = value.split('-').map(Number);
-  const date = end ? new Date(y, m - 1, d, 23, 59, 59, 999) : new Date(y, m - 1, d);
-  return date.toISOString();
+  const start = vietnamMidnight(value);
+  return (end ? new Date(start.getTime() + DAY_MS - 1) : start).toISOString();
 };
 
 /** Đổi bộ lọc thì về trang 1. Chỉ đổi trang thì giữ nguyên bộ lọc. */

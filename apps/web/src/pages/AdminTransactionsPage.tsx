@@ -27,6 +27,7 @@ import { useNow } from '../hooks/useNow';
 import { useUrlFilters } from '../hooks/useUrlFilters';
 import {
   formatMoney,
+  orderDateNote,
   readTransactionFilters,
   toTransactionParams,
   unlockLabel,
@@ -87,18 +88,22 @@ export const AdminTransactionsPage: React.FC = () => {
       </PageHeader>
 
       {/* Tính trên đúng các dòng khớp bộ lọc, đủ mọi trang (SCRUM-394). Xếp cùng thứ tự với Dashboard.
-          BE chia tiền từng đơn giống Dashboard, nên Inflow = Held + Paid out + Refunded + Net revenue. */}
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-3.5">
-        <StatCard label="Inflow" value={summary ? formatMoney(summary.totalInflowAmount) : '—'} />
-        <StatCard label="Net revenue" value={summary ? formatMoney(summary.totalNetRevenue) : '—'} />
-        <StatCard label="Paid out" value={summary ? formatMoney(summary.totalPayoutCompletedAmount) : '—'} />
-        <StatCard
-          label="Held in escrow"
-          value={summary ? formatMoney(summary.totalEscrowLockedAmount) : '—'}
-          hint={summary ? `${summary.totalLockedCount} transactions on hold` : undefined}
-        />
-        <StatCard label="Refunded" value={summary ? formatMoney(summary.totalRefundedAmount) : '—'} />
-        <StatCard label="In dispute" value={summary ? summary.totalDisputedCount : '—'} />
+          BE chia tiền từng đơn giống Dashboard, nên Inflow = Held + Paid out + Refunded + Net revenue.
+          Bộ lọc ngày theo ngày tạo đơn, giờ Việt Nam. */}
+      <div className="space-y-1.5">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3.5">
+          <StatCard label="Inflow" value={summary ? formatMoney(summary.totalInflowAmount) : '—'} />
+          <StatCard label="Net revenue" value={summary ? formatMoney(summary.totalNetRevenue) : '—'} />
+          <StatCard label="Paid out" value={summary ? formatMoney(summary.totalPayoutCompletedAmount) : '—'} />
+          <StatCard
+            label="Held in escrow"
+            value={summary ? formatMoney(summary.totalEscrowLockedAmount) : '—'}
+            hint={summary ? `${summary.totalLockedCount} transactions on hold` : undefined}
+          />
+          <StatCard label="Refunded" value={summary ? formatMoney(summary.totalRefundedAmount) : '—'} />
+          <StatCard label="In dispute" value={summary ? summary.totalDisputedCount : '—'} />
+        </div>
+        <p className="text-[11px] text-[#667085]">{orderDateNote()}</p>
       </div>
 
       <FilterBar>

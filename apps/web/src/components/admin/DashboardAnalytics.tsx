@@ -7,7 +7,14 @@ import { BarChart3, Boxes, Loader2, TrendingUp, Users } from 'lucide-react';
 import type { AdminPlatformAnalyticsDto } from '@ticketshield/api-client';
 import { RetryButton, StatCard, errorText } from './AdminOpsUi';
 import { RevenueTrendChart } from './RevenueTrendChart';
-import { buildRevenueTrend, formatMoney, topEvents, type DashboardRange, type EventMetric } from '../../utils/adminOps';
+import {
+  buildRevenueTrend,
+  formatMoney,
+  orderDateNote,
+  topEvents,
+  type DashboardRange,
+  type EventMetric,
+} from '../../utils/adminOps';
 import { formatEventDateTime } from '../../utils/formatters';
 
 /** Màu duy nhất của thanh (slot 1 bảng màu mẫu, đã qua kiểm tra tương phản trên nền sáng). */
@@ -66,14 +73,18 @@ export const DashboardMoneyRow: React.FC<{ analytics: AnalyticsState; range: Das
 
   const { revenue } = data;
   // SCRUM-392/393: BE chia tiền từng đơn, cùng số với trang Giao dịch, nên Inflow = Held + Payout + Refunded + Net revenue.
+  // Khoảng ngày lọc theo ngày tạo đơn, giờ Việt Nam: ghi rõ dưới hàng ô để không ai hiểu là ngày tiền đi.
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 gap-3.5">
-      <StatCard label="Inflow" value={formatMoney(revenue.totalInflow)} />
-      <StatCard label="Net revenue" value={formatMoney(revenue.totalNetRevenue)} />
-      <StatCard label="Payout" value={formatMoney(revenue.totalPayout)} />
-      <StatCard label="Held in escrow" value={formatMoney(revenue.totalHeldInEscrow)} />
-      <StatCard label="Refunded" value={formatMoney(revenue.totalRefundedAmount)} />
-      <StatCard label="GMV" value={formatMoney(revenue.totalGmv)} />
+    <div className="space-y-1.5">
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-3.5">
+        <StatCard label="Inflow" value={formatMoney(revenue.totalInflow)} />
+        <StatCard label="Net revenue" value={formatMoney(revenue.totalNetRevenue)} />
+        <StatCard label="Payout" value={formatMoney(revenue.totalPayout)} />
+        <StatCard label="Held in escrow" value={formatMoney(revenue.totalHeldInEscrow)} />
+        <StatCard label="Refunded" value={formatMoney(revenue.totalRefundedAmount)} />
+        <StatCard label="GMV" value={formatMoney(revenue.totalGmv)} />
+      </div>
+      <p className="text-[11px] text-[#667085]">{orderDateNote(range)}</p>
     </div>
   );
 };

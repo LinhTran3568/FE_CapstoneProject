@@ -285,6 +285,49 @@ test('All khong gioi han ngay', () => {
   assert.deepEqual(ops().rangeToDates('All', NOW), {});
 });
 
+// Doi mui gio cua may trong luc chay fn, xong tra lai gio Viet Nam.
+const inTimeZone = (tz, fn) => {
+  const before = process.env.TZ;
+  process.env.TZ = tz;
+  try {
+    return fn();
+  } finally {
+    process.env.TZ = before;
+  }
+};
+
+test('may dat mui gio khac van tinh ngay theo gio Viet Nam', () => {
+  for (const tz of ['UTC', 'America/New_York', 'Asia/Tokyo']) {
+    inTimeZone(tz, () => {
+      assert.equal(new Date(2026, 10, 15).getTimezoneOffset() === -420, false, `${tz} phai khac gio Viet Nam`);
+      assert.deepEqual(ops().rangeToDates('7d', NOW), { fromDate: '2026-11-08T17:00:00.000Z' }, tz);
+      assert.deepEqual(ops().rangeToDates('30d', NOW), { fromDate: '2026-10-16T17:00:00.000Z' }, tz);
+      const params = ops().toTransactionParams(ops().readTransactionFilters(sp('from=2026-11-01&to=2026-11-15')));
+      assert.equal(params.fromDate, '2026-10-31T17:00:00.000Z', tz);
+      assert.equal(params.toDate, '2026-11-15T16:59:59.999Z', tz);
+      const points = ops().buildRevenueTrend('7d', [{ date: '2026-11-13', netRevenue: 342400, gmv: 4494000 }], NOW);
+      assert.deepEqual([points[0].date, points[6].date], ['2026-11-09', '2026-11-15'], tz);
+      assert.equal(points.find((p) => p.date === '2026-11-13').netRevenue, 342400, tz);
+    });
+  }
+});
+
+test('ngay moi bat dau luc 00:00 gio Viet Nam, khong phai 00:00 UTC', () => {
+  // 00:30 ngay 15/11 o Viet Nam moi la 17:30 ngay 14/11 theo UTC.
+  const justAfterMidnight = new Date('2026-11-15T00:30:00+07:00');
+  inTimeZone('UTC', () => {
+    assert.deepEqual(ops().rangeToDates('7d', justAfterMidnight), { fromDate: '2026-11-08T17:00:00.000Z' });
+    assert.equal(ops().buildRevenueTrend('7d', [], justAfterMidnight)[6].date, '2026-11-15');
+  });
+});
+
+test('chu thich o tien: theo ngay tao don, gio Viet Nam', () => {
+  assert.equal(ops().orderDateNote(), 'By order date (Vietnam time)');
+  assert.equal(ops().orderDateNote('7d'), 'By order date (Vietnam time): last 7 days, today included');
+  assert.equal(ops().orderDateNote('30d'), 'By order date (Vietnam time): last 30 days, today included');
+  assert.equal(ops().orderDateNote('All'), 'By order date (Vietnam time): all orders');
+});
+
 // 4.9 Bo loc tren URL
 const sp = (qs) => new URLSearchParams(qs);
 
