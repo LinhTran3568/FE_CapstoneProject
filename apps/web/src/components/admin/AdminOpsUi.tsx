@@ -242,6 +242,7 @@ const ESCROW_TONE: Record<string, PillTone> = {
   Refunded: 'violet',
   Disputed: 'rose',
   RefundQueued: 'violet',
+  TransferNeedsReview: 'orange',
   Expired: 'zinc',
   Cancelled: 'zinc',
 };

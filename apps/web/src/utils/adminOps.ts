@@ -65,6 +65,85 @@ export const moneySplit = (tx: MoneyFields): MoneySplit => ({
   platformKeeps: tx.buyerFee + tx.sellerFee,
 });
 
+// ── Tiền của một đơn đang ở đâu (rà soát dòng tiền 2/12, mục 4.2) ──
+
+/** Người mua chưa từng trả tiền vào sàn: số tiền của đơn chỉ là giá, không phải tiền đã nhận. */
+const NO_MONEY_STATUSES: readonly string[] = ['Pending', 'Expired', 'Cancelled'];
+const CLOSED_STATUSES: readonly string[] = ['Released', 'Refunded'];
+
+export const moneyNeverArrived = (status?: string | null): boolean => !!status && NO_MONEY_STATUSES.includes(status);
+
+export type OrderMoneyLineKey = 'in' | 'paidOut' | 'refunded' | 'held' | 'revenue';
+
+export interface OrderMoneyLine {
+  key: OrderMoneyLineKey;
+  label: string;
+  /** null khi BE chưa gửi số này. */
+  amount: number | null;
+}
+
+export interface OrderMoneyView {
+  /** false khi tiền chưa từng vào sàn: các số hiện mờ. */
+  received: boolean;
+  /** Một câu: tiền đang ở đâu, đơn chưa xong thì đang chờ gì. Trạng thái lạ thì rỗng. */
+  summary: string;
+  /** Luôn đủ 4 dòng: nhận, đã trả người bán, đã hoàn (kể cả 0), còn giữ hoặc doanh thu. */
+  lines: OrderMoneyLine[];
+}
+
+type OrderMoneyFields = Pick<
+  AdminTransactionDto,
+  'status' | 'moneyIn' | 'moneyPaidOut' | 'moneyRefunded' | 'moneyHeld' | 'moneyRevenue' | 'disputeRefundAmount'
+>;
+
+const NO_MONEY_SUMMARY: Record<string, string> = {
+  Pending: 'No money received: the buyer has not paid yet.',
+  Expired: 'No money received: the hold ran out before the buyer paid.',
+  Cancelled: 'No money received: the order was cancelled.',
+};
+
+const OPEN_SUMMARY: Record<string, string> = {
+  Locked: 'Held until the hold window ends, then paid to the seller.',
+  Releasing: 'Held while the payout to the seller is being sent.',
+  Disputed: 'Held until the dispute is decided.',
+  RefundQueued: 'Held until the refund to the buyer is sent.',
+  TransferNeedsReview: 'Held until staff check the ticket transfer.',
+};
+
+const CLOSED_SUMMARY: Record<string, string> = {
+  Released: 'Closed: the seller was paid, the platform keeps the rest as revenue.',
+  Refunded: 'Closed: the buyer got the refund, the platform keeps what is left as revenue.',
+};
+
+/**
+ * Tiền của đơn theo trạng thái, đọc thẳng số BE chia (cùng cách tính với các ô tổng):
+ * Released là đã trả người bán + doanh thu, Refunded là đã hoàn + phần còn lại thành doanh thu,
+ * đơn chưa xong là còn giữ + đang chờ gì, Pending/Expired/Cancelled là chưa nhận đồng nào.
+ */
+export const orderMoneyView = (tx: OrderMoneyFields): OrderMoneyView => {
+  const received = !moneyNeverArrived(tx.status);
+  const closed = CLOSED_STATUSES.includes(tx.status);
+  const amount = (value: number | undefined) => (received ? value ?? null : 0);
+
+  let summary = NO_MONEY_SUMMARY[tx.status] ?? CLOSED_SUMMARY[tx.status] ?? OPEN_SUMMARY[tx.status] ?? '';
+  if (tx.status === 'RefundQueued' && typeof tx.disputeRefundAmount === 'number') {
+    summary = `Held until the refund of ${formatMoney(tx.disputeRefundAmount)} to the buyer is sent.`;
+  }
+
+  return {
+    received,
+    summary,
+    lines: [
+      { key: 'in', label: 'Received from buyer', amount: amount(tx.moneyIn) },
+      { key: 'paidOut', label: 'Paid to seller', amount: amount(tx.moneyPaidOut) },
+      { key: 'refunded', label: 'Refunded to buyer', amount: amount(tx.moneyRefunded) },
+      closed
+        ? { key: 'revenue', label: 'Platform revenue', amount: amount(tx.moneyRevenue) }
+        : { key: 'held', label: 'Held by platform', amount: amount(tx.moneyHeld) },
+    ],
+  };
+};
+
 export type TimelineKey = 'created' | 'transferred' | 'dispute' | 'unlock' | 'settled';
 
 export interface TimelineStep {

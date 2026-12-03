@@ -212,7 +212,7 @@ export const adminApi = {
 
 export type AdminEscrowStatus =
   | 'Pending' | 'Locked' | 'Releasing' | 'Released' | 'Refunded'
-  | 'Disputed' | 'RefundQueued' | 'Expired' | 'Cancelled' | (string & {});
+  | 'Disputed' | 'RefundQueued' | 'TransferNeedsReview' | 'Expired' | 'Cancelled' | (string & {});
 export type AdminPayoutStatus = 'Pending' | 'Processing' | 'Success' | 'Failed' | (string & {});
 export type AdminDisputeStatus = 'Open' | 'UnderReview' | 'Resolved' | 'Rejected' | (string & {});
 export type AdminListingStatus =
@@ -251,6 +251,18 @@ export interface AdminTransactionDto {
   sellerFee: number;
   totalBuyerPaid: number;
   netSellerPayout: number;
+  /**
+   * Tiền của đơn này đang ở đâu, BE chia một kiểu với các ô tổng nên
+   * moneyIn = moneyPaidOut + moneyRefunded + moneyHeld + moneyRevenue. Đơn chưa từng nhận tiền thì đều bằng 0.
+   * Thiếu khi BE chưa lên bản 3/12.
+   */
+  moneyIn?: number;
+  moneyPaidOut?: number;
+  moneyRefunded?: number;
+  /** Còn giữ trên sàn khi đơn chưa xong. */
+  moneyHeld?: number;
+  /** Sàn giữ lại làm doanh thu khi đơn đã xong (Released, Refunded). */
+  moneyRevenue?: number;
   paymentReference: string | null;
   bankTransactionReference: string | null;
   status: AdminEscrowStatus;
@@ -276,6 +288,8 @@ export interface AdminTransactionDto {
   payoutRetryCount: number;
   disputeId: string | null;
   disputeStatus: AdminDisputeStatus | null;
+  /** Số tiền hoàn moderator đã duyệt cho người mua (RefundBuyer), null khi không duyệt hoàn. Thiếu khi BE chưa lên bản 3/12. */
+  disputeRefundAmount?: number | null;
 }
 
 /**

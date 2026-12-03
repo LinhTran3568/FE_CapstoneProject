@@ -17,6 +17,8 @@ export const ESCROW_STATUS_LABEL: Record<string, string> = {
   Refunded: 'Refunded',
   Disputed: 'In dispute',
   RefundQueued: 'Refunding',
+  // Chuyển vé cho người mua bị lỗi, chờ nhân viên kiểm tra. Tiền vẫn nằm trên sàn.
+  TransferNeedsReview: 'Needs review',
   Expired: 'Expired',
   Cancelled: 'Cancelled',
 };

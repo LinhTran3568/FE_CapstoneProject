@@ -7,7 +7,7 @@ import { Pill, escrowTone, payoutTone } from './AdminOpsUi';
 import { CopyButton } from '../ui/CopyButton';
 import { ESCROW_STATUS_LABEL, PAYOUT_STATUS_LABEL, labelOf } from '../../utils/moneyStatus';
 import { formatEventDateTime } from '../../utils/formatters';
-import { formatMoney, maskAccountNumber, moneySplit, transactionTimeline } from '../../utils/adminOps';
+import { formatMoney, maskAccountNumber, moneySplit, orderMoneyView, transactionTimeline } from '../../utils/adminOps';
 
 const DISPUTE_STATUS_LABEL: Record<string, string> = {
   Open: 'Open',
@@ -42,6 +42,7 @@ interface TransactionDetailDrawerProps {
 export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = ({ tx, now, onClose }) => {
   const [showAccount, setShowAccount] = useState(false);
   const split = moneySplit(tx);
+  const money = orderMoneyView(tx);
   const timeline = transactionTimeline(tx, now);
   const ticketCode = tx.newTicketCode || tx.originalTicketCode;
 
@@ -58,8 +59,22 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
         {tx.bundleId && <Pill tone="slate">COMBO</Pill>}
       </div>
 
+      {/* Tiền đang ở đâu, số BE chia cùng cách với các ô tổng. Đơn chưa nhận tiền thì hiện mờ. */}
       <DrawerSection title="Money split">
-        <div className="rounded-lg border border-[#E5EAF0] px-3 py-1.5">
+        {money.summary && <p className="mb-1.5 text-xs text-[#667085]">{money.summary}</p>}
+        <div className={`rounded-lg border border-[#E5EAF0] px-3 py-1.5 ${money.received ? '' : 'opacity-60'}`}>
+          {money.lines.map((line) => (
+            <DrawerRow key={line.key} label={line.label} strong={line.key === 'held' || line.key === 'revenue'}>
+              {formatMoney(line.amount)}
+            </DrawerRow>
+          ))}
+        </div>
+      </DrawerSection>
+
+      {/* Giá và phí của đơn: tiền đáng lẽ chảy thế nào, không phải tiền đã chảy. */}
+      <DrawerSection title="Price breakdown">
+        {!money.received && <p className="mb-1.5 text-xs text-[#667085]">Not received: what the buyer would have paid.</p>}
+        <div className={`rounded-lg border border-[#E5EAF0] px-3 py-1.5 ${money.received ? '' : 'opacity-60'}`}>
           <DrawerRow label="Ticket price">{formatMoney(split.ticketPrice)}</DrawerRow>
           <DrawerRow label="+ Buyer fee">{formatMoney(split.buyerFee)}</DrawerRow>
           <DrawerRow label="= Buyer paid (VietQR)" strong>
@@ -71,7 +86,7 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
             {formatMoney(split.sellerReceives)}
           </DrawerRow>
           <div className="my-1 border-t border-dashed border-[#E5EAF0]" />
-          <DrawerRow label="Platform keeps">{formatMoney(split.platformKeeps)}</DrawerRow>
+          <DrawerRow label="Platform fees">{formatMoney(split.platformKeeps)}</DrawerRow>
         </div>
       </DrawerSection>
 

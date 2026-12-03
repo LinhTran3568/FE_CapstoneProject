@@ -17,7 +17,7 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
 // ---------- Nhan tien (moneyStatus) ----------
-test('nhan giu tien du 9 trang thai dung chu cua trang doanh thu', () => {
+test('nhan giu tien du 10 trang thai dung chu cua trang doanh thu', () => {
   const { ESCROW_STATUS_LABEL, labelOf } = money();
   const want = {
     Pending: 'Awaiting payment',
@@ -27,12 +27,14 @@ test('nhan giu tien du 9 trang thai dung chu cua trang doanh thu', () => {
     Refunded: 'Refunded',
     Disputed: 'In dispute',
     RefundQueued: 'Refunding',
+    TransferNeedsReview: 'Needs review',
     Expired: 'Expired',
     Cancelled: 'Cancelled',
   };
   for (const [status, label] of Object.entries(want)) {
     assert.equal(labelOf(ESCROW_STATUS_LABEL, status), label, status);
   }
+  assert.deepEqual(Object.keys(ESCROW_STATUS_LABEL).sort(), Object.keys(want).sort());
 });
 
 test('chi Released ra Paid out', () => {
@@ -159,6 +161,69 @@ test('phan bo tien doc thang so BE tra, khong tu cong lai', () => {
   const split = ops().moneySplit(tx({ totalBuyerPaid: 1_050_001, netSellerPayout: 949_999 }));
   assert.equal(split.buyerPaid, 1_050_001);
   assert.equal(split.sellerReceives, 949_999);
+});
+
+// 4.3b Tien cua don dang o dau, theo trang thai (so BE chia, cung cach voi o tong)
+const amounts = (view) => view.lines.map((line) => [line.key, line.amount]);
+const comboMoney = { moneyIn: 262_500, moneyPaidOut: 90_000, disputeRefundAmount: 157_500 };
+
+test('Released: da tra nguoi ban, phan con lai la doanh thu', () => {
+  const view = ops().orderMoneyView(
+    tx({ status: 'Released', moneyIn: 1_050_000, moneyPaidOut: 950_000, moneyRefunded: 0, moneyHeld: 0, moneyRevenue: 100_000 })
+  );
+  assert.equal(view.received, true);
+  assert.ok(view.summary.startsWith('Closed: the seller was paid'));
+  assert.deepEqual(amounts(view), [['in', 1_050_000], ['paidOut', 950_000], ['refunded', 0], ['revenue', 100_000]]);
+});
+
+test('Refunded mot ve cua combo: da hoan va phan con lai la doanh thu', () => {
+  const view = ops().orderMoneyView(
+    tx({ status: 'Refunded', ...comboMoney, moneyRefunded: 157_500, moneyHeld: 0, moneyRevenue: 15_000 })
+  );
+  assert.ok(view.summary.startsWith('Closed: the buyer got the refund'));
+  assert.deepEqual(amounts(view), [['in', 262_500], ['paidOut', 90_000], ['refunded', 157_500], ['revenue', 15_000]]);
+});
+
+test('RefundQueued: con giu, ghi ro so tien dang cho hoan', () => {
+  const view = ops().orderMoneyView(
+    tx({ status: 'RefundQueued', ...comboMoney, moneyRefunded: 0, moneyHeld: 172_500, moneyRevenue: 0 })
+  );
+  assert.equal(view.summary, 'Held until the refund of 157,500 ₫ to the buyer is sent.');
+  assert.deepEqual(amounts(view), [['in', 262_500], ['paidOut', 90_000], ['refunded', 0], ['held', 172_500]]);
+  const noDispute = ops().orderMoneyView(tx({ status: 'RefundQueued', moneyIn: 63_000, moneyHeld: 63_000, disputeRefundAmount: null }));
+  assert.equal(noDispute.summary, 'Held until the refund to the buyer is sent.');
+});
+
+test('don chua xong nao cung ghi con giu va dang cho gi', () => {
+  for (const status of ['Locked', 'Releasing', 'Disputed', 'RefundQueued', 'TransferNeedsReview']) {
+    const view = ops().orderMoneyView(tx({ status, moneyIn: 525_000, moneyPaidOut: 0, moneyRefunded: 0, moneyHeld: 525_000, moneyRevenue: 0 }));
+    assert.equal(view.received, true, status);
+    assert.ok(view.summary.startsWith('Held '), status);
+    assert.deepEqual(view.lines.map((line) => line.key), ['in', 'paidOut', 'refunded', 'held'], status);
+  }
+});
+
+test('Pending, Expired, Cancelled: chua nhan dong nao, so ve 0 va hien mo', () => {
+  for (const status of ['Pending', 'Expired', 'Cancelled']) {
+    const view = ops().orderMoneyView(tx({ status, moneyIn: 0, moneyPaidOut: 0, moneyRefunded: 0, moneyHeld: 0, moneyRevenue: 0 }));
+    assert.equal(view.received, false, status);
+    assert.ok(view.summary.startsWith('No money received'), status);
+    assert.ok(view.lines.every((line) => line.amount === 0), status);
+    assert.equal(ops().moneyNeverArrived(status), true, status);
+  }
+  for (const status of ['Locked', 'Released', 'Refunded', 'TransferNeedsReview', 'Frozen', null]) {
+    assert.equal(ops().moneyNeverArrived(status), false, String(status));
+  }
+});
+
+test('dong da hoan luon co mat, BE chua gui so thi ra gach ngang', () => {
+  for (const status of [...Object.keys(money().ESCROW_STATUS_LABEL), 'Frozen']) {
+    assert.ok(ops().orderMoneyView(tx({ status })).lines.some((line) => line.key === 'refunded'), status);
+  }
+  const old = ops().orderMoneyView(tx({ status: 'Released' }));
+  assert.ok(old.lines.every((line) => line.amount === null));
+  assert.equal(ops().formatMoney(old.lines[0].amount), '—');
+  assert.equal(ops().orderMoneyView(tx({ status: 'Frozen' })).summary, '');
 });
 
 test('moc thoi gian dung thu tu, moc tuong lai chua xay ra', () => {
@@ -350,6 +415,12 @@ test('bo loc giao dich: gia tri hong ve mac dinh', () => {
   assert.equal(f.page, 1);
   assert.equal(f.size, 20);
   assert.equal(f.from, '');
+});
+
+test('bo loc giao dich nhan trang thai Needs review', () => {
+  const f = ops().readTransactionFilters(sp('status=TransferNeedsReview'));
+  assert.equal(f.status, 'TransferNeedsReview');
+  assert.equal(ops().toTransactionParams(f).status, 'TransferNeedsReview');
 });
 
 test('size chi doc tu URL, gioi han 1 den 100', () => {

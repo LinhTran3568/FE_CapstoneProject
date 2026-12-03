@@ -27,6 +27,7 @@ import { useNow } from '../hooks/useNow';
 import { useUrlFilters } from '../hooks/useUrlFilters';
 import {
   formatMoney,
+  moneyNeverArrived,
   orderDateNote,
   readTransactionFilters,
   toTransactionParams,
@@ -47,6 +48,9 @@ const PAYOUT_OPTIONS = [
 ];
 
 const COLUMNS = 8;
+
+/** Màu số tiền của đơn chưa từng nhận tiền. */
+const UNPAID_AMOUNT = 'text-[#98A2B3]';
 
 /** Giao dịch ký quỹ của toàn sàn (SCRUM-335). Bộ lọc nằm trên URL. */
 export const AdminTransactionsPage: React.FC = () => {
@@ -193,8 +197,19 @@ export const AdminTransactionsPage: React.FC = () => {
                 <span className="text-[#667085]"> → </span>
                 <span className="truncate">{tx.sellerName || '—'}</span>
               </td>
-              <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">{formatMoney(tx.totalBuyerPaid)}</td>
-              <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">{formatMoney(tx.netSellerPayout)}</td>
+              {/* Đơn chưa từng nhận tiền (Pending, Expired, Cancelled): số chỉ là giá, hiện mờ và ghi rõ chưa nhận. */}
+              <td
+                className={`py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap ${moneyNeverArrived(tx.status) ? UNPAID_AMOUNT : ''}`}
+                title={moneyNeverArrived(tx.status) ? 'No money received' : undefined}
+              >
+                {formatMoney(tx.totalBuyerPaid)}
+                {moneyNeverArrived(tx.status) && <span className="block font-sans text-[10px] text-[#667085]">not received</span>}
+              </td>
+              <td
+                className={`py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap ${moneyNeverArrived(tx.status) ? UNPAID_AMOUNT : ''}`}
+              >
+                {formatMoney(tx.netSellerPayout)}
+              </td>
               <td className="py-3 px-3">
                 <Pill tone={escrowTone(tx.status)}>{labelOf(ESCROW_STATUS_LABEL, tx.status)}</Pill>
               </td>
