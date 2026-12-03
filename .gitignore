@@ -8,6 +8,7 @@ build/
 .expo/
 web-build/
 artifacts/
+apps/mobile/android/
 *.tsbuildinfo
 
 # Logs

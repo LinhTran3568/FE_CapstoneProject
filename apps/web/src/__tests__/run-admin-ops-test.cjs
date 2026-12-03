@@ -246,12 +246,12 @@ test('phan tram lam tron 1 so le, so am giu dau, so hong ra 0%', () => {
   assert.equal(ops().formatPercent(NaN), '0%');
 });
 
-// 4.6 Nhan combo
-test('nhan combo chep dieu kien cua web', () => {
-  assert.equal(ops().comboLabel(listing()), null);
-  assert.equal(ops().comboLabel(listing({ bundleId: 'b-1', bundleTotalTickets: 3 })), 'COMBO (3 TICKETS)');
-  assert.equal(ops().comboLabel(listing({ bundleId: null, bundleTotalTickets: 4 })), 'COMBO (4 TICKETS)');
-  assert.equal(ops().comboLabel(listing({ bundleId: 'b-1', bundleTotalTickets: 0 })), 'COMBO (2 TICKETS)');
+// 4.6 Nhan hinh thuc ban cua nhom ve
+test('nhan phan biet ban ca goi va ban le trong nhom', () => {
+  assert.equal(ops().listingGroupSaleLabel(listing()), null);
+  assert.equal(ops().listingGroupSaleLabel(listing({ bundleId: 'b-1', isBundleAllOrNothing: true })), 'Bundle');
+  assert.equal(ops().listingGroupSaleLabel(listing({ bundleId: 'b-1', isBundleAllOrNothing: false })), 'Separately');
+  assert.equal(ops().listingGroupSaleLabel(listing({ bundleId: null, bundleTotalTickets: 4, isBundleAllOrNothing: true })), 'Bundle');
 });
 
 // 4.7 Top su kien
@@ -353,6 +353,15 @@ test('bo loc tin dang: loai la ve All, eventId hong bi bo', () => {
   assert.equal(f.type, 'all');
   assert.equal(f.eventId, '');
   assert.equal(f.status, 'Sold');
+});
+
+test('trang tin dang mac dinh 5 dong va giu tuy chon so dong tren URL', () => {
+  const { readListingFilters, writeListingFilters, toListingParams } = ops();
+  const defaults = readListingFilters(sp(''));
+  assert.equal(toListingParams(defaults).size, 5);
+  assert.equal(sp(writeListingFilters(defaults)).has('size'), false);
+  const url = writeListingFilters({ ...defaults, size: 20 });
+  assert.equal(readListingFilters(sp(url)).size, 20);
 });
 
 test('loai tin doi sang co cua API', () => {

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Lock, X } from 'lucide-react';
+import { ChevronRight, Lock, X } from 'lucide-react';
 import { adminApi, type AdminListingDto } from '@ticketshield/api-client';
 import {
   ClearFiltersButton,
@@ -26,9 +26,9 @@ import { useUrlFilters } from '../hooks/useUrlFilters';
 import {
   capChanged,
   ceilingVerdict,
-  comboLabel,
   formatMoney,
   formatPercent,
+  listingGroupSaleLabel,
   readListingFilters,
   toListingParams,
   writeListingFilters,
@@ -38,9 +38,9 @@ import { formatEventDateTime } from '../utils/formatters';
 import { LISTING_STATUS_LABEL, VERIFICATION_STATUS_LABEL, listingStatusLabel } from '../utils/moneyStatus';
 
 const TYPE_OPTIONS: Array<{ value: ListingType; label: string }> = [
-  { value: 'all', label: 'All' },
-  { value: 'single', label: 'Single' },
-  { value: 'combo', label: 'Combo' },
+  { value: 'all', label: 'All ticket types' },
+  { value: 'single', label: 'Single tickets' },
+  { value: 'combo', label: 'Ticket groups' },
 ];
 
 const STATUS_OPTIONS = [
@@ -50,34 +50,34 @@ const STATUS_OPTIONS = [
 ];
 
 const VERIFICATION_OPTIONS = [
-  { value: '', label: 'All verification' },
+  { value: '', label: 'All verification statuses' },
   ...Object.entries(VERIFICATION_STATUS_LABEL).map(([value, label]) => ({ value, label })),
 ];
 
 const COLUMNS = 7;
 
-const BAR_COLOR = { UNDER: 'bg-emerald-500', AT_CAP: 'bg-amber-500', OVER: 'bg-rose-500' } as const;
-
-/** Thanh mức tăng so với trần lúc đăng tin. Giá dưới giá gốc thì thanh rỗng và ghi số âm. */
-const MarkupBar: React.FC<{ listing: AdminListingDto }> = ({ listing }) => {
+const PriceLimit: React.FC<{ listing: AdminListingDto }> = ({ listing }) => {
   const verdict = ceilingVerdict(listing);
-  const cap = listing.appliedMarkupPercentage;
-  const ratio = cap > 0 ? Math.min(Math.max(listing.actualMarkupPercentage / cap, 0), 1) : 0;
+  const difference = listing.resalePrice - listing.originalPrice;
+  const changeFromOriginal = difference === 0
+    ? 'Same as original'
+    : `${formatMoney(Math.abs(difference))} ${difference > 0 ? 'above' : 'below'} original`;
+
   return (
     <div className="space-y-1">
-      <div className="flex items-center gap-2">
-        <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
-          <div className={`h-full rounded-full ${BAR_COLOR[verdict]}`} style={{ width: `${ratio * 100}%` }} />
-        </div>
-        <span className="font-mono text-[11px] text-[#101722] whitespace-nowrap">
-          {formatPercent(listing.actualMarkupPercentage)} / {formatPercent(cap)}
-        </span>
-      </div>
-      <div className="flex flex-wrap gap-1">
-        {verdict === 'AT_CAP' && <Pill tone="amber">At cap</Pill>}
-        {verdict === 'OVER' && <Pill tone="rose">Over cap</Pill>}
-        {capChanged(listing) && <Pill tone="violet">Cap changed</Pill>}
-      </div>
+      <p className="font-medium text-[#101722]">{changeFromOriginal}</p>
+      {listing.appliedMarkupPercentage !== 0 && (
+        <p className="text-[11px] text-[#667085]">
+          Max when listed <span className="tabular-nums">{formatMoney(listing.maxAllowedPrice)}</span>
+        </p>
+      )}
+      {verdict === 'AT_CAP' && <Pill tone="amber">At price limit</Pill>}
+      {verdict === 'OVER' && <Pill tone="rose">Above price limit</Pill>}
+      {capChanged(listing) && (
+        <p className="text-[11px] font-medium text-violet-700">
+          Event now allows +{formatPercent(listing.eventMaxMarkupPercentage)}
+        </p>
+      )}
     </div>
   );
 };
@@ -96,7 +96,18 @@ export const AdminListingsPage: React.FC = () => {
 
   const summary = data?.summary;
   const page = data?.listings;
+  const pageSizes = Array.from(new Set([5, 10, 20, filters.size])).sort((a, b) => a - b);
   const rows = page?.items ?? [];
+  const ticketsByGroup = useMemo(() => {
+    const groups = new Map<string, AdminListingDto[]>();
+    for (const ticket of page?.items ?? []) {
+      if (!ticket.bundleId) continue;
+      const group = groups.get(ticket.bundleId);
+      if (group) group.push(ticket);
+      else groups.set(ticket.bundleId, [ticket]);
+    }
+    return groups;
+  }, [page?.items]);
   const failedFirstLoad = isError && !data;
   const hasFilters = !!(
     filters.keyword ||
@@ -121,43 +132,45 @@ export const AdminListingsPage: React.FC = () => {
   }, [events.data, filters.eventId, rows]);
 
   const sellerName = filters.sellerId ? rows.find((r) => r.sellerId === filters.sellerId)?.sellerName : undefined;
+  const pagination = page && page.totalCount > 0 && (
+    <nav aria-label="Listings pagination" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
+      <FilterSelect
+        ariaLabel="Listings per page"
+        value={String(filters.size)}
+        onChange={(size) => update({ size: Number(size) })}
+        options={pageSizes.map((size) => ({ value: String(size), label: `${size} listings per page` }))}
+      />
+      <Pagination
+        page={page.pageNumber}
+        totalPages={page.totalPages}
+        totalCount={page.totalCount}
+        onPage={(next) => update({ page: next })}
+        showLabels
+      />
+    </nav>
+  );
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Listings"
-        badge={page ? `${page.totalCount} tickets` : undefined}
+        badge={page ? `${page.totalCount} matching ${page.totalCount === 1 ? 'listing' : 'listings'}` : undefined}
         onRefresh={() => void refetch()}
         refreshing={isFetching}
       />
 
       {/* Tính trên đúng các tin khớp bộ lọc, đủ mọi trang. */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5">
-        <StatCard label="Listings" value={summary ? summary.totalListings : '—'} />
-        <StatCard label="Singles" value={summary ? summary.totalSingleTickets : '—'} />
-        <StatCard label="Combos" value={summary ? summary.totalBundles : '—'} />
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3.5">
+        <StatCard label="Single tickets" value={summary ? summary.totalSingleTickets : '—'} hint="Listed on their own" />
+        <StatCard label="Ticket groups" value={summary ? summary.totalBundles : '—'} hint="Counts each group once" />
         <StatCard label="On sale" value={summary ? summary.totalActiveListings : '—'} />
         <StatCard label="Sold" value={summary ? summary.totalSoldListings : '—'} />
-        <StatCard label="At cap" value={summary ? summary.totalAtCeilingListings : '—'} />
+        <StatCard label="At or above limit" value={summary ? summary.totalAtCeilingListings : '—'} />
       </div>
 
       <FilterBar>
         <SearchBox value={filters.keyword} onChange={(keyword) => update({ keyword })} placeholder="Ticket code, event, seller" />
-        <div role="group" aria-label="Listing type" className="inline-flex rounded-lg border border-[#E5EAF0] bg-slate-50 p-0.5">
-          {TYPE_OPTIONS.map((o) => (
-            <button
-              key={o.value}
-              type="button"
-              aria-pressed={filters.type === o.value}
-              onClick={() => update({ type: o.value })}
-              className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
-                filters.type === o.value ? 'bg-white text-[#101722] shadow-2xs' : 'text-[#667085] hover:text-[#101722]'
-              }`}
-            >
-              {o.label}
-            </button>
-          ))}
-        </div>
+        <FilterSelect ariaLabel="Ticket type" value={filters.type} onChange={(type) => update({ type: type as ListingType })} options={TYPE_OPTIONS} />
         <FilterSelect ariaLabel="Listing status" value={filters.status} onChange={(status) => update({ status })} options={STATUS_OPTIONS} />
         <FilterSelect
           ariaLabel="Verification status"
@@ -166,8 +179,11 @@ export const AdminListingsPage: React.FC = () => {
           options={VERIFICATION_OPTIONS}
         />
         <FilterSelect ariaLabel="Event" value={filters.eventId} onChange={(eventId) => update({ eventId })} options={eventOptions} />
-        <FilterToggle checked={filters.atCapOnly} onChange={(atCapOnly) => update({ atCapOnly })} label="At cap only" />
-        <DateRangeInputs from={filters.from} to={filters.to} onChange={(range) => update(range)} />
+        <FilterToggle checked={filters.atCapOnly} onChange={(atCapOnly) => update({ atCapOnly })} label="At or above price limit" />
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-[#667085]">Listing dates</span>
+          <DateRangeInputs from={filters.from} to={filters.to} onChange={(range) => update(range)} />
+        </div>
         {filters.sellerId && (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#F45135]/30 bg-[#FFF4F1] text-xs text-[#B4321C]">
             Seller: {sellerName ?? `${filters.sellerId.slice(0, 8)}…`}
@@ -183,15 +199,17 @@ export const AdminListingsPage: React.FC = () => {
         <ErrorBanner message={errorText(error, 'Could not refresh listings.')} onRetry={() => void refetch()} busy={isFetching} />
       )}
 
+      {pagination}
+
       <TableShell
         head={
           <tr>
-            <th className="py-3 px-3 min-w-[96px]">Listed</th>
-            <th className="py-3 px-3 min-w-[170px]">Event · Tier · Zone</th>
+            <th className="py-3 px-3 min-w-[96px]">Listed on</th>
+            <th className="py-3 px-3 min-w-[170px]">Event &amp; seat</th>
             <th className="py-3 px-3 min-w-[120px]">Ticket</th>
             <th className="py-3 px-3 min-w-[110px]">Seller</th>
-            <th className="py-3 px-3 text-right min-w-[120px]">Original → Resale</th>
-            <th className="py-3 px-3 min-w-[150px]">Markup vs cap</th>
+            <th className="py-3 px-3 text-right min-w-[130px]">Ticket price</th>
+            <th className="py-3 px-3 min-w-[170px]">Price check</th>
             <th className="py-3 px-3 min-w-[96px]">Status</th>
           </tr>
         }
@@ -215,14 +233,18 @@ export const AdminListingsPage: React.FC = () => {
           />
         ) : (
           rows.map((l) => {
-            const combo = comboLabel(l);
+            const saleLabel = listingGroupSaleLabel(l);
+            const groupId = l.bundleId;
+            const relatedTickets = groupId
+              ? (ticketsByGroup.get(groupId) ?? []).filter((ticket) => ticket.listingId !== l.listingId)
+              : [];
             return (
               <tr
                 key={l.listingId}
                 tabIndex={0}
                 onClick={() => setSelected(l)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
+                  if (e.currentTarget === e.target && (e.key === 'Enter' || e.key === ' ')) {
                     e.preventDefault();
                     setSelected(l);
                   }
@@ -241,19 +263,42 @@ export const AdminListingsPage: React.FC = () => {
                   <p className="font-mono text-[11px] text-[#101722] truncate max-w-[140px]" title={l.maskedTicketCode}>
                     {l.maskedTicketCode}
                   </p>
-                  {combo && (
-                    <div className="mt-1">
-                      <Pill tone="slate">{combo}</Pill>
+                  {saleLabel && (
+                    <div className="mt-1 space-y-0.5 text-[11px]">
+                      {groupId ? (
+                        <button
+                          type="button"
+                          aria-label={`${saleLabel}. View tickets linked to ${l.maskedTicketCode}`}
+                          className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-semibold whitespace-nowrap cursor-pointer hover:underline focus-visible:outline focus-visible:outline-2 ${
+                            saleLabel === 'Separately' ? 'bg-sky-50 text-sky-800' : 'bg-orange-50 text-orange-800'
+                          }`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelected(l);
+                          }}
+                        >
+                          {saleLabel}{relatedTickets.length === 0 && ' · View tickets'}
+                          <ChevronRight className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <span className="text-[#667085]">{saleLabel} · Linked tickets unavailable</span>
+                      )}
+                      {relatedTickets.length > 0 && (
+                        <p className="max-w-[190px] text-[#667085]">
+                          {saleLabel === 'Bundle' ? 'Buy with' : 'Listed with'}{' '}
+                          <span className="font-mono text-[#101722]">{relatedTickets.map((ticket) => ticket.maskedTicketCode).join(', ')}</span>
+                        </p>
+                      )}
                     </div>
                   )}
                 </td>
                 <td className="py-3 px-3 text-[#101722] truncate max-w-[160px]">{l.sellerName || '—'}</td>
                 <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                  <p className="text-[11px] text-[#667085]">{formatMoney(l.originalPrice)} →</p>
-                  <p className="font-semibold text-[#101722]">{formatMoney(l.resalePrice)}</p>
+                  <p className="font-semibold text-[#101722]"><span className="font-sans font-medium">Resale</span> {formatMoney(l.resalePrice)}</p>
+                  <p className="text-[11px] text-[#667085]"><span className="font-sans">Original</span> {formatMoney(l.originalPrice)}</p>
                 </td>
                 <td className="py-3 px-3">
-                  <MarkupBar listing={l} />
+                  <PriceLimit listing={l} />
                 </td>
                 <td className="py-3 px-3">
                   <div className="flex items-center gap-1.5">
@@ -266,15 +311,6 @@ export const AdminListingsPage: React.FC = () => {
           })
         )}
       </TableShell>
-
-      {page && (
-        <Pagination
-          page={page.pageNumber}
-          totalPages={page.totalPages}
-          totalCount={page.totalCount}
-          onPage={(next) => update({ page: next })}
-        />
-      )}
 
       {selected && (
         <ListingDetailDrawer
