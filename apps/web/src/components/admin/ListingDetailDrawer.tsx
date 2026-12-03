@@ -11,35 +11,38 @@ import {
   VERDICT_LABEL,
   capChanged,
   ceilingVerdict,
-  comboLabel,
   formatMoney,
   formatPercent,
+  listingGroupSaleLabel,
 } from '../../utils/adminOps';
 
 /** Đủ vé trong combo, gọi API riêng theo bundleId vì phân trang có thể cắt combo ra nhiều trang. */
-const ComboTickets: React.FC<{ listing: AdminListingDto }> = ({ listing }) => {
+const GroupTickets: React.FC<{ listing: AdminListingDto }> = ({ listing }) => {
   const { data, isPending, isError, error, refetch, isFetching } = useAdminComboTickets(listing.bundleId);
 
   if (!listing.bundleId) {
-    return <p className="text-xs text-[#667085]">This listing has no combo id, so its other tickets cannot be listed.</p>;
+    return <p className="text-xs text-[#667085]">Linked tickets are unavailable for this listing.</p>;
   }
   if (isPending) {
     return (
       <p className="flex items-center gap-2 text-xs text-[#667085]">
-        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#F45135]" /> Loading combo tickets...
+        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#F45135]" /> Loading tickets in this group...
       </p>
     );
   }
   if (isError && !data) {
     return (
       <div role="alert" className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-800">
-        <p>{errorText(error, 'Could not load the tickets in this combo.')}</p>
+        <p>{errorText(error, 'Could not load the tickets in this group.')}</p>
         <RetryButton onClick={() => void refetch()} busy={isFetching} />
       </div>
     );
   }
 
   const tickets = data?.listings.items ?? [];
+  if (tickets.length === 0) {
+    return <p className="text-xs text-[#667085]">No tickets found for this group.</p>;
+  }
   return (
     <ul className="divide-y divide-[#E5EAF0] rounded-lg border border-[#E5EAF0]">
       {tickets.map((t) => (
@@ -49,6 +52,7 @@ const ComboTickets: React.FC<{ listing: AdminListingDto }> = ({ listing }) => {
         >
           <div className="min-w-0">
             <p className="font-mono text-[#101722] truncate">{t.originalTicketCode}</p>
+            {t.listingId === listing.listingId && <p className="font-semibold text-[#101722]">Current ticket</p>}
             <p className="text-[#667085]">{t.seatZone || 'No zone'}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -71,7 +75,7 @@ interface ListingDetailDrawerProps {
 export const ListingDetailDrawer: React.FC<ListingDetailDrawerProps> = ({ listing, onFilterSeller, onClose }) => {
   const verdict = ceilingVerdict(listing);
   const changed = capChanged(listing);
-  const combo = comboLabel(listing);
+  const saleLabel = listingGroupSaleLabel(listing);
 
   return (
     <AdminDetailDrawer
@@ -87,8 +91,13 @@ export const ListingDetailDrawer: React.FC<ListingDetailDrawerProps> = ({ listin
           {listing.isPrivate && <Lock className="h-3 w-3" />}
           {listing.isPrivate ? 'PRIVATE' : 'PUBLIC'}
         </Pill>
-        {combo && <Pill tone="slate">{combo}</Pill>}
       </div>
+
+      {saleLabel && (
+        <DrawerSection title={`Linked tickets · ${saleLabel}`}>
+          <GroupTickets listing={listing} />
+        </DrawerSection>
+      )}
 
       <DrawerSection title="Ticket">
         <div className="rounded-lg border border-[#E5EAF0] px-3 py-1.5">
@@ -106,10 +115,13 @@ export const ListingDetailDrawer: React.FC<ListingDetailDrawerProps> = ({ listin
       <DrawerSection title="Price check">
         <div className="rounded-lg border border-[#E5EAF0] px-3 py-1.5">
           <DrawerRow label="Original price">{formatMoney(listing.originalPrice)}</DrawerRow>
-          <DrawerRow label={`Cap when listed (+${formatPercent(listing.appliedMarkupPercentage)})`}>
+          <DrawerRow label="Maximum resale price when listed">
             {formatMoney(listing.maxAllowedPrice)}
           </DrawerRow>
-          <DrawerRow label="Event cap now">
+          <DrawerRow label="Markup allowed when listed">
+            {listing.appliedMarkupPercentage === 0 ? 'No markup allowed' : `Up to +${formatPercent(listing.appliedMarkupPercentage)}`}
+          </DrawerRow>
+          <DrawerRow label="Event markup limit now">
             <span className="inline-flex items-center gap-1.5">
               {listing.eventMaxMarkupPercentage > 0 ? `+${formatPercent(listing.eventMaxMarkupPercentage)}` : '—'}
               {changed && <Pill tone="violet">Cap changed</Pill>}
@@ -118,13 +130,13 @@ export const ListingDetailDrawer: React.FC<ListingDetailDrawerProps> = ({ listin
           <DrawerRow label="Resale price" strong>
             {formatMoney(listing.resalePrice)}
           </DrawerRow>
-          <DrawerRow label="Discount">
-            {listing.discountAmount > 0
-              ? `${formatMoney(listing.discountAmount)} (${formatPercent(listing.discountPercentage)})`
-              : formatMoney(0)}
+          {listing.discountAmount > 0 && (
+            <DrawerRow label="Discount">{formatMoney(listing.discountAmount)} ({formatPercent(listing.discountPercentage)})</DrawerRow>
+          )}
+          <DrawerRow label="Change from original price">
+            {listing.resalePrice === listing.originalPrice ? 'Same as original' : formatPercent(listing.actualMarkupPercentage)}
           </DrawerRow>
-          <DrawerRow label="Markup">{formatPercent(listing.actualMarkupPercentage)}</DrawerRow>
-          <DrawerRow label="Verdict">
+          <DrawerRow label="Price limit status">
             <Pill tone={verdictTone(verdict)}>{VERDICT_LABEL[verdict]}</Pill>
           </DrawerRow>
         </div>
@@ -144,16 +156,6 @@ export const ListingDetailDrawer: React.FC<ListingDetailDrawerProps> = ({ listin
           </button>
         </div>
       </DrawerSection>
-
-      {combo && (
-        <DrawerSection
-          title={`Combo · ${listing.bundleTotalTickets || 2} tickets · ${
-            listing.isBundleAllOrNothing ? 'whole combo only' : 'tickets sold separately'
-          }`}
-        >
-          <ComboTickets listing={listing} />
-        </DrawerSection>
-      )}
     </AdminDetailDrawer>
   );
 };

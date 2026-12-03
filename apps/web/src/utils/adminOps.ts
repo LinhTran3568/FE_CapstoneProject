@@ -151,10 +151,11 @@ export const capChanged = (
   listing.eventMaxMarkupPercentage > 0 &&
   listing.eventMaxMarkupPercentage !== listing.appliedMarkupPercentage;
 
-/** Chép điều kiện nhãn combo của MyListingsPage. */
-export const comboLabel = (listing: Pick<AdminListingDto, 'bundleId' | 'bundleTotalTickets'>): string | null => {
+export const listingGroupSaleLabel = (
+  listing: Pick<AdminListingDto, 'bundleId' | 'bundleTotalTickets' | 'isBundleAllOrNothing'>
+): 'Bundle' | 'Separately' | null => {
   if (!listing.bundleId && !(listing.bundleTotalTickets >= 2)) return null;
-  return `COMBO (${listing.bundleTotalTickets || 2} TICKETS)`;
+  return listing.isBundleAllOrNothing === false ? 'Separately' : 'Bundle';
 };
 
 // ── Dashboard ──
