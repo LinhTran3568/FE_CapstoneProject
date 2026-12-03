@@ -53,6 +53,20 @@ test('nguoi ban: tra xong moi hien ma tra tien that', () => {
   assert.ok(!held.text.includes('PO-'));
 });
 
+// ---------- Tra tien loi / so tien that (C4) ----------
+test("nguoi ban: tra tien loi thi hien ly do, khong hien dong ho", () => {
+  const line = lib().payoutLine({ type: "SELL", escrowStatus: "Locked", unlockAt: at("2026-12-02T10:00:00+07:00"),
+    netPayout: 90000, payoutRetrying: true, payoutErrorMessage: "Account number not found" }, NOW);
+  assert.equal(line.text, "Payout retrying: Account number not found");
+  assert.equal(line.tone, "danger");
+  assert.equal(line.ticking, false);
+});
+
+test("nguoi ban: da tra thi hien so ngan hang gui that, khong phai gia ban", () => {
+  const sent = lib().payoutLine({ type: "SELL", escrowStatus: "Released", netPayout: 90000, payoutAmount: 50000 }, NOW);
+  assert.ok(sent.text.replace(/\u00a0/g, " ").startsWith("Payout 50.000"));
+});
+
 // ---------- Truong hop khac ----------
 test('khieu nai va hoan tien noi ro tien dang o dau', () => {
   const { payoutLine } = lib();

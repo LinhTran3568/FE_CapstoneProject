@@ -36,6 +36,7 @@ import { useSellerPayoutSignalR, SignalRPayoutPayload } from '../hooks/usePaymen
 import { SellerBankAccountModal } from '../components/profile/SellerBankAccountModal';
 import { PayoutSuccessModal } from '../components/seller/PayoutSuccessModal';
 import { RevenueTab } from '../components/seller/RevenueTab';
+import { paidOutAmount } from '../utils/sellerPayout';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import {
   DisputeProgressDrawer,
@@ -97,11 +98,10 @@ const getEventThumbnail = (listing: SellerListingDto, index: number) => {
 const SettlementCountdownBanner: React.FC<{
   unlockAt?: string | null;
   netSellerPayout?: number | null;
-  resalePrice: number;
   onRefresh?: () => void;
   onToggleBreakdown?: () => void;
   isBreakdownOpen?: boolean;
-}> = ({ unlockAt, netSellerPayout, resalePrice, onRefresh, onToggleBreakdown, isBreakdownOpen }) => {
+}> = ({ unlockAt, netSellerPayout, onRefresh, onToggleBreakdown, isBreakdownOpen }) => {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -136,7 +136,7 @@ const SettlementCountdownBanner: React.FC<{
         <Clock className="w-4 h-4 text-amber-400 shrink-0 animate-pulse" />
         <span className="truncate">
           <strong className="text-amber-300">In Escrow ({isEnded ? '00:00' : `${mm}:${ss}`}):</strong>{' '}
-          Est. Payout {formatVND(netSellerPayout || resalePrice)}
+          Est. Payout {netSellerPayout != null ? formatVND(netSellerPayout) : '—'}
         </span>
       </div>
 
@@ -167,7 +167,7 @@ const ListingFinancialBreakdown: React.FC<{
   const bundleTotal = listing.bundleTotalTickets || 1;
 
   const singlePrice = listing.resalePrice;
-  const netPayout = listing.netSellerPayout || singlePrice;
+  const netPayout = listing.payoutAmount ?? listing.netSellerPayout ?? singlePrice;
 
   const grossAmount = listing.totalBuyerPaid
     ? listing.totalBuyerPaid - (listing.buyerFee || 0)
@@ -745,7 +745,7 @@ export const MyListingsPage: React.FC = () => {
                                 <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 animate-pulse" />
                                 <span className="truncate">
                                   <strong className="text-amber-400 font-semibold">Dispute in Progress:</strong>{' '}
-                                  {formatVND(listing.netSellerPayout || listing.resalePrice)} is locked pending admin review
+                                  {listing.netSellerPayout != null ? formatVND(listing.netSellerPayout) : 'Your payout'} is locked pending admin review
                                 </span>
                               </div>
 
@@ -807,11 +807,36 @@ export const MyListingsPage: React.FC = () => {
                                 <span>View Progress</span>
                               </button>
                             </div>
+                          ) : listing.payoutRetrying ? (
+                            <div
+                              onClick={() =>
+                                setExpandedBreakdownId((prev) =>
+                                  prev === listing.listingId ? null : listing.listingId
+                                )
+                              }
+                              className="p-2 sm:p-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/15 border border-rose-500/30 hover:border-rose-500/50 flex items-center justify-between gap-3 text-xs text-rose-200 transition-all cursor-pointer group"
+                              title="Click to view payout details"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                                <span className="truncate">
+                                  <strong className="text-rose-300 font-semibold">Payout retrying:</strong>{' '}
+                                  {listing.payoutErrorMessage?.trim() || 'the bank did not accept the transfer'}. We try again every hour.
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 group-hover:bg-rose-500/30 text-[11px] font-mono font-bold transition-colors shrink-0">
+                                <span>{expandedBreakdownId === listing.listingId ? 'Close' : 'Details'}</span>
+                                <ChevronDown
+                                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                                    expandedBreakdownId === listing.listingId ? 'rotate-180' : ''
+                                  }`}
+                                />
+                              </div>
+                            </div>
                           ) : listing.inSettlementBuffer || listing.escrowStatus === 'Locked' || (listing.listingStatus === 'Sold' && listing.escrowStatus !== 'Released' && listing.payoutStatus !== 'Success' && listing.payoutStatus !== 'Processed') ? (
                             <SettlementCountdownBanner
                               unlockAt={listing.unlockAt}
                               netSellerPayout={listing.netSellerPayout}
-                              resalePrice={listing.resalePrice}
                               onRefresh={() => {
                                 void queryClient.invalidateQueries({ queryKey: myListingsQueryKey });
                                 void queryClient.invalidateQueries({ queryKey: myPayoutsQueryKey });
@@ -838,7 +863,7 @@ export const MyListingsPage: React.FC = () => {
                                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                                 <span className="truncate">
                                   <strong className="text-emerald-400 font-semibold">Paid Out:</strong>{' '}
-                                  {formatVND(listing.netSellerPayout || listing.resalePrice)}
+                                  {paidOutAmount(listing) != null ? formatVND(paidOutAmount(listing)!) : '—'}
                                   {listing.payoutBankInfo && (
                                     <span className="text-emerald-400/80 font-normal"> · {listing.payoutBankInfo}</span>
                                   )}

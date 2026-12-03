@@ -5,13 +5,9 @@ import { listingsFailedBeforeAnyData, useMyListings } from '../../hooks/useMyLis
 import { useMyPayouts } from '../../hooks/useMyPayouts';
 import { formatEventDateTime, formatVND } from '../../utils/formatters';
 import { ESCROW_STATUS_LABEL, PAYOUT_STATUS_LABEL, labelOf } from '../../utils/moneyStatus';
+import { expectedPayout, holdState, selectHoldingListings } from '../../utils/sellerPayout';
 
-export function selectHoldingListings(listings: SellerListingDto[]): SellerListingDto[] {
-  return listings
-    .filter((listing) => listing.escrowStatus === 'Locked' && !!listing.unlockAt)
-    .slice()
-    .sort((a, b) => new Date(a.unlockAt!).getTime() - new Date(b.unlockAt!).getTime());
-}
+export { selectHoldingListings };
 
 export function formatHoldCountdown(unlockAt: string, now: number): {
   waiting: boolean;
@@ -88,8 +84,9 @@ export const RevenueTab: React.FC<{
   // When any hold reaches 00:00, aggressively refresh both queries until settled
   const hasExpiredHold = useMemo(() => {
     return holding.some((item) => {
-      if (!item.unlockAt) return false;
-      return new Date(item.unlockAt).getTime() <= now;
+      const state = holdState(item);
+      if (state.kind !== 'countdown') return false;
+      return new Date(state.unlockAt).getTime() <= now;
     });
   }, [holding, now]);
 
@@ -107,7 +104,7 @@ export const RevenueTab: React.FC<{
   return (
     <div className="space-y-12">
       <section className="space-y-4" aria-labelledby="revenue-holding-heading">
-        <SectionTitle id="revenue-holding-heading" kicker="24 hours" title="On hold" />
+        <SectionTitle id="revenue-holding-heading" kicker="Escrow" title="On hold" />
 
         <div className="space-y-4">
           {listingsPending && <HoldingSkeleton />}
@@ -120,7 +117,7 @@ export const RevenueTab: React.FC<{
             />
           )}
           {!listingsPending && !listingsError && holding.length === 0 && (
-            <EmptyLine text="No payouts are in the 24-hour hold." />
+            <EmptyLine text="No money is on hold for you." />
           )}
           {!listingsPending && !listingsError && holding.length > 0 &&
             holding.map((listing) => (
@@ -165,7 +162,9 @@ const SectionTitle: React.FC<{ id: string; kicker: string; title: string }> = ({
 );
 
 const HoldingTicket: React.FC<{ listing: SellerListingDto; now: number }> = ({ listing, now }) => {
-  const amount = listing.netSellerPayout == null ? '—' : formatVND(listing.netSellerPayout);
+  const expected = expectedPayout(listing);
+  const amount = expected == null ? '—' : formatVND(expected);
+  const state = holdState(listing);
 
   return (
     <article className="group relative flex flex-col items-start justify-between gap-6 rounded-2xl border border-white/[0.08] bg-[#0B0E12] p-5 shadow-lg transition-all duration-200 hover:-translate-y-0.5 hover:border-[#FF5A36]/40 motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:p-6 lg:flex-row lg:items-center">
@@ -220,7 +219,17 @@ const HoldingTicket: React.FC<{ listing: SellerListingDto; now: number }> = ({ l
           <p className="font-display text-2xl font-extrabold tabular-nums tracking-tight text-[#F5F5F5] sm:text-3xl">{amount}</p>
           <p className="font-mono text-xs text-[#8B929C]">You receive</p>
         </div>
-        <ClockWell unlockAt={listing.unlockAt!} now={now} />
+        {state.kind === 'countdown' ? (
+          <ClockWell unlockAt={state.unlockAt} now={now} />
+        ) : (
+          <p
+            className={`max-w-[16rem] text-left font-mono text-xs leading-relaxed lg:text-right ${
+              state.tone === 'rose' ? 'text-rose-300' : 'text-amber-200'
+            }`}
+          >
+            {state.text}
+          </p>
+        )}
       </div>
     </article>
   );

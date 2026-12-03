@@ -266,6 +266,9 @@ export default function MobileOrdersScreen() {
                 unlockAt: l.unlockAt,
                 netPayout: l.netSellerPayout,
                 payoutCode: l.payoutCode,
+                payoutAmount: l.payoutAmount,
+                payoutRetrying: l.payoutRetrying,
+                payoutErrorMessage: l.payoutErrorMessage,
               }
             : undefined,
           type: 'SELL',

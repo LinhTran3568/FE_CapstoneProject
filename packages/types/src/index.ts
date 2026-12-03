@@ -215,6 +215,11 @@ export interface SellerListingDto {
   inSettlementBuffer?: boolean;
   payoutStatus?: string | null;
   payoutProcessedAt?: string | null;
+  /** VND the bank actually sent for this ticket (its share of a combo payout); null until a payout succeeds */
+  payoutAmount?: number | null;
+  /** The payout failed and is retried every hour; show payoutErrorMessage instead of a countdown */
+  payoutRetrying?: boolean;
+  payoutErrorMessage?: string | null;
   payoutBankInfo?: string | null;
   payoutCode?: string | null;
   payoutAccountName?: string | null;

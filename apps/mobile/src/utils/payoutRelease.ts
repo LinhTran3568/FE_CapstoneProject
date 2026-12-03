@@ -8,6 +8,11 @@ export interface PayoutInfo {
   /** VND the seller receives */
   netPayout?: number | null;
   payoutCode?: string | null;
+  /** VND the bank actually sent (seller's share); preferred over netPayout once paid */
+  payoutAmount?: number | null;
+  /** The payout failed and is retried every hour */
+  payoutRetrying?: boolean;
+  payoutErrorMessage?: string | null;
 }
 
 export interface PayoutLine {
@@ -34,6 +39,15 @@ export function payoutLine(info: PayoutInfo, now: Date): PayoutLine | null {
     ticking: false,
   };
 
+  if (isSeller && info.payoutRetrying) {
+    const reason = info.payoutErrorMessage?.trim();
+    return {
+      tone: 'danger',
+      text: reason ? `Payout retrying: ${reason}` : 'Payout retrying. We try again every hour.',
+      ticking: false,
+    };
+  }
+
   switch (info.escrowStatus) {
     case 'Locked': {
       const unlockAt = info.unlockAt ? new Date(info.unlockAt).getTime() : NaN;
@@ -49,14 +63,17 @@ export function payoutLine(info: PayoutInfo, now: Date): PayoutLine | null {
     }
     case 'Releasing':
       return sending;
-    case 'Released':
+    case 'Released': {
+      const paid = isSeller ? info.payoutAmount ?? info.netPayout : null;
+      const paidText = paid ? `${formatPrice(paid)} ` : '';
       return {
         tone: 'success',
         text: isSeller
-          ? `Payout ${amount}sent${info.payoutCode ? ` · ${info.payoutCode}` : ''}`
+          ? `Payout ${paidText}sent${info.payoutCode ? ` · ${info.payoutCode}` : ''}`
           : 'Payment released to the seller',
         ticking: false,
       };
+    }
     case 'Disputed':
       return { tone: 'danger', text: 'Payment frozen while the dispute is reviewed', ticking: false };
     case 'Refunded':

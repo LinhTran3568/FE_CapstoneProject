@@ -27,6 +27,44 @@ test('so tai khoan nhan tien: chi nhan 6-19 chu so', () => {
   }
 });
 
+// ---------- Trang doanh thu nguoi ban (C4) ----------
+test("tien dang giu cua nguoi ban: dung danh sach trang thai cua OrderMoney", () => {
+  const { selectHoldingListings } = require("../utils/sellerPayout");
+  const rows = [
+    { listingId: "sold-paid", escrowStatus: "Released" },
+    { listingId: "unsold", escrowStatus: null },
+    { listingId: "hold", escrowStatus: "Pending", unlockAt: plus(HOUR) },
+    { listingId: "dispute", escrowStatus: "Disputed" },
+    { listingId: "late", escrowStatus: "Locked", unlockAt: plus(5 * HOUR) },
+    { listingId: "soon", escrowStatus: "Locked", unlockAt: plus(HOUR) },
+    { listingId: "review", escrowStatus: "TransferNeedsReview" },
+    { listingId: "sending", escrowStatus: "Releasing", unlockAt: plus(-MIN) },
+    { listingId: "refund", escrowStatus: "RefundQueued" },
+  ];
+  assert.deepEqual(selectHoldingListings(rows).map((r) => r.listingId),
+    ["sending", "soon", "late", "dispute", "review", "refund"]);
+});
+
+test("tra tien loi thi hien ly do thay cho dong ho", () => {
+  const { holdState } = require("../utils/sellerPayout");
+  assert.deepEqual(holdState({ escrowStatus: "Locked", unlockAt: plus(HOUR) }), { kind: "countdown", unlockAt: plus(HOUR) });
+  const failed = holdState({ escrowStatus: "Locked", unlockAt: plus(HOUR), payoutRetrying: true, payoutErrorMessage: "Account number not found" });
+  assert.equal(failed.kind, "note");
+  assert.equal(failed.text, "Payout retrying: Account number not found");
+  assert.equal(holdState({ escrowStatus: "Locked", payoutRetrying: true }).text, "Payout retrying. We try again every hour.");
+  assert.equal(holdState({ escrowStatus: "TransferNeedsReview" }).text, "Confirming the ticket transfer with the organizer.");
+});
+
+test("so tien: dang hoan cho nguoi mua thi khong hua tra, da tra thi lay so ngan hang gui", () => {
+  const { expectedPayout, paidOutAmount } = require("../utils/sellerPayout");
+  assert.equal(expectedPayout({ escrowStatus: "RefundQueued", netSellerPayout: 90000 }), null);
+  assert.equal(expectedPayout({ escrowStatus: "Locked", netSellerPayout: 90000 }), 90000);
+  assert.equal(expectedPayout({ escrowStatus: "Locked", netSellerPayout: null }), null);
+  assert.equal(paidOutAmount({ payoutAmount: 50000, netSellerPayout: 90000, resalePrice: 100000 }), 50000);
+  assert.equal(paidOutAmount({ payoutAmount: null, netSellerPayout: 90000, resalePrice: 100000 }), 90000);
+  assert.equal(paidOutAmount({ payoutAmount: null, netSellerPayout: null, resalePrice: 100000 }), null);
+});
+
 // ---------- Nhan tien (moneyStatus) ----------
 test('nhan giu tien du 10 trang thai dung chu cua trang doanh thu', () => {
   const { ESCROW_STATUS_LABEL, labelOf } = money();
