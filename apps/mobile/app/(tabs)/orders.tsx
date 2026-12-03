@@ -38,6 +38,7 @@ import type { PurchasedTicketDto } from '@ticketshield/types';
 import { DisputeTicketModal, type DisputeTicketTarget } from '../../src/components/DisputeTicketModal';
 import { PayoutStatusLine } from '../../src/components/PayoutStatusLine';
 import type { PayoutInfo } from '../../src/utils/payoutRelease';
+import { isPayoutInProgress, nextPayoutCheckDelay } from '../../src/utils/payoutRelease';
 import { useAuthStore } from '../../src/stores/authStore';
 
 interface MobileEscrowOrder {
@@ -350,13 +351,34 @@ export default function MobileOrdersScreen() {
     };
   }, [fetchOrders, isAuthenticated]);
 
-  // A payout takes a few seconds after the gate scan; follow it until it is sent.
-  const hasPayoutInProgress = orders.some((order) => order.payout?.escrowStatus === 'Releasing');
+  // A payout takes a few seconds after the gate scan or the end of the hold; follow it with growing gaps,
+  // then stop and say it is being processed (D7: it used to ask every 5 seconds without end).
+  const hasPayoutInProgress = orders.some((order) => isPayoutInProgress(order.payout, new Date()));
+  const [payoutChecksStopped, setPayoutChecksStopped] = useState(false);
+  const fetchOrdersRef = useRef(fetchOrders);
+  fetchOrdersRef.current = fetchOrders;
   useEffect(() => {
+    setPayoutChecksStopped(false);
     if (!hasPayoutInProgress) return;
-    const timer = setInterval(() => { void fetchOrders(true); }, 5000);
-    return () => clearInterval(timer);
-  }, [fetchOrders, hasPayoutInProgress]);
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      const delay = nextPayoutCheckDelay(attempt);
+      attempt += 1;
+      if (delay == null) {
+        setPayoutChecksStopped(true);
+        return;
+      }
+      timer = setTimeout(() => {
+        void fetchOrdersRef.current(true);
+        schedule();
+      }, delay);
+    };
+    schedule();
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [hasPayoutInProgress]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -513,7 +535,7 @@ export default function MobileOrdersScreen() {
         </View>
       </View>
 
-      {item.payout && <PayoutStatusLine {...item.payout} />}
+      {item.payout && <PayoutStatusLine {...item.payout} checkStopped={payoutChecksStopped} />}
 
       <View style={styles.orderActionsRow}>
         {item.type === 'SELL' ? (

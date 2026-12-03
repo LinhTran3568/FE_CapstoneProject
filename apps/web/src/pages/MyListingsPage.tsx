@@ -28,6 +28,8 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import type { ListingStatus, SellerListingDto } from '@ticketshield/types';
 import { useUIStore } from '../stores/uiStore';
+import { useBackoffRefresh } from '../hooks/useBackoffRefresh';
+import { settleWaitText } from '../utils/settlePolling';
 import { useAuthStore } from '../stores/authStore';
 import { listingsFailedBeforeAnyData, useCancelListing, useMyListings, myListingsQueryKey } from '../hooks/useMyListings';
 import { useMyBankAccounts, myBankAccountsQueryKey } from '../hooks/useMyBankAccounts';
@@ -113,14 +115,8 @@ const SettlementCountdownBanner: React.FC<{
   const diffSeconds = target > 0 ? Math.max(0, Math.floor((target - now) / 1000)) : 0;
   const isEnded = target > 0 && diffSeconds <= 0;
 
-  useEffect(() => {
-    if (isEnded && onRefresh) {
-      onRefresh();
-      const interval = setInterval(onRefresh, 1500);
-      return () => clearInterval(interval);
-    }
-    return undefined;
-  }, [isEnded, onRefresh]);
+  // D7: after the hold ends, ask a few times with growing gaps, then stop and say it is processing.
+  const { gaveUp } = useBackoffRefresh(isEnded && Boolean(onRefresh), onRefresh);
 
   const pad = (v: number) => String(v).padStart(2, '0');
   const mm = pad(Math.floor(diffSeconds / 60));
@@ -136,7 +132,9 @@ const SettlementCountdownBanner: React.FC<{
         <Clock className="w-4 h-4 text-amber-400 shrink-0 animate-pulse" />
         <span className="truncate">
           <strong className="text-amber-300">In Escrow ({isEnded ? '00:00' : `${mm}:${ss}`}):</strong>{' '}
-          Est. Payout {netSellerPayout != null ? formatVND(netSellerPayout) : '—'}
+          {isEnded
+            ? settleWaitText(gaveUp)
+            : <>Est. Payout {netSellerPayout != null ? formatVND(netSellerPayout) : '—'}</>}
         </span>
       </div>
 

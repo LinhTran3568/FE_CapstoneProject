@@ -91,6 +91,28 @@ test('khong co thong tin tien thi khong hien dong nao', () => {
   assert.equal(payoutLine({ type: 'BUY', escrowStatus: 'Locked', unlockAt: 'bad' }, NOW).text, 'Payment held in escrow');
 });
 
+test('hoi lai tien tra cho nguoi ban thua dan roi dung', () => {
+  const { nextPayoutCheckDelay } = lib();
+  assert.equal(nextPayoutCheckDelay(0), 3000);
+  assert.equal(nextPayoutCheckDelay(4), 30000);
+  assert.equal(nextPayoutCheckDelay(5), null);
+});
+
+test('chi hoi lai khi tien dang tren duong toi nguoi ban', () => {
+  const { isPayoutInProgress } = lib();
+  assert.equal(isPayoutInProgress({ escrowStatus: 'Releasing' }, NOW), true);
+  assert.equal(isPayoutInProgress({ escrowStatus: 'Locked', unlockAt: at('2026-12-01T09:00:00+07:00') }, NOW), true);
+  assert.equal(isPayoutInProgress({ escrowStatus: 'Locked', unlockAt: at('2026-12-01T11:00:00+07:00') }, NOW), false);
+  assert.equal(isPayoutInProgress({ escrowStatus: 'Releasing', payoutRetrying: true }, NOW), false);
+  assert.equal(isPayoutInProgress(undefined, NOW), false);
+});
+
+test('ngung hoi thi bao dang xu ly, khong bao dang gui mai', () => {
+  const { payoutLine } = lib();
+  const line = payoutLine({ type: 'SELL', escrowStatus: 'Releasing', netPayout: 90000, checkStopped: true }, NOW);
+  assert.match(line.text, /being processed/);
+});
+
 (async () => {
   console.log('\n TICKETSHIELD MOBILE - PAYOUT RELEASE\n');
   let failed = 0;

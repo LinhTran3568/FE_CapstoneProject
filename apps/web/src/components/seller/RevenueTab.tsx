@@ -6,6 +6,8 @@ import { useMyPayouts } from '../../hooks/useMyPayouts';
 import { formatEventDateTime, formatVND } from '../../utils/formatters';
 import { ESCROW_STATUS_LABEL, PAYOUT_STATUS_LABEL, labelOf } from '../../utils/moneyStatus';
 import { expectedPayout, holdState, selectHoldingListings } from '../../utils/sellerPayout';
+import { settleWaitText } from '../../utils/settlePolling';
+import { useBackoffRefresh } from '../../hooks/useBackoffRefresh';
 
 export { selectHoldingListings };
 
@@ -90,16 +92,11 @@ export const RevenueTab: React.FC<{
     });
   }, [holding, now]);
 
-  useEffect(() => {
-    if (!hasExpiredHold || preview) return;
-    listingsQuery.refetch();
-    payoutsQuery.refetch();
-    const interval = setInterval(() => {
-      listingsQuery.refetch();
-      payoutsQuery.refetch();
-    }, 1500);
-    return () => clearInterval(interval);
-  }, [hasExpiredHold, preview, listingsQuery, payoutsQuery]);
+  // D7: when a hold ends, ask for the payout a few times with growing gaps, then stop.
+  const { gaveUp: payoutCheckStopped } = useBackoffRefresh(hasExpiredHold && !preview, () => {
+    void listingsQuery.refetch();
+    void payoutsQuery.refetch();
+  });
 
   return (
     <div className="space-y-12">
@@ -121,7 +118,7 @@ export const RevenueTab: React.FC<{
           )}
           {!listingsPending && !listingsError && holding.length > 0 &&
             holding.map((listing) => (
-              <HoldingTicket key={listing.listingId} listing={listing} now={now} />
+              <HoldingTicket key={listing.listingId} listing={listing} now={now} payoutCheckStopped={payoutCheckStopped} />
             ))}
         </div>
       </section>
@@ -161,7 +158,11 @@ const SectionTitle: React.FC<{ id: string; kicker: string; title: string }> = ({
   </div>
 );
 
-const HoldingTicket: React.FC<{ listing: SellerListingDto; now: number }> = ({ listing, now }) => {
+const HoldingTicket: React.FC<{ listing: SellerListingDto; now: number; payoutCheckStopped?: boolean }> = ({
+  listing,
+  now,
+  payoutCheckStopped = false,
+}) => {
   const expected = expectedPayout(listing);
   const amount = expected == null ? '—' : formatVND(expected);
   const state = holdState(listing);
@@ -220,7 +221,7 @@ const HoldingTicket: React.FC<{ listing: SellerListingDto; now: number }> = ({ l
           <p className="font-mono text-xs text-[#8B929C]">You receive</p>
         </div>
         {state.kind === 'countdown' ? (
-          <ClockWell unlockAt={state.unlockAt} now={now} />
+          <ClockWell unlockAt={state.unlockAt} now={now} payoutCheckStopped={payoutCheckStopped} />
         ) : (
           <p
             className={`max-w-[16rem] text-left font-mono text-xs leading-relaxed lg:text-right ${
@@ -235,13 +236,17 @@ const HoldingTicket: React.FC<{ listing: SellerListingDto; now: number }> = ({ l
   );
 };
 
-const ClockWell: React.FC<{ unlockAt: string; now: number }> = ({ unlockAt, now }) => {
+const ClockWell: React.FC<{ unlockAt: string; now: number; payoutCheckStopped?: boolean }> = ({
+  unlockAt,
+  now,
+  payoutCheckStopped = false,
+}) => {
   const countdown = formatHoldCountdown(unlockAt, now);
 
   if (countdown.waiting) {
     return (
       <p className="max-w-[16rem] text-left font-mono text-xs leading-relaxed text-amber-200 lg:text-right">
-        Hold ended. Waiting for payout.
+        {settleWaitText(payoutCheckStopped)}
       </p>
     );
   }
@@ -290,7 +295,9 @@ const PayoutSlip: React.FC<{ payout: MyPayoutDto }> = ({ payout }) => {
             <h3 className="truncate text-sm font-extrabold uppercase leading-snug tracking-tight text-[#F5F5F5]">
               {payout.eventName}
             </h3>
-            <p className="mt-0.5 font-mono text-xs font-semibold tracking-wider text-[#FF5A36]">{payout.originalTicketCode}</p>
+            <p className="mt-0.5 font-mono text-xs font-semibold tracking-wider text-[#FF5A36]">
+              {payout.ticketCodes && payout.ticketCodes.length > 0 ? payout.ticketCodes.join(' · ') : payout.originalTicketCode}
+            </p>
           </div>
           <p className="shrink-0 font-display text-xl font-extrabold tabular-nums tracking-tight text-[#F5F5F5]">
             {formatVND(payout.amount)}
