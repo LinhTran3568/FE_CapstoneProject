@@ -16,6 +16,17 @@ const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
+// ---------- So tai khoan nhan tien (BR-E04) ----------
+test('so tai khoan nhan tien: chi nhan 6-19 chu so', () => {
+  const { isValidPayoutAccountNumber } = require('../utils/payoutAccount');
+  for (const ok of ['123456', '0329952127', '1234567890123456789', ' 0938434102 ']) {
+    assert.equal(isValidPayoutAccountNumber(ok), true, ok);
+  }
+  for (const bad of ['12345', '12345678901234567890', '0329-952-127', '0329 952127', 'ABC123456', '', null, undefined]) {
+    assert.equal(isValidPayoutAccountNumber(bad), false, String(bad));
+  }
+});
+
 // ---------- Nhan tien (moneyStatus) ----------
 test('nhan giu tien du 10 trang thai dung chu cua trang doanh thu', () => {
   const { ESCROW_STATUS_LABEL, labelOf } = money();

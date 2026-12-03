@@ -155,8 +155,9 @@ export default function PayoutAccountsScreen() {
 
   const handleLinkAccount = async () => {
     const cleanAcc = accountNumber.trim().replace(/\D/g, '');
-    if (cleanAcc.length < 6) {
-      Alert.alert('Validation Error', 'Please enter a valid bank account number (at least 6 digits).');
+    // BR-E04: 6 to 19 digits, the same rule the server applies.
+    if (cleanAcc.length < 6 || cleanAcc.length > 19) {
+      Alert.alert('Validation Error', 'Account number must be 6 to 19 digits (numbers only).');
       return;
     }
 

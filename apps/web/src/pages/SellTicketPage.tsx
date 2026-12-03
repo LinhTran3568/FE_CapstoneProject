@@ -829,6 +829,12 @@ const DRAFT_STORAGE_KEY = 'ticketshield_sell_draft';
         return;
       }
 
+      if (errorCode === 'PAYOUT_ACCOUNT_INVALID' || rawMsg.includes('PAYOUT_ACCOUNT_INVALID')) {
+        showToast('Your payout bank account number is not valid (it must be 6 to 19 digits). Please link a correct account.', 'warning');
+        setIsAddBankModalOpen(true);
+        return;
+      }
+
       if (errorCode === 'TICKET_MAPPING_NOT_CONFIGURED' || rawMsg.includes('TICKET_MAPPING_NOT_CONFIGURED')) {
         await handleAbandonSession();
         showToast('This ticket tier is missing from the organizer catalog.', 'error');

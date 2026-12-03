@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { bankAccountsApi, type BankInfo } from '@ticketshield/api-client';
 import { UserBankAccountDto } from '@ticketshield/types';
+import { isValidPayoutAccountNumber, PAYOUT_ACCOUNT_NUMBER_HINT, PAYOUT_ACCOUNT_NUMBER_MAX } from '../utils/payoutAccount';
 import { useUIStore } from '../stores/uiStore';
 
 export const PayoutAccountsPage: React.FC = () => {
@@ -189,8 +190,8 @@ export const PayoutAccountsPage: React.FC = () => {
     const cleanAcc = accountNumber.trim().replace(/\D/g, '');
     const cleanName = accountHolderName.trim().toUpperCase();
 
-    if (!cleanAcc || cleanAcc.length < 6) {
-      showToast('Invalid account number (minimum 6 digits required)!', 'warning');
+    if (!isValidPayoutAccountNumber(cleanAcc)) {
+      showToast(PAYOUT_ACCOUNT_NUMBER_HINT, 'warning');
       return;
     }
 
@@ -594,6 +595,8 @@ export const PayoutAccountsPage: React.FC = () => {
                         required
                         value={accountNumber}
                         onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, ''))}
+                        maxLength={PAYOUT_ACCOUNT_NUMBER_MAX}
+                        title={PAYOUT_ACCOUNT_NUMBER_HINT}
                         placeholder="Enter account number (e.g. 0938434102)"
                         className="w-full h-12 px-4 pr-11 rounded-xl bg-[#05070A] border border-white/15 text-sm font-mono font-bold text-white placeholder-white/20 focus:outline-none focus:border-[#FF5A36] focus:ring-2 focus:ring-[#FF5A36]/20 transition-all"
                       />
@@ -665,7 +668,7 @@ export const PayoutAccountsPage: React.FC = () => {
                   <div className="pt-3 border-t border-white/10 flex items-center justify-end">
                     <button
                       type="submit"
-                      disabled={accountNumber.length < 6 || !accountHolderName.trim() || isSearchingName}
+                      disabled={!isValidPayoutAccountNumber(accountNumber) || !accountHolderName.trim() || isSearchingName}
                       className="px-6 py-3 bg-[#FF5A36] hover:bg-[#FF7252] disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold font-display text-xs uppercase tracking-wider rounded-xl shadow-[0_4px_20px_rgba(255,90,54,0.35)] transition-all flex items-center gap-2 cursor-pointer"
                     >
                       <span>Continue to Review</span>
