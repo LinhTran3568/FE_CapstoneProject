@@ -96,6 +96,7 @@ export const AdminListingsPage: React.FC = () => {
 
   const summary = data?.summary;
   const page = data?.listings;
+  const pageSizes = Array.from(new Set([5, 10, 20, filters.size])).sort((a, b) => a - b);
   const rows = page?.items ?? [];
   const ticketsByGroup = useMemo(() => {
     const groups = new Map<string, AdminListingDto[]>();
@@ -131,6 +132,23 @@ export const AdminListingsPage: React.FC = () => {
   }, [events.data, filters.eventId, rows]);
 
   const sellerName = filters.sellerId ? rows.find((r) => r.sellerId === filters.sellerId)?.sellerName : undefined;
+  const pagination = page && page.totalCount > 0 && (
+    <nav aria-label="Listings pagination" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
+      <FilterSelect
+        ariaLabel="Listings per page"
+        value={String(filters.size)}
+        onChange={(size) => update({ size: Number(size) })}
+        options={pageSizes.map((size) => ({ value: String(size), label: `${size} listings per page` }))}
+      />
+      <Pagination
+        page={page.pageNumber}
+        totalPages={page.totalPages}
+        totalCount={page.totalCount}
+        onPage={(next) => update({ page: next })}
+        showLabels
+      />
+    </nav>
+  );
 
   return (
     <div className="space-y-5">
@@ -180,6 +198,8 @@ export const AdminListingsPage: React.FC = () => {
       {isError && data && (
         <ErrorBanner message={errorText(error, 'Could not refresh listings.')} onRetry={() => void refetch()} busy={isFetching} />
       )}
+
+      {pagination}
 
       <TableShell
         head={
@@ -291,15 +311,6 @@ export const AdminListingsPage: React.FC = () => {
           })
         )}
       </TableShell>
-
-      {page && (
-        <Pagination
-          page={page.pageNumber}
-          totalPages={page.totalPages}
-          totalCount={page.totalCount}
-          onPage={(next) => update({ page: next })}
-        />
-      )}
 
       {selected && (
         <ListingDetailDrawer

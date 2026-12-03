@@ -355,6 +355,15 @@ test('bo loc tin dang: loai la ve All, eventId hong bi bo', () => {
   assert.equal(f.status, 'Sold');
 });
 
+test('trang tin dang mac dinh 5 dong va giu tuy chon so dong tren URL', () => {
+  const { readListingFilters, writeListingFilters, toListingParams } = ops();
+  const defaults = readListingFilters(sp(''));
+  assert.equal(toListingParams(defaults).size, 5);
+  assert.equal(sp(writeListingFilters(defaults)).has('size'), false);
+  const url = writeListingFilters({ ...defaults, size: 20 });
+  assert.equal(readListingFilters(sp(url)).size, 20);
+});
+
 test('loai tin doi sang co cua API', () => {
   const base = ops().readListingFilters(sp(''));
   assert.equal(ops().toListingParams({ ...base, type: 'combo' }).isBundleOnly, true);

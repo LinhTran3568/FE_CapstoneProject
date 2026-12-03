@@ -330,13 +330,16 @@ export const Pagination: React.FC<{
   totalPages: number;
   totalCount: number;
   onPage: (page: number) => void;
-}> = ({ page, totalPages, totalCount, onPage }) => {
+  showLabels?: boolean;
+}> = ({ page, totalPages, totalCount, onPage, showLabels = false }) => {
   if (totalCount === 0) return null;
   const last = Math.max(totalPages, 1);
+  const compactButton = 'p-1.5 rounded-lg border border-[#E5EAF0] bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed';
+  const labeledButton = 'inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 font-semibold cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700 disabled:cursor-not-allowed disabled:opacity-45';
   return (
-    <div className="flex items-center justify-between gap-3 text-xs text-[#667085]">
-      <span className="font-mono">
-        {totalCount} result{totalCount === 1 ? '' : 's'} · page {page} of {last}
+    <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[#667085]">
+      <span className={showLabels ? 'font-semibold text-[#101722] tabular-nums' : 'font-mono'}>
+        {showLabels ? `Page ${page} of ${last} · ${totalCount} ${totalCount === 1 ? 'listing' : 'listings'}` : `${totalCount} result${totalCount === 1 ? '' : 's'} · page ${page} of ${last}`}
       </span>
       <div className="flex items-center gap-1.5">
         <button
@@ -344,18 +347,20 @@ export const Pagination: React.FC<{
           onClick={() => onPage(page - 1)}
           disabled={page <= 1}
           aria-label="Previous page"
-          className="p-1.5 rounded-lg border border-[#E5EAF0] bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+          className={showLabels ? `${labeledButton} border-slate-300 bg-white text-slate-800 hover:bg-slate-100` : compactButton}
         >
-          <ChevronLeft className="w-3.5 h-3.5" />
+          <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+          {showLabels && 'Previous'}
         </button>
         <button
           type="button"
           onClick={() => onPage(page + 1)}
           disabled={page >= last}
           aria-label="Next page"
-          className="p-1.5 rounded-lg border border-[#E5EAF0] bg-white hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+          className={showLabels ? `${labeledButton} border-slate-800 bg-slate-800 text-white enabled:hover:bg-slate-700` : compactButton}
         >
-          <ChevronRight className="w-3.5 h-3.5" />
+          {showLabels && 'Next'}
+          <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
     </div>

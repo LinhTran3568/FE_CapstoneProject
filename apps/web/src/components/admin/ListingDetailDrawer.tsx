@@ -118,9 +118,6 @@ export const ListingDetailDrawer: React.FC<ListingDetailDrawerProps> = ({ listin
           <DrawerRow label="Maximum resale price when listed">
             {formatMoney(listing.maxAllowedPrice)}
           </DrawerRow>
-          <DrawerRow label="Markup allowed when listed">
-            {listing.appliedMarkupPercentage === 0 ? 'No markup allowed' : `Up to +${formatPercent(listing.appliedMarkupPercentage)}`}
-          </DrawerRow>
           <DrawerRow label="Event markup limit now">
             <span className="inline-flex items-center gap-1.5">
               {listing.eventMaxMarkupPercentage > 0 ? `+${formatPercent(listing.eventMaxMarkupPercentage)}` : '—'}

@@ -255,6 +255,7 @@ export const formatCompactVnd = (amount: number): string => {
 // ── Bộ lọc trên URL ──
 
 const DEFAULT_PAGE_SIZE = 20;
+const DEFAULT_LISTING_PAGE_SIZE = 5;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LISTING_STATUSES = ['Draft', ...Object.keys(LISTING_STATUS_LABEL)];
@@ -264,9 +265,9 @@ const readPage = (value: string | null) => {
   return Number.isInteger(n) && n >= 1 ? n : 1;
 };
 
-const readSize = (value: string | null) => {
+const readSize = (value: string | null, defaultSize = DEFAULT_PAGE_SIZE) => {
   const n = Number(value);
-  return Number.isInteger(n) && n >= 1 && n <= 100 ? n : DEFAULT_PAGE_SIZE;
+  return Number.isInteger(n) && n >= 1 && n <= 100 ? n : defaultSize;
 };
 
 const readDate = (value: string | null) => {
@@ -291,9 +292,9 @@ const dayBoundaryIso = (value: string, end: boolean): string | undefined => {
 export const withFilter = <T extends { page: number }>(filters: T, patch: Partial<T>): T =>
   'page' in patch ? { ...filters, ...patch } : { ...filters, ...patch, page: 1 };
 
-const writeCommon = (search: URLSearchParams, f: { page: number; size: number; keyword: string }) => {
+const writeCommon = (search: URLSearchParams, f: { page: number; size: number; keyword: string }, defaultSize = DEFAULT_PAGE_SIZE) => {
   if (f.page !== 1) search.set('page', String(f.page));
-  if (f.size !== DEFAULT_PAGE_SIZE) search.set('size', String(f.size));
+  if (f.size !== defaultSize) search.set('size', String(f.size));
   if (f.keyword) search.set('q', f.keyword);
 };
 
@@ -364,7 +365,7 @@ export interface ListingFilters {
 
 export const readListingFilters = (search: URLSearchParams): ListingFilters => ({
   page: readPage(search.get('page')),
-  size: readSize(search.get('size')),
+  size: readSize(search.get('size'), DEFAULT_LISTING_PAGE_SIZE),
   keyword: search.get('q') ?? '',
   type: (oneOf(['single', 'combo'], search.get('type')) || 'all') as ListingType,
   status: oneOf(LISTING_STATUSES, search.get('status')),
@@ -378,7 +379,7 @@ export const readListingFilters = (search: URLSearchParams): ListingFilters => (
 
 export const writeListingFilters = (f: ListingFilters): string => {
   const search = new URLSearchParams();
-  writeCommon(search, f);
+  writeCommon(search, f, DEFAULT_LISTING_PAGE_SIZE);
   if (f.type !== 'all') search.set('type', f.type);
   if (f.status) search.set('status', f.status);
   if (f.verification) search.set('verification', f.verification);
