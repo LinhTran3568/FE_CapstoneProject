@@ -173,6 +173,7 @@ export const TicketCard: React.FC<TicketCardProps> = ({
         organizer={listing.organizerName || 'Organizer'}
         seller={listing.sellerFullName || 'Ticket Seller'}
         count={bundleCount}
+        allowsSeparatePurchase={listing.isBundleAllOrNothing === false}
         totalPrice={totalBundleResalePrice}
         currency="VND"
         backdropUrl={backdropUrl}
