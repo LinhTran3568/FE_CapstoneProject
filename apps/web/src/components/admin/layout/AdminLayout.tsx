@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate, Outlet } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
 import { useUIStore } from '../../../stores/uiStore';
-import { disputesApi } from '@ticketshield/api-client';
 import { isAdminRole } from '../../../utils/staffRole';
 import {
   LayoutDashboard,
@@ -15,16 +14,13 @@ import {
   LogOut,
   ChevronRight,
   ChevronLeft,
-  ShieldCheck,
   ChevronDown,
-  Bell,
-  PanelLeftClose,
-  PanelLeftOpen,
   User,
   ArrowLeftRight,
   Tags,
 } from 'lucide-react';
 import { TicketShieldLogo } from '../../ui/TicketShieldLogo';
+import { AdminNotificationBell } from './AdminNotificationBell';
 
 export const AdminLayout: React.FC = () => {
   const { user, logout } = useAuthStore();
@@ -55,27 +51,6 @@ export const AdminLayout: React.FC = () => {
     setMobileDrawerOpen(false);
     setProfileDropdownOpen(false);
   }, [location.pathname]);
-
-  // Fetch real count of open disputes for sidebar alert badge
-  useEffect(() => {
-    let isMounted = true;
-    const fetchBadge = async () => {
-      try {
-        const overview = await disputesApi.getDisputes('OPEN');
-        if (isMounted && overview) {
-          setOpenDisputesCount(overview.openCount ?? 0);
-        }
-      } catch (err) {
-        // Silent fail for badge counter
-      }
-    };
-    fetchBadge();
-    const interval = setInterval(fetchBadge, 30000);
-    return () => {
-      isMounted = false;
-      clearInterval(interval);
-    };
-  }, []);
 
   const handleLogout = () => {
     logout();
@@ -414,17 +389,10 @@ export const AdminLayout: React.FC = () => {
 
           {/* Right: Notifications & User avatar */}
           <div className="flex items-center gap-3 sm:gap-4 shrink-0">
-            {/* Notification / Dispute Alert */}
-            <Link
-              to="/admin/disputes"
-              className="relative p-2 rounded-xl text-[#667085] hover:text-[#101722] hover:bg-slate-100 transition-colors"
-              title={openDisputesCount > 0 ? `${openDisputesCount} pending disputes` : 'No pending disputes'}
-            >
-              <Bell className="w-4 h-4" />
-              {openDisputesCount > 0 && (
-                <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-[#DC2626] ring-2 ring-white"></span>
-              )}
-            </Link>
+            <AdminNotificationBell
+              isAdmin={isAdmin}
+              onOpenDisputesCount={setOpenDisputesCount}
+            />
 
             {/* Administrator Profile Menu */}
             <div className="relative">
