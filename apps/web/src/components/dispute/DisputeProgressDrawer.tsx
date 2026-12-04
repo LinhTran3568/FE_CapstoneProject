@@ -26,6 +26,7 @@ interface DisputeProgressDrawerProps {
 const STEP_LABELS: Record<string, string> = {
   SUBMITTED: 'Dispute Submitted',
   GATE_LOG_CHECK: 'Venue Gate Log Verification',
+  ORGANIZER_REVIEW: 'Event Organizer Review',
   RESOLVED: 'Dispute Resolved',
 };
 
@@ -65,6 +66,7 @@ const MONEY_STATUS_LABELS: Record<string, string> = {
 
 /** Green when the outcome favours the viewer, red when it goes against them, neutral for the seller of a refunded sale. */
 const resultTone = (outcome: string | null | undefined, viewerRole: string) => {
+  if (outcome === 'RESOLVED_BY_ORGANIZER') return 'good';
   if (outcome === 'REFUND_BUYER') return viewerRole === 'BUYER' ? 'good' : 'neutral';
   if (outcome === 'RELEASE_SELLER') return viewerRole === 'SELLER' ? 'good' : 'bad';
   return 'neutral';
@@ -215,9 +217,17 @@ const ProgressBody: React.FC<{ data: MyDisputeProgressDto }> = ({ data }) => {
       {data.resolutionMessage && (
         <section>
           <SectionLabel>Resolution</SectionLabel>
-          <p className={`rounded-xl border px-3.5 py-3 text-[13px] leading-relaxed ${TONE_CLASSES[tone]}`}>
-            {data.resolutionMessage}
-          </p>
+          <div className={`rounded-xl border px-3.5 py-3 text-[13px] leading-relaxed space-y-2 ${TONE_CLASSES[tone]}`}>
+            <p>{data.resolutionMessage}</p>
+            {data.resolutionNote && (
+              <div className="border-t border-white/15 pt-2 text-[12px] text-white/90">
+                <span className="block text-[10px] font-mono font-bold uppercase tracking-wider text-white/60 mb-0.5">
+                  Moderator / Admin Note
+                </span>
+                <p>{data.resolutionNote}</p>
+              </div>
+            )}
+          </div>
         </section>
       )}
 
