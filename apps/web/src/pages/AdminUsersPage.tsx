@@ -234,11 +234,8 @@ export const AdminUsersPage: React.FC = () => {
       {/* ── Page Header ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E5EAF0] pb-4">
         <div>
-          <h1 className="text-xl font-bold text-[#101722] tracking-tight flex items-center gap-2">
-            <span>User Directory</span>
-            <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-              {filteredUsers.length} accounts
-            </span>
+          <h1 className="text-xl font-bold text-[#101722] tracking-tight">
+            User Directory
           </h1>
         </div>
 
