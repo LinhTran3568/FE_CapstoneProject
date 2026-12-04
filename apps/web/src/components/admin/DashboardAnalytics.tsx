@@ -17,7 +17,7 @@ import type {
   AdminPlatformAnalyticsDto,
   EventTransactionAnalyticsDto,
 } from '@ticketshield/api-client';
-import { RetryButton, errorText } from './AdminOpsUi';
+import { Pagination, RetryButton, errorText } from './AdminOpsUi';
 import {
   MoneyBreakdownModal,
   MoneyCellButton,
@@ -380,6 +380,8 @@ export const DashboardAnalyticsPanels: React.FC<{
   const navigate = useNavigate();
   const [metric, setMetric] = useState<EventMetric>('revenue');
   const [eventBreakdown, setEventBreakdown] = useState<MoneyBreakdownData | null>(null);
+  const [eventsPage, setEventsPage] = useState(1);
+  const [eventsPageSize, setEventsPageSize] = useState(5);
 
   const eventById = useMemo(
     () => new Map((data?.eventTransactions ?? []).map((e) => [e.eventId, e])),
@@ -391,6 +393,9 @@ export const DashboardAnalyticsPanels: React.FC<{
   const top = topEvents(data.eventTransactions, metric);
   const max = top[0]?.value ?? 0;
   const events = [...data.eventTransactions].sort((a, b) => b.totalPlatformRevenue - a.totalPlatformRevenue);
+  const totalEventPages = Math.max(1, Math.ceil(events.length / eventsPageSize));
+  const safeEventsPage = Math.min(eventsPage, totalEventPages);
+  const pagedEvents = events.slice((safeEventsPage - 1) * eventsPageSize, safeEventsPage * eventsPageSize);
   const totalEventGmv = events.reduce((sum, e) => sum + e.totalTransactionVolume, 0);
   const totalEventRevenue = events.reduce((sum, e) => sum + e.totalPlatformRevenue, 0);
   const trend = buildRevenueTrend(range, data.dailyRevenue, new Date());
@@ -552,86 +557,120 @@ export const DashboardAnalyticsPanels: React.FC<{
         </div>
       </div>
 
-      {/* Clean 5-column Events table */}
-      <Panel title="Events" icon={<BarChart3 className="w-4 h-4 text-[#F45135]" />}>
+      {/* Clean 5-column Events table with sticky scroll & pagination */}
+      <Panel
+        title="Events"
+        icon={<BarChart3 className="w-4 h-4 text-[#F45135]" />}
+        action={
+          events.length > 5 ? (
+            <select
+              aria-label="Events per page"
+              value={eventsPageSize}
+              onChange={(e) => {
+                setEventsPageSize(Number(e.target.value));
+                setEventsPage(1);
+              }}
+              className="text-[11px] bg-slate-50 border border-[#E5EAF0] rounded-lg px-2 py-1 text-[#101722] focus:outline-none focus:ring-1 focus:ring-[#F45135] cursor-pointer"
+            >
+              {[5, 10, 20].map((size) => (
+                <option key={size} value={size}>
+                  {size} / page
+                </option>
+              ))}
+            </select>
+          ) : undefined
+        }
+      >
         {events.length === 0 ? (
           <p className="py-6 text-center text-xs text-[#667085]">No events yet.</p>
         ) : (
-          <div className="overflow-x-auto -mx-4">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#F4F6F9] text-[#667085] border-y border-[#E5EAF0] text-[10px] font-mono font-bold uppercase tracking-wider">
-                <tr>
-                  <th className="py-2.5 px-4 min-w-[220px]">Event</th>
-                  <th className="py-2.5 px-3 text-right">Sold / Listed</th>
-                  <th className="py-2.5 px-3 text-right">Cap</th>
-                  <th className="py-2.5 px-4 text-right min-w-[130px]">GMV</th>
-                  <th className="py-2.5 px-4 text-right min-w-[130px]">Revenue</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E5EAF0]">
-                {events.map((e) => {
-                  const cap = capByEvent?.[e.eventId];
-                  return (
-                    <tr
-                      key={e.eventId}
-                      tabIndex={0}
-                      onClick={() => openEventBreakdown(e, 'revenue')}
-                      onKeyDown={(ev) => {
-                        if (ev.key === 'Enter' || ev.key === ' ') {
-                          ev.preventDefault();
-                          openEventBreakdown(e, 'revenue');
-                        }
-                      }}
-                      className="hover:bg-slate-50/70 focus:bg-slate-50 focus:outline-none cursor-pointer"
-                    >
-                      <td className="py-3 px-4">
-                        <p className="font-semibold text-[#101722] truncate max-w-[300px]">{e.eventName}</p>
-                        <p className="text-[11px] text-[#667085] truncate max-w-[300px]">
-                          {formatEventDateTime(e.eventStartAt)} · {e.venue}
-                        </p>
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                        <span className="font-semibold text-[#101722]">{e.totalTicketsSold}</span>
-                        <span className="text-[#667085]"> / {e.totalListings}</span>
-                      </td>
-                      <td className="py-3 px-3 text-right whitespace-nowrap">
-                        {cap !== undefined ? (
-                          <span
-                            className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10.5px] font-mono font-semibold border ${
-                              cap > 0
-                                ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                : 'bg-slate-50 text-slate-600 border-slate-200'
-                            }`}
-                          >
-                            {cap > 0 ? `+${cap}%` : 'Face value'}
-                          </span>
-                        ) : (
-                          <span className="font-mono text-[#667085]">—</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <MoneyCellButton
-                          amount={formatMoney(e.totalTransactionVolume)}
-                          muted={e.totalTransactionVolume === 0}
-                          title="Click to inspect event GMV breakdown"
-                          onClick={() => openEventBreakdown(e, 'gmv')}
-                        />
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <MoneyCellButton
-                          amount={formatMoney(e.totalPlatformRevenue)}
-                          strong={e.totalPlatformRevenue > 0}
-                          muted={e.totalPlatformRevenue === 0}
-                          title="Click to inspect event revenue breakdown"
-                          onClick={() => openEventBreakdown(e, 'revenue')}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <div className="overflow-x-auto max-h-[380px] overflow-y-auto -mx-4">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 z-10 bg-[#F4F6F9] text-[#667085] border-y border-[#E5EAF0] text-[10px] font-mono font-bold uppercase tracking-wider">
+                  <tr>
+                    <th className="py-2.5 px-4 min-w-[220px]">Event</th>
+                    <th className="py-2.5 px-3 text-right">Sold / Listed</th>
+                    <th className="py-2.5 px-3 text-right">Cap</th>
+                    <th className="py-2.5 px-4 text-right min-w-[130px]">GMV</th>
+                    <th className="py-2.5 px-4 text-right min-w-[130px]">Revenue</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5EAF0]">
+                  {pagedEvents.map((e) => {
+                    const cap = capByEvent?.[e.eventId];
+                    return (
+                      <tr
+                        key={e.eventId}
+                        tabIndex={0}
+                        onClick={() => openEventBreakdown(e, 'revenue')}
+                        onKeyDown={(ev) => {
+                          if (ev.key === 'Enter' || ev.key === ' ') {
+                            ev.preventDefault();
+                            openEventBreakdown(e, 'revenue');
+                          }
+                        }}
+                        className="hover:bg-slate-50/70 focus:bg-slate-50 focus:outline-none cursor-pointer"
+                      >
+                        <td className="py-3 px-4">
+                          <p className="font-semibold text-[#101722] truncate max-w-[300px]">{e.eventName}</p>
+                          <p className="text-[11px] text-[#667085] truncate max-w-[300px]">
+                            {formatEventDateTime(e.eventStartAt)} · {e.venue}
+                          </p>
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          <span className="font-semibold text-[#101722]">{e.totalTicketsSold}</span>
+                          <span className="text-[#667085]"> / {e.totalListings}</span>
+                        </td>
+                        <td className="py-3 px-3 text-right whitespace-nowrap">
+                          {cap !== undefined ? (
+                            <span
+                              className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10.5px] font-mono font-semibold border ${
+                                cap > 0
+                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                  : 'bg-slate-50 text-slate-600 border-slate-200'
+                              }`}
+                            >
+                              {cap > 0 ? `+${cap}%` : 'Face value'}
+                            </span>
+                          ) : (
+                            <span className="font-mono text-[#667085]">—</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <MoneyCellButton
+                            amount={formatMoney(e.totalTransactionVolume)}
+                            muted={e.totalTransactionVolume === 0}
+                            title="Click to inspect event GMV breakdown"
+                            onClick={() => openEventBreakdown(e, 'gmv')}
+                          />
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <MoneyCellButton
+                            amount={formatMoney(e.totalPlatformRevenue)}
+                            strong={e.totalPlatformRevenue > 0}
+                            muted={e.totalPlatformRevenue === 0}
+                            title="Click to inspect event revenue breakdown"
+                            onClick={() => openEventBreakdown(e, 'revenue')}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {events.length > eventsPageSize && (
+              <div className="pt-2 border-t border-[#E5EAF0]">
+                <Pagination
+                  page={safeEventsPage}
+                  totalPages={totalEventPages}
+                  totalCount={events.length}
+                  onPage={setEventsPage}
+                />
+              </div>
+            )}
+          </>
         )}
       </Panel>
 

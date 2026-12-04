@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { adminApi, EventResaleMarkupDto } from '@ticketshield/api-client';
 import { cancelEventSummary, isEventCancelled } from '../../utils/eventCancel';
+import { Pagination } from './AdminOpsUi';
 import {
   Search,
   Edit2,
@@ -32,6 +33,8 @@ export const EventMarkupControlPanel: React.FC<EventMarkupControlPanelProps> = (
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(5);
 
   // Edit Modal State
   const [editingEvent, setEditingEvent] = useState<EventResaleMarkupDto | null>(null);
@@ -88,6 +91,14 @@ export const EventMarkupControlPanel: React.FC<EventMarkupControlPanelProps> = (
       return true;
     });
   }, [events, searchQuery, categoryFilter, markupStatusFilter]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [searchQuery, categoryFilter, markupStatusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredEvents.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedEvents = filteredEvents.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   // BR-L06: record that the organizer cancelled an event. Unlists its resale, refunds held money.
   const [cancellingId, setCancellingId] = useState<string | null>(null);
@@ -270,17 +281,36 @@ Reason (shown to buyers and sellers):`
           </select>
         </div>
 
-        {/* Counter */}
-        <div className="text-[11px] font-mono text-[#667085] shrink-0">
-          Showing <strong>{filteredEvents.length}</strong> of {events.length} events
+        {/* Counter & page size */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="text-[11px] font-mono text-[#667085]">
+            Showing <strong>{filteredEvents.length}</strong> of {events.length} events
+          </div>
+          {filteredEvents.length > 5 && (
+            <select
+              aria-label="Events per page"
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setPage(1);
+              }}
+              className="bg-[#F4F6F9] border border-[#E5EAF0] rounded-lg px-2 py-1 text-[11px] text-[#101722] focus:outline-none focus:border-[#F45135] cursor-pointer"
+            >
+              {[5, 10, 20].map((size) => (
+                <option key={size} value={size}>
+                  {size} / page
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       </div>
 
-      {/* Compact Event Management Table */}
+      {/* Compact Event Management Table with sticky scroll & pagination */}
       <div className="bg-white border border-[#E5EAF0] rounded-xl overflow-hidden shadow-sm">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-[#F4F6F9] text-[#667085] border-b border-[#E5EAF0] uppercase font-mono font-bold text-[10px] tracking-wider">
+            <thead className="sticky top-0 z-10 bg-[#F4F6F9] text-[#667085] border-b border-[#E5EAF0] uppercase font-mono font-bold text-[10px] tracking-wider">
               <tr>
                 <th className="py-2.5 px-4">Event</th>
                 <th className="py-2.5 px-4">Venue & Schedule</th>
@@ -309,7 +339,7 @@ Reason (shown to buyers and sellers):`
                   </td>
                 </tr>
               ) : (
-                filteredEvents.map((ev) => {
+                pagedEvents.map((ev) => {
                   const hasMarkup = ev.maxResaleMarkupPercentage > 0;
                   return (
                     <tr key={ev.eventId} className="hover:bg-slate-50/70 transition-colors">
@@ -404,6 +434,16 @@ Reason (shown to buyers and sellers):`
             </tbody>
           </table>
         </div>
+        {filteredEvents.length > pageSize && (
+          <div className="px-4 py-2.5 border-t border-[#E5EAF0] bg-[#FAFBFD]">
+            <Pagination
+              page={safePage}
+              totalPages={totalPages}
+              totalCount={filteredEvents.length}
+              onPage={setPage}
+            />
+          </div>
+        )}
       </div>
 
       {/* ── Edit Modal ── */}
