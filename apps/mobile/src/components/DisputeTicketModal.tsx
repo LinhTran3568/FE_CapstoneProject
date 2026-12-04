@@ -53,6 +53,7 @@ export const MOBILE_DISPUTE_REASONS = [
 const STEP_LABELS: Record<string, string> = {
   SUBMITTED: 'Dispute Filed',
   GATE_LOG_CHECK: 'Cross-Referencing Gate Scans',
+  ORGANIZER_REVIEW: 'Event Organizer Review',
   RESOLVED: 'Dispute Resolution Finalized',
 };
 
@@ -188,12 +189,12 @@ export function DisputeTicketModal({
     }
   };
 
-  const getStatusBadge = (status: string) => {
+  const getStatusBadge = (status: string, outcome?: string | null) => {
     if (status === 'RESOLVED') {
       return (
         <View style={[styles.statusBadge, styles.statusBadgeSuccess]}>
           <Text style={[styles.statusBadgeText, { color: theme.colors.success }]}>
-            Refund Approved
+            {outcome === 'RESOLVED_BY_ORGANIZER' ? 'Resolved with Organizer' : 'Refund Approved'}
           </Text>
         </View>
       );
@@ -464,7 +465,7 @@ export function DisputeTicketModal({
 
                     <View style={styles.statusPillRow}>
                       <Text style={styles.statusPillLabel}>Audit Status:</Text>
-                      {getStatusBadge(progressData?.status || 'OPEN')}
+                      {getStatusBadge(progressData?.status || 'OPEN', progressData?.outcome)}
                     </View>
 
                     <Text style={styles.sectionTitle}>Turnstile Audit Timeline</Text>
@@ -527,6 +528,11 @@ export function DisputeTicketModal({
                         <Text style={styles.escrowWarningText}>
                           {progressData.resolutionMessage}
                         </Text>
+                        {progressData.resolutionNote ? (
+                          <Text style={[styles.escrowWarningText, { marginTop: 6, fontFamily: fontFamilies.semibold }]}>
+                            Note: {progressData.resolutionNote}
+                          </Text>
+                        ) : null}
                       </View>
                     )}
                     {progressData?.money && (

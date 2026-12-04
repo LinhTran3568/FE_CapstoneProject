@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Copy, RefreshCw, Plus, RotateCcw, Check, Ticket, KeyRound, Activity, Sliders, ScanLine, AlertCircle, Minus, Eye, Image as ImageIcon } from 'lucide-react';
+import { Copy, RefreshCw, Plus, RotateCcw, Check, Ticket, KeyRound, Activity, Sliders, ScanLine, AlertCircle, Minus, Eye, Image as ImageIcon, ShieldAlert } from 'lucide-react';
 import { useUIStore } from '../stores/uiStore';
 import GateScanTab from '../components/organizer/GateScanTab';
 import EventMediaTab from '../components/organizer/EventMediaTab';
+import { OrganizerDisputesTab } from '../components/organizer/OrganizerDisputesTab';
 import { AiVectorInspectionModal } from '../components/organizer/AiVectorInspectionModal';
 import {
+  disputesApi,
   getMockOrganizerApiBase,
   organizerStoreApi,
   type AntiBotAnalyticsSummary,
@@ -38,7 +40,22 @@ interface MockOtpDto {
 
 export const OrganizerPortalPage: React.FC = () => {
   const { showToast } = useUIStore();
-  const [activeTab, setActiveTab] = useState<'security' | 'inventory' | 'gate' | 'media'>('security');
+  const [activeTab, setActiveTab] = useState<'security' | 'inventory' | 'gate' | 'media' | 'disputes'>('security');
+  const [pendingDisputesCount, setPendingDisputesCount] = useState<number>(0);
+
+  // Preload pending dispute badge count on Organizer Portal mount
+  useEffect(() => {
+    disputesApi
+      .getOrganizerQueue()
+      .then((list) => {
+        if (Array.isArray(list)) {
+          setPendingDisputesCount(
+            list.filter((d) => d.organizerReviewStatus === 'PENDING' && d.status === 'Open').length
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Inventory state
   const [tickets, setTickets] = useState<MockTicketDto[]>([]);
@@ -399,6 +416,22 @@ export const OrganizerPortalPage: React.FC = () => {
           >
             <ImageIcon className="w-4 h-4" />
             <span>Event Posters &amp; Media</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('disputes')}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+              activeTab === 'disputes'
+                ? 'bg-[#FF5A36] text-white shadow-lg shadow-[#FF5A36]/20'
+                : 'bg-white/5 text-slate-400 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <ShieldAlert className="w-4 h-4" />
+            <span>Dispute Cases</span>
+            {pendingDisputesCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-mono font-bold">
+                {pendingDisputesCount}
+              </span>
+            )}
           </button>
         </div>
 
@@ -976,6 +1009,11 @@ export const OrganizerPortalPage: React.FC = () => {
 
         {/* TAB 4: EVENT POSTERS & MEDIA DASHBOARD */}
         {activeTab === 'media' && <EventMediaTab />}
+
+        {/* TAB 5: ORGANIZER DISPUTE RESOLUTION */}
+        {activeTab === 'disputes' && (
+          <OrganizerDisputesTab onPendingCountChange={setPendingDisputesCount} />
+        )}
 
         {/* 11D Feature Vector & Decision Inspector Modal (SCRUM-399) */}
         <AiVectorInspectionModal

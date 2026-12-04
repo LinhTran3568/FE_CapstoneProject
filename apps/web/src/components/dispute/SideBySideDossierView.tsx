@@ -21,7 +21,9 @@ import {
   Loader2,
   ArrowRight,
   Lock,
-  Coins
+  Coins,
+  Send,
+  Building2
 } from 'lucide-react';
 import { disputeSlaNote, payoutStatusText } from '../../utils/disputeSla';
 
@@ -38,11 +40,17 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
   // Verdict Modal state
   const [verdictModal, setVerdictModal] = useState<{
     open: boolean;
-    decision: 'Approve' | 'Reject';
+    decision: 'Approve' | 'ResolveReleaseSeller' | 'Reject';
   } | null>(null);
   const [adminReason, setAdminReason] = useState<string>('');
   const [isSubmittingVerdict, setIsSubmittingVerdict] = useState<boolean>(false);
   const [verdictError, setVerdictError] = useState<string | null>(null);
+
+  // Forward to Organizer modal state
+  const [forwardModalOpen, setForwardModalOpen] = useState<boolean>(false);
+  const [forwardNote, setForwardNote] = useState<string>('');
+  const [isForwarding, setIsForwarding] = useState<boolean>(false);
+  const [forwardError, setForwardError] = useState<string | null>(null);
 
   // Load evidence blobs securely via Bearer token
   useEffect(() => {
@@ -84,20 +92,44 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
   }, [dossier.disputeId, dossier.evidences]);
 
   // Handle verdict confirmation click
-  const handleOpenVerdictModal = (decision: 'Approve' | 'Reject') => {
+  const handleOpenVerdictModal = (decision: 'Approve' | 'ResolveReleaseSeller' | 'Reject') => {
     setVerdictError(null);
+    const orgNote = dossier.organizerResponseNote?.trim();
     let defaultReason = '';
-    if (decision === 'Approve') {
-      defaultReason = dossier.recommendation === 'RECOMMEND_REFUND'
-        ? 'Refund Approved: Automated venue checks confirmed ticket issue prior to transfer or gate scan failure.'
-        : `${dossier.isPartialRefund ? 'Partial refund' : 'Refund'} approved for buyer after evidence review.`;
+    if (decision === 'ResolveReleaseSeller') {
+      defaultReason = orgNote
+        ? `Resolved with event organizer: ${orgNote}`
+        : 'Event organizer resolved the ticket issue for the buyer. Escrow released to seller.';
+    } else if (decision === 'Approve') {
+      defaultReason = orgNote
+        ? `Refund approved following organizer report: ${orgNote}`
+        : dossier.recommendation === 'RECOMMEND_REFUND'
+          ? 'Refund Approved: Automated venue checks confirmed ticket issue prior to transfer or gate scan failure.'
+          : `${dossier.isPartialRefund ? 'Partial refund' : 'Refund'} approved for buyer after evidence review.`;
     } else {
-      defaultReason = dossier.recommendation === 'RECOMMEND_REJECT_FRAUD'
-        ? 'Dispute Rejected: Venue access logs confirm ticket was successfully scanned at gates after transfer timestamp.'
-        : 'Dispute rejected and Escrow released to seller due to lack of issue evidence.';
+      defaultReason = orgNote
+        ? `Dispute rejected following organizer verification: ${orgNote}`
+        : dossier.recommendation === 'RECOMMEND_REJECT_FRAUD'
+          ? 'Dispute Rejected: Venue access logs confirm ticket was successfully scanned at gates after transfer timestamp.'
+          : 'Dispute rejected and Escrow released to seller due to lack of issue evidence.';
     }
     setAdminReason(defaultReason);
     setVerdictModal({ open: true, decision });
+  };
+
+  const handleForwardToOrganizer = async () => {
+    setIsForwarding(true);
+    setForwardError(null);
+    try {
+      await disputesApi.forwardToOrganizer(dossier.disputeId, forwardNote.trim());
+      setForwardModalOpen(false);
+      setForwardNote('');
+      if (onResolved) onResolved();
+    } catch (err: any) {
+      setForwardError(err?.message || 'Failed to forward dispute to the event organizer.');
+    } finally {
+      setIsForwarding(false);
+    }
   };
 
   const handleSubmitVerdict = async () => {
@@ -151,6 +183,10 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
   const slaNote = disputeSlaNote(dossier, new Date());
   const sellerPayoutState = payoutStatusText(dossier.sellerPayoutStatus);
   const canApprove = typeof dossier.buyerRefundAmount === 'number' && typeof dossier.sellerPayoutAmount === 'number';
+  const hasOrganizerResponse =
+    dossier.organizerReviewStatus === 'RESOLVED' ||
+    dossier.organizerReviewStatus === 'REFUND_RECOMMENDED' ||
+    dossier.organizerReviewStatus === 'REJECTED';
   const formatAmount = (amount: number | null) => amount == null ? 'Unavailable' : `${amount.toLocaleString('vi-VN')} VNĐ`;
 
   return (
@@ -171,7 +207,17 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
                   ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
                   : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'
               }`}>
-                {dossier.status.toUpperCase() === 'OPEN' ? 'PENDING ADJUDICATION' : dossier.status.toUpperCase() === 'RESOLVED' ? 'REFUND APPROVED' : 'REJECTED'}
+                {dossier.status.toUpperCase() === 'OPEN'
+                  ? dossier.organizerReviewStatus === 'PENDING'
+                    ? 'AWAITING ORGANIZER'
+                    : dossier.organizerReviewStatus
+                      ? 'ORGANIZER RESPONDED'
+                      : 'PENDING ADJUDICATION'
+                  : dossier.status.toUpperCase() === 'RESOLVED'
+                    ? dossier.resolution === 'ReleaseSeller'
+                      ? 'RESOLVED (ORGANIZER)'
+                      : 'REFUND APPROVED'
+                    : 'REJECTED'}
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-2 font-sans">
@@ -182,23 +228,57 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
           </div>
         </div>
 
-        {/* 1-Click Action Buttons for OPEN Disputes */}
+        {/* Action Buttons for OPEN Disputes */}
         {!isResolved ? (
-          <div className="flex items-center gap-2 sm:gap-3">
-            <button
-              onClick={() => handleOpenVerdictModal('Approve')}
-              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all shadow-lg shadow-emerald-950/40 border border-emerald-400/30 active:scale-95"
-            >
-              <ShieldCheck className="w-4 h-4 text-emerald-200" />
-              <span>1-Click: Approve Refund</span>
-            </button>
-            <button
-              onClick={() => handleOpenVerdictModal('Reject')}
-              className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all shadow-lg shadow-rose-950/40 border border-rose-400/30 active:scale-95"
-            >
-              <ShieldAlert className="w-4 h-4 text-rose-200" />
-              <span>1-Click: Reject Dispute</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {!hasOrganizerResponse ? (
+              <>
+                <button
+                  onClick={() => {
+                    setForwardError(null);
+                    setForwardNote(dossier.organizerForwardNote || '');
+                    setForwardModalOpen(true);
+                  }}
+                  className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-sky-400/30 active:scale-95 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{dossier.organizerReviewStatus === 'PENDING' ? 'Update / Resend to Organizer' : 'Forward to Organizer'}</span>
+                </button>
+                <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800/80 border border-slate-700 text-[11px] text-slate-400">
+                  <Lock className="w-3.5 h-3.5 text-slate-500" />
+                  <span>
+                    {dossier.organizerReviewStatus === 'PENDING'
+                      ? 'Waiting for Organizer response to unlock final verdict'
+                      : 'Forward to Organizer first to unlock final verdict'}
+                  </span>
+                </span>
+              </>
+            ) : (
+              <>
+                <button
+                  onClick={() => handleOpenVerdictModal('ResolveReleaseSeller')}
+                  className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-emerald-400/30 active:scale-95 cursor-pointer"
+                  title="Close as Resolved (fixed by organizer) and release payout to seller"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-100" />
+                  <span>Resolved · Pay Seller</span>
+                </button>
+                <button
+                  onClick={() => handleOpenVerdictModal('Approve')}
+                  className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-amber-400/30 active:scale-95 cursor-pointer"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-amber-100" />
+                  <span>Approve Refund</span>
+                </button>
+                <button
+                  onClick={() => handleOpenVerdictModal('Reject')}
+                  className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-rose-400/30 active:scale-95 cursor-pointer"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5 text-rose-100" />
+                  <span>Reject</span>
+                </button>
+              </>
+            )}
           </div>
         ) : (
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 text-xs text-slate-300">
@@ -223,6 +303,40 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
         </div>
       )}
 
+      {/* Organizer Review Banner */}
+      {dossier.organizerReviewStatus && (
+        <div
+          className={`px-4 py-3 border-b text-xs flex items-start gap-3 ${
+            dossier.organizerReviewStatus === 'PENDING'
+              ? 'bg-sky-950/30 border-sky-800/50 text-sky-200'
+              : dossier.organizerReviewStatus === 'RESOLVED'
+                ? 'bg-emerald-950/30 border-emerald-800/50 text-emerald-200'
+                : dossier.organizerReviewStatus === 'REFUND_RECOMMENDED'
+                  ? 'bg-amber-950/30 border-amber-800/50 text-amber-200'
+                  : 'bg-rose-950/30 border-rose-800/50 text-rose-200'
+          }`}
+        >
+          <Building2 className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="font-semibold">
+              {dossier.organizerReviewStatus === 'PENDING'
+                ? 'Forwarded to Event Organizer — awaiting organizer report'
+                : dossier.organizerReviewStatus === 'RESOLVED'
+                  ? 'Organizer Report: Issue Resolved for Buyer (recommend Release to Seller)'
+                  : dossier.organizerReviewStatus === 'REFUND_RECOMMENDED'
+                    ? 'Organizer Report: Unrecoverable Issue (recommend Refund to Buyer)'
+                    : 'Organizer Report: Claim Rejected — Ticket Valid / Already Used'}
+            </div>
+            {dossier.organizerReviewStatus === 'PENDING' && dossier.organizerForwardNote && (
+              <p className="opacity-85">Admin note to organizer: "{dossier.organizerForwardNote}"</p>
+            )}
+            {dossier.organizerResponseNote && (
+              <p className="opacity-95 italic">Organizer note: "{dossier.organizerResponseNote}"</p>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Resolution Outcome Banner if already resolved */}
       {isResolved && (
         <div className={`p-4 border-b text-xs flex items-start gap-3 ${
@@ -237,7 +351,11 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
           )}
           <div>
             <div className="font-semibold text-sm">
-              {dossier.status.toUpperCase() === 'RESOLVED' ? 'OUTCOME: REFUND GRANTED TO BUYER' : 'OUTCOME: DISPUTE REJECTED & ESCROW RELEASED TO SELLER'}
+              {dossier.status.toUpperCase() === 'RESOLVED'
+                ? dossier.resolution === 'ReleaseSeller'
+                  ? 'OUTCOME: RESOLVED WITH ORGANIZER & ESCROW RELEASED TO SELLER'
+                  : 'OUTCOME: REFUND GRANTED TO BUYER'
+                : 'OUTCOME: DISPUTE REJECTED & ESCROW RELEASED TO SELLER'}
             </div>
             {dossier.adminNotes && (
               <p className="mt-1 opacity-90 italic">Adjudication note: "{dossier.adminNotes}"</p>
@@ -489,19 +607,78 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
         </div>
       )}
 
-      {/* 1-Click Verdict Confirmation Modal */}
+      {/* Forward to Organizer Modal */}
+      {forwardModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#0D111A] border border-slate-800 rounded-xl max-w-lg w-full p-6 space-y-4 shadow-2xl text-slate-100">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Building2 className="w-5 h-5 text-sky-400" />
+                <h3 className="font-bold text-base text-white">Forward to Event Organizer</h3>
+              </div>
+              <button onClick={() => setForwardModalOpen(false)} className="text-slate-400 hover:text-white p-1">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-3 text-xs text-slate-300">
+              <p>
+                Dispute <strong className="text-white font-mono">{dossier.disputeCode}</strong> will appear in the{' '}
+                <strong className="text-sky-300">Dispute Cases</strong> tab of the Organizer Portal. Funds remain safely frozen in Escrow until you finalize the verdict.
+              </p>
+              <div>
+                <label className="block text-slate-400 mb-1 font-semibold">Note to Organizer (optional):</label>
+                <textarea
+                  value={forwardNote}
+                  onChange={(e) => setForwardNote(e.target.value)}
+                  rows={3}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-100 focus:outline-none focus:border-sky-400"
+                  placeholder="e.g. Please verify gate scan logs for this ticket and assist the buyer if needed..."
+                />
+              </div>
+              {forwardError && (
+                <div className="p-2.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs">{forwardError}</div>
+              )}
+            </div>
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                disabled={isForwarding}
+                onClick={() => setForwardModalOpen(false)}
+                className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                disabled={isForwarding}
+                onClick={handleForwardToOrganizer}
+                className="px-5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-bold text-white flex items-center gap-2"
+              >
+                {isForwarding && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>Forward to Organizer</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Verdict Confirmation Modal */}
       {verdictModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-[#0D111A] border border-slate-800 rounded-xl max-w-lg w-full p-6 space-y-4 shadow-2xl text-slate-100 animate-in fade-in zoom-in-95 duration-200">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2">
-                {verdictModal.decision === 'Approve' ? (
-                  <ShieldCheck className="w-5 h-5 text-emerald-400" />
+                {verdictModal.decision === 'ResolveReleaseSeller' ? (
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                ) : verdictModal.decision === 'Approve' ? (
+                  <ShieldCheck className="w-5 h-5 text-amber-400" />
                 ) : (
                   <ShieldAlert className="w-5 h-5 text-rose-400" />
                 )}
                 <h3 className="font-bold text-base text-white">
-                  {verdictModal.decision === 'Approve' ? 'Confirm refund' : 'Confirm rejection'}
+                  {verdictModal.decision === 'ResolveReleaseSeller'
+                    ? 'Confirm Resolved & Release to Seller'
+                    : verdictModal.decision === 'Approve'
+                      ? 'Confirm Refund to Buyer'
+                      : 'Confirm Rejection & Release to Seller'}
                 </h3>
               </div>
               <button
@@ -516,7 +693,7 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
               <p>
                 Dispute Code: <strong className="text-white font-mono">{dossier.disputeCode}</strong>
               </p>
-              
+
               {verdictModal.decision === 'Approve' ? (
                 <div className="overflow-hidden rounded-lg border border-slate-700 bg-slate-900/70">
                   {dossier.disputedTicketCode && (
@@ -535,6 +712,10 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
                   </div>
                   {!canApprove && <p className="px-3 pb-2 text-amber-300">Refund amounts could not be verified for this ticket.</p>}
                 </div>
+              ) : verdictModal.decision === 'ResolveReleaseSeller' ? (
+                <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-200">
+                  Closes the dispute as <strong>Resolved</strong> (handled by organizer), displays your resolution note to the buyer, and releases Escrow payout to the seller.
+                </div>
               ) : (
                 <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300">
                   This command will reject the buyer claim and trigger Escrow payout release to the seller.
@@ -542,13 +723,13 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
               )}
 
               <div>
-                <label className="block text-slate-400 mb-1 font-semibold">Admin / Moderator Adjudication Notes:</label>
+                <label className="block text-slate-400 mb-1 font-semibold">Admin / Moderator Resolution Note (shown to buyer):</label>
                 <textarea
                   value={adminReason}
                   onChange={(e) => setAdminReason(e.target.value)}
                   rows={3}
                   className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-100 focus:outline-none focus:border-[#FF5A36]"
-                  placeholder="Enter adjudication reason..."
+                  placeholder="Enter resolution note..."
                 />
               </div>
 
@@ -571,9 +752,11 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
                 disabled={isSubmittingVerdict || (verdictModal.decision === 'Approve' && !canApprove)}
                 onClick={handleSubmitVerdict}
                 className={`px-5 py-2 rounded-lg text-xs font-bold text-white flex items-center gap-2 transition-all ${
-                  verdictModal.decision === 'Approve'
+                  verdictModal.decision === 'ResolveReleaseSeller'
                     ? 'bg-emerald-600 hover:bg-emerald-500'
-                    : 'bg-rose-600 hover:bg-rose-500'
+                    : verdictModal.decision === 'Approve'
+                      ? 'bg-amber-600 hover:bg-amber-500'
+                      : 'bg-rose-600 hover:bg-rose-500'
                 }`}
               >
                 {isSubmittingVerdict && <Loader2 className="w-4 h-4 animate-spin" />}

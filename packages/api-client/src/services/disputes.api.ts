@@ -66,6 +66,11 @@ export interface DisputeListItemDto {
   disputedTicketCode?: string;
   adminNotes?: string;
   recommendation?: string;
+  organizerReviewStatus?: 'PENDING' | 'RESOLVED' | 'REFUND_RECOMMENDED' | 'REJECTED' | string | null;
+  organizerForwardedAt?: string | null;
+  organizerForwardNote?: string | null;
+  organizerRespondedAt?: string | null;
+  organizerResponseNote?: string | null;
   createdAt: string;
   resolvedAt?: string;
   transferredAt?: string;
@@ -93,8 +98,33 @@ export interface DisputesOverviewDto {
 }
 
 export interface ResolveDisputeRequest {
-  decision: 'Approve' | 'Reject' | number;
+  decision: 'Approve' | 'Reject' | 'ResolveReleaseSeller' | number;
   reason: string;
+}
+
+export type OrganizerDisputeDecision = 'RESOLVED' | 'REFUND_RECOMMENDED' | 'REJECTED';
+
+export interface OrganizerDisputeItemDto {
+  disputeId: string;
+  disputeCode: string;
+  status: string;
+  resolution?: string | null;
+  reasonCode: DisputeReasonCode | number;
+  description: string;
+  eventTitle: string;
+  ticketCode: string;
+  buyerName: string;
+  buyerEmail: string;
+  sellerName: string;
+  totalBuyerPaid: number;
+  createdAt: string;
+  organizerReviewStatus?: 'PENDING' | OrganizerDisputeDecision | string | null;
+  organizerForwardedAt?: string | null;
+  organizerForwardNote?: string | null;
+  organizerRespondedAt?: string | null;
+  organizerResponseNote?: string | null;
+  adminNotes?: string | null;
+  scans: GateScanDto[];
 }
 
 export interface ResolveDisputeResponse {
@@ -141,9 +171,12 @@ export interface MyDisputeProgressDto {
   /** Only sent to the buyer */
   description?: string | null;
   timeline: DisputeTimelineStepDto[];
-  /** REFUND_BUYER or RELEASE_SELLER once decided */
+  /** REFUND_BUYER, RESOLVED_BY_ORGANIZER, or RELEASE_SELLER once decided */
   outcome?: string | null;
   resolutionMessage?: string | null;
+  resolutionNote?: string | null;
+  organizerReviewStatus?: string | null;
+  organizerResponseNote?: string | null;
   money?: DisputeMoneyDto | null;
 }
 
@@ -200,16 +233,55 @@ export const disputesApi = {
   },
 
   /**
-   * Submit 1-Click dispute verdict decision (Approve / Reject)
+   * Submit dispute verdict decision (Approve = Refund Buyer, ResolveReleaseSeller = Resolved with Organizer & Release to Seller, Reject = Reject Claim & Release to Seller)
    */
   resolveDispute: async (disputeId: string, payload: ResolveDisputeRequest): Promise<ResolveDisputeResponse> => {
+    const decisionCode =
+      typeof payload.decision === 'number'
+        ? payload.decision
+        : payload.decision === 'Approve'
+          ? 0
+          : payload.decision === 'ResolveReleaseSeller'
+            ? 2
+            : 1;
     const body: Record<string, unknown> = {
-      decision: typeof payload.decision === 'number' ? payload.decision : payload.decision === 'Approve' ? 0 : 1,
+      decision: decisionCode,
       reason: payload.reason,
     };
     return await httpClient<ResolveDisputeResponse>(`/disputes/${disputeId}/resolution`, {
       method: 'POST',
       body: JSON.stringify(body),
+    });
+  },
+
+  /**
+   * Admin / Moderator forwards an open dispute to the Event Organizer Portal for investigation
+   */
+  forwardToOrganizer: async (disputeId: string, note?: string): Promise<OrganizerDisputeItemDto> => {
+    return await httpClient<OrganizerDisputeItemDto>(`/disputes/${disputeId}/forward-organizer`, {
+      method: 'POST',
+      body: JSON.stringify({ note: note || '' }),
+    });
+  },
+
+  /**
+   * Organizer Portal fetches all disputes forwarded to the Event Organizer
+   */
+  getOrganizerQueue: async (): Promise<OrganizerDisputeItemDto[]> => {
+    return await httpClient<OrganizerDisputeItemDto[]>('/disputes/organizer-queue');
+  },
+
+  /**
+   * Event Organizer submits investigation finding / resolution back to TicketShield Admin
+   */
+  submitOrganizerResponse: async (
+    disputeId: string,
+    decision: OrganizerDisputeDecision,
+    note: string
+  ): Promise<OrganizerDisputeItemDto> => {
+    return await httpClient<OrganizerDisputeItemDto>(`/disputes/${disputeId}/organizer-response`, {
+      method: 'POST',
+      body: JSON.stringify({ decision, note }),
     });
   },
 
