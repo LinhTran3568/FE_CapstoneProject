@@ -268,6 +268,7 @@ export const VIETNAMESE_TO_ENGLISH_ERRORS: Record<string, string> = {
   'Không tìm thấy người dùng.': 'User not found.',
   'Đã xảy ra lỗi không xác định.': 'An unexpected error occurred.',
   'TICKET_DISPUTED': 'This ticket is currently involved in an active dispute and cannot be listed for resale.',
+  'TICKET_IN_ESCROW_SETTLEMENT': 'This ticket is still in the escrow settlement window and cannot be listed for resale until payout to the seller is completed.',
   'PRICE_BELOW_MINIMUM_SELLER_FEE': 'The price must be greater than the minimum seller fee, otherwise you would receive nothing.',
   'Vé này đã được đăng bán lại, quyền khiếu nại đã chấm dứt.': 'This ticket has been listed for resale. Dispute rights have been waived.',
 };
