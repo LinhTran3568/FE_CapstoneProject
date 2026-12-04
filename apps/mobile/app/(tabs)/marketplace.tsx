@@ -171,12 +171,18 @@ export default function MarketplaceScreen() {
     }
   }, []);
 
+  const hasFocusedOnce = useRef(false);
+
   useEffect(() => {
     loadListings(debouncedKeyword);
   }, [debouncedKeyword, loadListings]);
 
   useFocusEffect(
     useCallback(() => {
+      if (!hasFocusedOnce.current) {
+        hasFocusedOnce.current = true;
+        return;
+      }
       loadListings(debouncedKeyword, true);
     }, [debouncedKeyword, loadListings])
   );

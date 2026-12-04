@@ -129,8 +129,9 @@ export const notifyUnauthorized = (): void => {
   }
 };
 
-// Create central Axios client
+// Create central Axios client with a sensible timeout so mobile spinners never hang indefinitely
 export const axiosClient = axios.create({
+  timeout: 15000,
   headers: {
     'Content-Type': 'application/json',
   },

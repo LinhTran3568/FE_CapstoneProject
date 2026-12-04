@@ -10,55 +10,58 @@ export const SECURE_KEYS = {
   GATEWAY_URL: 'ticketshield_custom_gateway_url',
 } as const;
 
-// In-memory fallback if storage is completely unavailable
-const memoryFallback = new Map<string, string>();
+// In-memory cache avoids hitting Android Keystore decryption on every single API request.
+// Keeps null values cached too so missing keys don't repeatedly query native storage.
+const memoryCache = new Map<string, string | null>();
 
 async function getSecureItem(key: string): Promise<string | null> {
+  if (memoryCache.has(key)) {
+    return memoryCache.get(key) ?? null;
+  }
   try {
+    let value: string | null = null;
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.localStorage) {
-        return window.localStorage.getItem(key);
+        value = window.localStorage.getItem(key);
       }
-      return memoryFallback.get(key) ?? null;
+    } else {
+      value = await SecureStore.getItemAsync(key);
     }
-    return await SecureStore.getItemAsync(key);
+    memoryCache.set(key, value);
+    return value;
   } catch (err) {
     console.warn(`[SecureStore] Error reading key "${key}":`, err);
-    return memoryFallback.get(key) ?? null;
+    return memoryCache.get(key) ?? null;
   }
 }
 
 async function setSecureItem(key: string, value: string): Promise<void> {
+  memoryCache.set(key, value);
   try {
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(key, value);
       }
-      memoryFallback.set(key, value);
       return;
     }
     await SecureStore.setItemAsync(key, value);
-    memoryFallback.set(key, value);
   } catch (err) {
     console.warn(`[SecureStore] Error setting key "${key}":`, err);
-    memoryFallback.set(key, value);
   }
 }
 
 async function deleteSecureItem(key: string): Promise<void> {
+  memoryCache.set(key, null);
   try {
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.removeItem(key);
       }
-      memoryFallback.delete(key);
       return;
     }
     await SecureStore.deleteItemAsync(key);
-    memoryFallback.delete(key);
   } catch (err) {
     console.warn(`[SecureStore] Error deleting key "${key}":`, err);
-    memoryFallback.delete(key);
   }
 }
 
@@ -72,17 +75,21 @@ export const secureStorage = {
   },
 
   setTokens: async (accessToken?: string, refreshToken?: string): Promise<void> => {
+    const writes: Promise<void>[] = [];
     if (accessToken) {
-      await setSecureItem(SECURE_KEYS.ACCESS_TOKEN, accessToken);
+      writes.push(setSecureItem(SECURE_KEYS.ACCESS_TOKEN, accessToken));
     }
     if (refreshToken) {
-      await setSecureItem(SECURE_KEYS.REFRESH_TOKEN, refreshToken);
+      writes.push(setSecureItem(SECURE_KEYS.REFRESH_TOKEN, refreshToken));
     }
+    if (writes.length > 0) await Promise.all(writes);
   },
 
   clearTokens: async (): Promise<void> => {
-    await deleteSecureItem(SECURE_KEYS.ACCESS_TOKEN);
-    await deleteSecureItem(SECURE_KEYS.REFRESH_TOKEN);
+    await Promise.all([
+      deleteSecureItem(SECURE_KEYS.ACCESS_TOKEN),
+      deleteSecureItem(SECURE_KEYS.REFRESH_TOKEN),
+    ]);
   },
 
   getUser: async (): Promise<User | null> => {
@@ -104,9 +111,11 @@ export const secureStorage = {
   },
 
   clearAllSessionData: async (): Promise<void> => {
-    await deleteSecureItem(SECURE_KEYS.ACCESS_TOKEN);
-    await deleteSecureItem(SECURE_KEYS.REFRESH_TOKEN);
-    await deleteSecureItem(SECURE_KEYS.USER_DATA);
+    await Promise.all([
+      deleteSecureItem(SECURE_KEYS.ACCESS_TOKEN),
+      deleteSecureItem(SECURE_KEYS.REFRESH_TOKEN),
+      deleteSecureItem(SECURE_KEYS.USER_DATA),
+    ]);
   },
 
   getCustomGateway: async (): Promise<string | null> => {

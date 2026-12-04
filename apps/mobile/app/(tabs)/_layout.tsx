@@ -8,6 +8,7 @@ export default function TabLayout() {
     <Tabs
       initialRouteName="marketplace"
       screenOptions={{
+        lazy: true,
         tabBarStyle: {
           backgroundColor: theme.colors.surface,
           borderTopColor: theme.colors.border,

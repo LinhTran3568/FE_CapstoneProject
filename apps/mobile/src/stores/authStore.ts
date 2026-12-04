@@ -186,17 +186,16 @@ export const useAuthStore = create<AuthState>((set, get) => {
     loadStoredAuth: async (): Promise<void> => {
       set({ isLoading: true });
       try {
-        // 1. Resolve dynamic gateway & wire adapter
-        const gw = await initApiGateway();
+        // 1. Resolve gateway and read SecureStore keys in parallel for fast startup
+        const [gw, storedToken, storedRefreshToken, cachedUser] = await Promise.all([
+          initApiGateway(),
+          secureStorage.getAccessToken(),
+          secureStorage.getRefreshToken(),
+          secureStorage.getUser(),
+        ]);
         set({ gatewayInfo: gw });
 
-        // 2. Read stored tokens from SecureStore
-        const storedToken = await secureStorage.getAccessToken();
-        const storedRefreshToken = await secureStorage.getRefreshToken();
-        const cachedUser = await secureStorage.getUser();
-
         if (!storedToken) {
-          // First launch or logged out
           set({
             user: null,
             userProfile: null,
@@ -209,7 +208,32 @@ export const useAuthStore = create<AuthState>((set, get) => {
           return;
         }
 
-        // 3. User has token: attempt to verify with backend
+        // 2. Fast-path: enter the app immediately with cached user, then sync profile in background
+        if (cachedUser) {
+          set({
+            user: cachedUser,
+            userProfile: cachedUser,
+            token: storedToken,
+            accessToken: storedToken,
+            refreshToken: storedRefreshToken,
+            isAuthenticated: true,
+            isLoading: false,
+          });
+
+          void authApi
+            .getCurrentUser()
+            .then(async (freshUser) => {
+              if (!get().isAuthenticated) return;
+              await secureStorage.setUser(freshUser);
+              set({ user: freshUser, userProfile: freshUser });
+            })
+            .catch(() => {
+              // Offline or transient error: keep cached session; 401 is handled by interceptor
+            });
+          return;
+        }
+
+        // 3. Token exists without cached profile: verify once with backend
         try {
           const freshUser = await authApi.getCurrentUser();
           await secureStorage.setUser(freshUser);
@@ -222,31 +246,17 @@ export const useAuthStore = create<AuthState>((set, get) => {
             isAuthenticated: true,
             isLoading: false,
           });
-        } catch (fetchErr: any) {
-          // If offline or network error, fallback to cached user from SecureStore
-          if (cachedUser) {
-            set({
-              user: cachedUser,
-              userProfile: cachedUser,
-              token: storedToken,
-              accessToken: storedToken,
-              refreshToken: storedRefreshToken,
-              isAuthenticated: true,
-              isLoading: false,
-            });
-          } else {
-            // Token is invalid/expired and no cache
-            await secureStorage.clearAllSessionData();
-            set({
-              user: null,
-              userProfile: null,
-              token: null,
-              accessToken: null,
-              refreshToken: null,
-              isAuthenticated: false,
-              isLoading: false,
-            });
-          }
+        } catch {
+          await secureStorage.clearAllSessionData();
+          set({
+            user: null,
+            userProfile: null,
+            token: null,
+            accessToken: null,
+            refreshToken: null,
+            isAuthenticated: false,
+            isLoading: false,
+          });
         }
       } catch (err) {
         console.warn('[AuthStore] loadStoredAuth error:', err);
