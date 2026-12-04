@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate, Outlet } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
 import { useUIStore } from '../../../stores/uiStore';
@@ -59,6 +59,30 @@ export const AdminLayout: React.FC = () => {
   };
 
   const isAdmin = isAdminRole(user?.role);
+
+  // Prefetch lazy admin page chunks once AdminLayout mounts so the first click on any sidebar item is instant
+  useEffect(() => {
+    const loaders = [
+      () => import('../../../pages/DisputeConsolePage'),
+      () => import('../../../pages/AdminProfilePage'),
+      ...(isAdmin
+        ? [
+            () => import('../../../pages/AdminDashboardPage'),
+            () => import('../../../pages/AdminTransactionsPage'),
+            () => import('../../../pages/AdminListingsPage'),
+            () => import('../../../pages/AdminUsersPage'),
+            () => import('../../../pages/AdminOrganizersPage'),
+            () => import('../../../pages/AdminConfigPage'),
+          ]
+        : []),
+    ];
+    const timer = window.setTimeout(() => {
+      loaders.forEach((load) => {
+        void load().catch(() => {});
+      });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [isAdmin]);
 
   const navItems = [
     {
@@ -464,9 +488,17 @@ export const AdminLayout: React.FC = () => {
           </div>
         </header>
 
-        {/* Workspace Canvas */}
+        {/* Workspace Canvas — dedicated Suspense keeps sidebar & header mounted during lazy route transitions */}
         <main className="flex-1 p-4 sm:p-6 md:p-8 max-w-7xl w-full mx-auto">
-          <Outlet />
+          <Suspense
+            fallback={
+              <div className="min-h-[40vh] flex items-center justify-center" role="status" aria-label="Loading page">
+                <div className="w-7 h-7 rounded-full border-2 border-[#F45135]/25 border-t-[#F45135] animate-spin" />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>
