@@ -9,6 +9,7 @@ import type {
   EventTransactionAnalyticsDto,
 } from '@ticketshield/api-client';
 import { formatEventDateTime, formatVND } from './formatters';
+import { MONEY_STAGE_KEYS } from './moneyStage';
 import { ESCROW_STATUS_LABEL, LISTING_STATUS_LABEL, PAYOUT_STATUS_LABEL, VERIFICATION_STATUS_LABEL } from './moneyStatus';
 
 // ── Tiền ──
@@ -279,7 +280,10 @@ export const topEvents = <T extends EventMetricFields>(
     .sort((a, b) => b.value - a.value)
     .slice(0, limit);
 
-export type DashboardRange = '7d' | '30d' | 'All';
+export type DashboardRange = 'Today' | '7d' | '30d' | 'All';
+
+/** Số ngày của khoảng (tính cả hôm nay). All thì không có. */
+const RANGE_DAYS: Record<Exclude<DashboardRange, 'All'>, number> = { Today: 1, '7d': 7, '30d': 30 };
 
 // ── Ngày theo giờ Việt Nam ──
 // BE lọc và gom tiền theo ngày tạo đơn tính giờ Việt Nam (UTC+7, không đổi giờ theo mùa), nên mốc ngày ở đây
@@ -296,6 +300,7 @@ const vietnamMidnight = (day: string, addDays = 0): Date =>
   new Date(Date.parse(`${day}T00:00:00Z`) - VIETNAM_OFFSET_MS + addDays * DAY_MS);
 
 const RANGE_NOTE: Record<DashboardRange, string> = {
+  Today: 'today',
   '7d': 'last 7 days, today included',
   '30d': 'last 30 days, today included',
   All: 'all orders',
@@ -305,12 +310,30 @@ const RANGE_NOTE: Record<DashboardRange, string> = {
 export const orderDateNote = (range?: DashboardRange): string =>
   range ? `By order date (Vietnam time): ${RANGE_NOTE[range]}` : 'By order date (Vietnam time)';
 
-/** 7d và 30d tính cả hôm nay, bắt đầu từ 00:00 giờ Việt Nam. */
+/** Today, 7d và 30d tính cả hôm nay, bắt đầu từ 00:00 giờ Việt Nam. */
 export const rangeToDates = (range: DashboardRange, now: Date): { fromDate?: string } => {
   if (range === 'All') return {};
-  const days = range === '7d' ? 7 : 30;
+  const days = RANGE_DAYS[range];
   return { fromDate: vietnamMidnight(vietnamDay(now), -(days - 1)).toISOString() };
 };
+
+/**
+ * Khoảng liền trước, cùng số ngày, để so tiền vào với kỳ trước. All thì không có kỳ trước.
+ * Today so với hôm qua, 7d so với 7 ngày trước đó.
+ */
+export const previousRangeDates = (range: DashboardRange, now: Date): { fromDate: string; toDate: string } | null => {
+  if (range === 'All') return null;
+  const days = RANGE_DAYS[range];
+  const start = vietnamMidnight(vietnamDay(now), -(days - 1));
+  return {
+    fromDate: new Date(start.getTime() - days * DAY_MS).toISOString(),
+    toDate: new Date(start.getTime() - 1).toISOString(),
+  };
+};
+
+/** Phần trăm thay đổi so với kỳ trước, làm tròn số nguyên. Kỳ trước bằng 0 thì không so được. */
+export const percentChange = (current: number, previous: number): number | null =>
+  previous > 0 ? Math.round(((current - previous) / previous) * 100) : null;
 
 // ── Biểu đồ doanh thu theo ngày (SCRUM-391) ──
 
@@ -341,7 +364,7 @@ export const buildRevenueTrend = (
     if (!first) return [];
     start = first;
   } else {
-    start = vietnamDay(vietnamMidnight(today, -((range === '7d' ? 7 : 30) - 1)));
+    start = vietnamDay(vietnamMidnight(today, -(RANGE_DAYS[range] - 1)));
   }
 
   // Đếm ngày trên lịch (mốc UTC 00:00 của từng ngày) nên không lệch vì múi giờ của máy.
@@ -423,6 +446,9 @@ export interface TransactionFilters {
   page: number;
   size: number;
   keyword: string;
+  /** Tab: tiền đang ở đâu (MoneyStage). Rỗng là tất cả. */
+  stage: string;
+  eventId: string;
   status: string;
   payoutStatus: string;
   holdOnly: boolean;
@@ -434,6 +460,8 @@ export const readTransactionFilters = (search: URLSearchParams): TransactionFilt
   page: readPage(search.get('page')),
   size: readSize(search.get('size')),
   keyword: search.get('q') ?? '',
+  stage: oneOf(MONEY_STAGE_KEYS, search.get('stage')),
+  eventId: readGuid(search.get('eventId')),
   status: oneOf(Object.keys(ESCROW_STATUS_LABEL), search.get('status')),
   payoutStatus: oneOf(Object.keys(PAYOUT_STATUS_LABEL), search.get('payout')),
   holdOnly: search.get('hold') === '1',
@@ -445,6 +473,8 @@ export const readTransactionFilters = (search: URLSearchParams): TransactionFilt
 export const writeTransactionFilters = (f: TransactionFilters): string => {
   const search = new URLSearchParams();
   writeCommon(search, f);
+  if (f.stage) search.set('stage', f.stage);
+  if (f.eventId) search.set('eventId', f.eventId);
   if (f.status) search.set('status', f.status);
   if (f.payoutStatus) search.set('payout', f.payoutStatus);
   if (f.holdOnly) search.set('hold', '1');
@@ -456,6 +486,8 @@ export const toTransactionParams = (f: TransactionFilters): AdminTransactionsPar
   page: f.page,
   size: f.size,
   keyword: f.keyword.trim() || undefined,
+  stage: f.stage || undefined,
+  eventId: f.eventId || undefined,
   status: f.status || undefined,
   payoutStatus: f.payoutStatus || undefined,
   inSettlementBufferOnly: f.holdOnly || undefined,

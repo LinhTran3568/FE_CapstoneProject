@@ -35,7 +35,10 @@ const COLUMNS = 7;
  * holds that belongs to no order yet; an admin can match a transfer to an order from the buyer's receipt
  * before it goes back to the sender after 72 hours.
  */
-export const AdminIncomingMoneyPage: React.FC = () => {
+export const AdminIncomingMoneyPage: React.FC<{
+  /** Inside the Transactions page (tab "Incoming money"): that page has the title, so only the refresh row shows. */
+  embedded?: boolean;
+}> = ({ embedded = false }) => {
   const [status, setStatus] = useState('');
   const { data, isPending, isError, error, refetch, isFetching } = useIncomingTransfers(status);
   const now = useNow(60_000);
@@ -44,12 +47,22 @@ export const AdminIncomingMoneyPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <PageHeader
-        title="Incoming Money"
-        badge={data ? `${rows.length} transfers` : undefined}
-        onRefresh={() => void refetch()}
-        refreshing={isFetching}
-      />
+      {embedded ? (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-xs text-[#667085]">
+            Every bank transfer that was not a plain, exact payment of one order.
+            {data ? ` ${rows.length} transfers.` : ''}
+          </p>
+          <RetryButton onClick={() => void refetch()} busy={isFetching} label="Refresh" />
+        </div>
+      ) : (
+        <PageHeader
+          title="Incoming Money"
+          badge={data ? `${rows.length} transfers` : undefined}
+          onRefresh={() => void refetch()}
+          refreshing={isFetching}
+        />
+      )}
 
       <div className="space-y-1.5">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">

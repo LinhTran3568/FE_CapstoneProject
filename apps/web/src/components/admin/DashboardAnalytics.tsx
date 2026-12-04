@@ -1,21 +1,34 @@
-// Khối thống kê sàn trên Dashboard (SCRUM-339, SCRUM-390): 6 ô tiền đối soát được, doanh thu theo ngày,
+// Khối thống kê sàn trên Dashboard (SCRUM-339, SCRUM-390, thiết kế lại 4/12): việc đang chờ, dòng tiền, doanh thu theo ngày,
 // doanh thu theo sự kiện, kho vé, người dùng, bảng sự kiện.
 // Biểu đồ theo sự kiện vẽ bằng thanh CSS: một chuỗi số nên một màu, không cần chú thích, số ghi ở cuối thanh bằng màu chữ.
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BarChart3, Boxes, Loader2, TrendingUp, Users } from 'lucide-react';
-import type { AdminPlatformAnalyticsDto } from '@ticketshield/api-client';
-import { RetryButton, StatCard, errorText } from './AdminOpsUi';
+import {
+  ArrowDownRight,
+  ArrowRight,
+  ArrowUpRight,
+  BarChart3,
+  Boxes,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  TrendingUp,
+  Users,
+} from 'lucide-react';
+import type { AdminAttentionItemDto, AdminPlatformAnalyticsDto } from '@ticketshield/api-client';
+import { RetryButton, errorText } from './AdminOpsUi';
 import { RevenueTrendChart } from './RevenueTrendChart';
 import {
   buildRevenueTrend,
   formatMoney,
   orderDateNote,
+  percentChange,
   topEvents,
   type DashboardRange,
   type EventMetric,
 } from '../../utils/adminOps';
 import { formatEventDateTime } from '../../utils/formatters';
+import { attentionLine, inflowParts, type InflowPart } from '../../utils/moneyStage';
 
 /** Màu duy nhất của thanh (slot 1 bảng màu mẫu, đã qua kiểm tra tương phản trên nền sáng). */
 const BAR_COLOR = '#2a78d6';
@@ -34,7 +47,7 @@ export const DashboardRangePicker: React.FC<{ value: DashboardRange; onChange: (
   onChange,
 }) => (
   <div role="group" aria-label="Analytics period" className="inline-flex rounded-lg border border-[#E5EAF0] bg-white p-0.5 shadow-2xs">
-    {(['7d', '30d', 'All'] as DashboardRange[]).map((r) => (
+    {(['Today', '7d', '30d', 'All'] as DashboardRange[]).map((r) => (
       <button
         key={r}
         type="button"
@@ -50,8 +63,17 @@ export const DashboardRangePicker: React.FC<{ value: DashboardRange; onChange: (
   </div>
 );
 
-/** Hàng số tiền. Tải lỗi thì báo lỗi kèm Retry, không hiện số 0 thay cho lỗi. */
-export const DashboardMoneyRow: React.FC<{ analytics: AnalyticsState; range: DashboardRange }> = ({ analytics, range }) => {
+/**
+ * Dòng tiền: một số to là Tiền vào, một thanh chia 4 phần (đang giữ, đã trả người bán, đã hoàn, doanh thu sàn)
+ * cộng lại đúng bằng tiền vào. Chỉ Tiền vào so với kỳ trước. Tải lỗi thì báo lỗi kèm Retry, không hiện số 0 thay cho lỗi.
+ * 4 màu là 4 ô đầu bảng màu mẫu (đã chạy validate_palette: qua CVD); 3 màu sau dưới 3:1 trên nền trắng nên
+ * mỗi phần luôn có chú thích ghi tên và số tiền bằng chữ.
+ */
+export const DashboardMoneyFlow: React.FC<{
+  analytics: AnalyticsState;
+  range: DashboardRange;
+  previousInflow?: number;
+}> = ({ analytics, range, previousInflow }) => {
   const { data, isPending, isError, isFetching, error, refetch } = analytics;
 
   if (isPending) {
@@ -72,33 +94,146 @@ export const DashboardMoneyRow: React.FC<{ analytics: AnalyticsState; range: Das
   if (!data) return null;
 
   const { revenue } = data;
-  // SCRUM-392/393: BE chia tiền từng đơn, cùng số với trang Giao dịch, nên Inflow = Held + Payout + Refunded + Net revenue.
-  // Khoảng ngày lọc theo ngày tạo đơn, giờ Việt Nam: ghi rõ dưới hàng ô để không ai hiểu là ngày tiền đi.
+  const inflow = revenue.totalInflow ?? 0;
+  const parts = inflowParts(revenue);
+  const change = previousInflow === undefined ? null : percentChange(inflow, previousInflow);
+
   return (
-    <div className="space-y-1.5">
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-3.5">
-        <StatCard
-          label="Inflow"
-          value={formatMoney(revenue.totalInflow)}
-          hint={revenue.totalSimulatedInflow ? `incl. ${formatMoney(revenue.totalSimulatedInflow)} simulated` : undefined}
-        />
-        <StatCard label="Net revenue" value={formatMoney(revenue.totalNetRevenue)} />
-        <StatCard label="Payout" value={formatMoney(revenue.totalPayout)} />
-        <StatCard label="Held in escrow" value={formatMoney(revenue.totalHeldInEscrow)} />
-        <StatCard label="Refunded" value={formatMoney(revenue.totalRefundedAmount)} />
-        <StatCard label="GMV" value={formatMoney(revenue.totalGmv)} />
-        {/* BR-E07: money received that belongs to no order yet. Not part of Inflow, so it is shown apart. */}
-        {revenue.totalUnmatchedMoney != null && (
-          <StatCard
-            label="Unmatched money"
-            value={formatMoney(revenue.totalUnmatchedMoney)}
-            hint={<Link to="/admin/incoming-money" className="underline hover:text-[#F45135]">Review incoming money</Link>}
-            allTime
-          />
-        )}
+    <section aria-label="Money flow" className="bg-white border border-[#E5EAF0] rounded-xl p-5 shadow-2xs space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-1 min-w-0">
+          <p className="text-[10.5px] font-mono text-[#667085] uppercase tracking-wider font-semibold">Money in</p>
+          <p className="text-3xl font-bold text-[#101722] font-mono tabular-nums">{formatMoney(inflow)}</p>
+          <p className="text-[11px] text-[#667085] flex flex-wrap items-center gap-x-2">
+            {change !== null && (
+              <span className={`inline-flex items-center gap-0.5 font-semibold ${change >= 0 ? 'text-emerald-700' : 'text-[#B4321C]'}`}>
+                {change >= 0 ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
+                {Math.abs(change)}% vs previous {range === 'Today' ? 'day' : range}
+              </span>
+            )}
+            <span>{orderDateNote(range)}</span>
+          </p>
+        </div>
+        <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
+          <div>
+            <dt className="text-[10px] font-mono uppercase text-[#667085]">GMV</dt>
+            <dd className="font-mono tabular-nums text-[#101722] font-semibold">{formatMoney(revenue.totalGmv)}</dd>
+          </div>
+          {!!revenue.totalSimulatedInflow && (
+            <div>
+              <dt className="text-[10px] font-mono uppercase text-[#667085]">Of which simulated</dt>
+              <dd className="font-mono tabular-nums text-[#101722] font-semibold">{formatMoney(revenue.totalSimulatedInflow)}</dd>
+            </div>
+          )}
+          {revenue.totalUnmatchedMoney != null && (
+            <div>
+              <dt className="text-[10px] font-mono uppercase text-[#667085]">Without an order (all time)</dt>
+              <dd className="font-mono tabular-nums text-[#101722] font-semibold">
+                <Link to="/admin/transactions?view=incoming" className="hover:text-[#F45135] hover:underline">
+                  {formatMoney(revenue.totalUnmatchedMoney)}
+                </Link>
+              </dd>
+            </div>
+          )}
+        </dl>
       </div>
-      <p className="text-[11px] text-[#667085]">{orderDateNote(range)}</p>
-    </div>
+
+      {inflow > 0 ? (
+        <div className="flex h-3 w-full gap-[2px] overflow-hidden rounded-[4px]" role="img" aria-label={parts.map((p) => `${p.label} ${formatMoney(p.amount)}`).join(', ')}>
+          {parts
+            .filter((p) => p.amount > 0)
+            .map((p) => (
+              <span
+                key={p.key}
+                title={`${p.label}: ${formatMoney(p.amount)}`}
+                className="h-full first:rounded-l-[4px] last:rounded-r-[4px]"
+                style={{ width: `${p.share}%`, minWidth: 4, backgroundColor: PART_COLOR[p.key] }}
+              />
+            ))}
+        </div>
+      ) : (
+        <div className="h-3 w-full rounded-[4px] bg-slate-100" aria-hidden="true" />
+      )}
+
+      <ul className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        {parts.map((p) => (
+          <li key={p.key} className="min-w-0">
+            <p className="flex items-center gap-1.5 text-[11px] text-[#667085]">
+              <span className="inline-block h-2.5 w-2.5 rounded-[3px] shrink-0" style={{ backgroundColor: PART_COLOR[p.key] }} aria-hidden="true" />
+              <span className="truncate">{p.label}</span>
+            </p>
+            <p className="mt-0.5 text-base font-bold font-mono tabular-nums text-[#101722] truncate">{formatMoney(p.amount)}</p>
+            <p className="text-[10.5px] font-mono text-[#667085]">{inflow > 0 ? `${Math.round(p.share)}%` : '—'}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+};
+
+const PART_COLOR: Record<InflowPart['key'], string> = {
+  held: '#257de0',
+  paidOut: '#f47230',
+  refunded: '#00b894',
+  revenue: '#f2a600',
+};
+
+/**
+ * Việc đang chờ (BR-G07): mỗi dòng là một loại tiền đang chờ, kèm việc hệ thống sẽ tự làm và lúc nào.
+ * Tông trung tính: đây là việc đang được xử lý theo hạn, không phải lỗi. Không có gì thì một dòng xám.
+ */
+export const NeedsAttention: React.FC<{
+  items: AdminAttentionItemDto[] | undefined;
+  isPending: boolean;
+  isError: boolean;
+  onRetry: () => void;
+  now: Date;
+}> = ({ items, isPending, isError, onRetry, now }) => {
+  if (isPending) {
+    return (
+      <div className="bg-white border border-[#E5EAF0] rounded-xl p-4 flex items-center gap-2 text-xs text-[#667085] font-mono shadow-2xs">
+        <Loader2 className="w-4 h-4 animate-spin text-[#F45135]" /> Checking what is waiting...
+      </div>
+    );
+  }
+  if (isError && !items) {
+    return (
+      <div role="alert" className="bg-rose-50 border border-rose-200 rounded-xl p-4 flex items-center justify-between gap-3 text-xs text-rose-800">
+        <span>Could not load what is waiting.</span>
+        <RetryButton onClick={onRetry} />
+      </div>
+    );
+  }
+  const lines = (items ?? []).map((item) => attentionLine(item, now));
+  if (lines.length === 0) {
+    return (
+      <div className="bg-[#FAFBFD] border border-[#E5EAF0] rounded-xl px-4 py-3 flex items-center gap-2 text-xs text-[#667085]">
+        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+        <span>Nothing is waiting. Every order is on its normal schedule.</span>
+      </div>
+    );
+  }
+  return (
+    <section aria-label="Needs attention" className="bg-white border border-[#E5EAF0] rounded-xl shadow-2xs">
+      <div className="flex items-center gap-2 px-4 pt-3.5 pb-2.5 border-b border-[#E5EAF0]">
+        <Clock className="w-4 h-4 text-[#F45135]" />
+        <h2 className="text-xs font-bold text-[#101722] uppercase tracking-wider font-mono">Waiting now</h2>
+        <span className="text-[11px] text-[#667085]">Each one has a deadline and a default action</span>
+      </div>
+      <ul className="divide-y divide-[#E5EAF0]">
+        {lines.map((line) => (
+          <li key={line.key}>
+            <Link to={line.to} className="group flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-slate-50/70">
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold text-[#101722] group-hover:text-[#F45135] truncate">{line.title}</span>
+                <span className="block text-[11px] text-[#667085] truncate">{line.detail}</span>
+              </span>
+              <ArrowRight className="w-3.5 h-3.5 text-[#667085] group-hover:text-[#F45135] shrink-0" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 };
 
@@ -139,7 +274,9 @@ export const DashboardAnalyticsPanels: React.FC<{
   allTimeFailed: boolean;
   onRetryAllTime: () => void;
   range: DashboardRange;
-}> = ({ data, allTimeData, allTimeFailed, onRetryAllTime, range }) => {
+  /** Trần giá bán lại theo sự kiện (%), từ cài đặt trần giá. Thiếu thì cột ghi gạch ngang. */
+  capByEvent?: Record<string, number>;
+}> = ({ data, allTimeData, allTimeFailed, onRetryAllTime, range, capByEvent }) => {
   const navigate = useNavigate();
   const [metric, setMetric] = useState<EventMetric>('revenue');
   if (!data) return null;
@@ -297,6 +434,7 @@ export const DashboardAnalyticsPanels: React.FC<{
                   <th className="py-2.5 px-4 text-right">Listings</th>
                   <th className="py-2.5 px-4 text-right">Sold</th>
                   <th className="py-2.5 px-4 text-right">Available</th>
+                  <th className="py-2.5 px-4 text-right" title="Highest resale price above face value">Cap</th>
                   <th className="py-2.5 px-4 text-right min-w-[120px]">GMV</th>
                   <th className="py-2.5 px-4 text-right min-w-[120px]">Revenue</th>
                 </tr>
@@ -323,6 +461,13 @@ export const DashboardAnalyticsPanels: React.FC<{
                     <td className="py-2.5 px-4 text-right font-mono tabular-nums">{e.totalListings}</td>
                     <td className="py-2.5 px-4 text-right font-mono tabular-nums">{e.totalTicketsSold}</td>
                     <td className="py-2.5 px-4 text-right font-mono tabular-nums">{e.totalTicketsAvailable}</td>
+                    <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#667085]">
+                      {capByEvent && capByEvent[e.eventId] !== undefined
+                        ? capByEvent[e.eventId] > 0
+                          ? `+${capByEvent[e.eventId]}%`
+                          : 'Face value'
+                        : '—'}
+                    </td>
                     <td className="py-2.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">{formatMoney(e.totalTransactionVolume)}</td>
                     <td className="py-2.5 px-4 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
                       {formatMoney(e.totalPlatformRevenue)}

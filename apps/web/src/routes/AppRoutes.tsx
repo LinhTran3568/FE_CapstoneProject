@@ -32,7 +32,6 @@ const AdminUsersPage = lazyNamed(() => import('../pages/AdminUsersPage'), 'Admin
 const AdminProfilePage = lazyNamed(() => import('../pages/AdminProfilePage'), 'AdminProfilePage');
 const AdminOrganizersPage = lazyNamed(() => import('../pages/AdminOrganizersPage'), 'AdminOrganizersPage');
 const AdminTransactionsPage = lazyNamed(() => import('../pages/AdminTransactionsPage'), 'AdminTransactionsPage');
-const AdminIncomingMoneyPage = lazyNamed(() => import('../pages/AdminIncomingMoneyPage'), 'AdminIncomingMoneyPage');
 const AdminListingsPage = lazyNamed(() => import('../pages/AdminListingsPage'), 'AdminListingsPage');
 const StorefrontDiscoveryPage = lazyNamed(() => import('../pages/storefront/StorefrontDiscoveryPage'), 'StorefrontDiscoveryPage');
 const StorefrontEventDetailPage = lazyNamed(() => import('../pages/storefront/StorefrontEventDetailPage'), 'StorefrontEventDetailPage');
@@ -136,7 +135,8 @@ export const AppRoutes: React.FC = () => {
           <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
           <Route path="/admin/events" element={<Navigate to="/admin/config?tab=markup" replace />} />
           <Route path="/admin/transactions" element={<AdminTransactionsPage />} />
-          <Route path="/admin/incoming-money" element={<AdminIncomingMoneyPage />} />
+          {/* Sổ tiền vào giờ là tab "Incoming money" của trang Giao dịch; giữ link cũ. */}
+          <Route path="/admin/incoming-money" element={<Navigate to="/admin/transactions?view=incoming" replace />} />
           <Route path="/admin/listings" element={<AdminListingsPage />} />
           <Route path="/admin/config" element={<AdminConfigPage />} />
           <Route path="/admin/fees" element={<Navigate to="/admin/config?tab=fees" replace />} />

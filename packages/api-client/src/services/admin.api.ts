@@ -287,7 +287,32 @@ export const adminApi = {
       `/admin/analytics/platform-revenue-inventory${buildQuery(params)}`
     );
   },
+
+  /** GET /admin/analytics/attention: money waiting on something right now (BR-G07). Only kinds with items. */
+  getAttention: async (): Promise<AdminAttentionDto> => {
+    return await httpClient<AdminAttentionDto>(`/admin/analytics/attention`);
+  },
 };
+
+export type AdminAttentionKey =
+  | 'disputes' | 'unmatchedMoney' | 'unverifiedMoney' | 'payoutRetry' | 'transferReview' | 'refunds'
+  | 'missingPayoutAccount' | (string & {});
+
+export interface AdminAttentionItemDto {
+  key: AdminAttentionKey;
+  count: number;
+  amount: number;
+  /** Earliest time the system acts on one of them by itself. Null: within a minute, or a daily reminder. */
+  nextActionAt: string | null;
+}
+
+export interface AdminAttentionDto {
+  items: AdminAttentionItemDto[];
+}
+
+/** Where the money of an order is: one admin Transactions tab per stage. */
+export type AdminMoneyStage =
+  | 'NotPaid' | 'Held' | 'PayingOut' | 'PaidOut' | 'Refund' | 'Dispute' | 'Review' | (string & {});
 
 // ── Epic-11: Admin Operations (SCRUM-333) ──
 // Trạng thái là union chữ cộng string: giá trị lạ từ BE vẫn qua được kiểu và hiện nguyên văn.
@@ -310,6 +335,8 @@ export interface AdminTransactionsParams {
   keyword?: string;
   fromDate?: string;
   toDate?: string;
+  stage?: AdminMoneyStage;
+  eventId?: string;
 }
 
 export interface AdminTransactionDto {
@@ -347,7 +374,7 @@ export interface AdminTransactionDto {
   moneyRevenue?: number;
   paymentReference: string | null;
   bankTransactionReference: string | null;
-  /** D11: paid with the "simulate payment" button (bank reference SIM_...), no real money. */
+  /** D11: paid with the 'simulate payment' button (bank reference SIM_...), no real money. */
   isSimulated?: boolean;
   status: AdminEscrowStatus;
   inSettlementBuffer: boolean;
@@ -382,6 +409,12 @@ export interface AdminTransactionDto {
   disputeStatus: AdminDisputeStatus | null;
   /** Số tiền hoàn moderator đã duyệt cho người mua (RefundBuyer), null khi không duyệt hoàn. Thiếu khi BE chưa lên bản 3/12. */
   disputeRefundAmount?: number | null;
+  /** Where the money of this order is. Missing before the BE of 4/12. */
+  stage?: AdminMoneyStage;
+  /** BR-D06: when the open dispute is decided automatically. */
+  disputeAutoDecideAt?: string | null;
+  /** BR-E06: when the failed payout is asked for again. */
+  payoutNextRetryAt?: string | null;
 }
 
 /**
@@ -410,6 +443,8 @@ export interface AdminTransactionsSummaryDto {
 export interface AdminTransactionsResponse {
   transactions: PaginatedList<AdminTransactionDto>;
   summary: AdminTransactionsSummaryDto;
+  /** Orders per tab (MoneyStage name), every filter applied except the tab. Missing before the BE of 4/12. */
+  stageCounts?: Record<string, number>;
 }
 
 export interface AdminListingsParams {

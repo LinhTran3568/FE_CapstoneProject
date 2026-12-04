@@ -454,14 +454,14 @@ test('chu thich o tien: theo ngay tao don, gio Viet Nam', () => {
 const sp = (qs) => new URLSearchParams(qs);
 
 test('bo loc giao dich: ghi roi doc ra dung bo loc cu', () => {
-  const f = { page: 3, size: 20, keyword: 'ATSH', status: 'Locked', payoutStatus: 'Failed', holdOnly: true, from: '2026-11-01', to: '2026-11-15' };
+  const f = { page: 3, size: 20, keyword: 'ATSH', stage: 'Held', eventId: '11111111-2222-4333-8444-555555555555', status: 'Locked', payoutStatus: 'Failed', holdOnly: true, from: '2026-11-01', to: '2026-11-15' };
   const qs = ops().writeTransactionFilters(f);
   assert.deepEqual(ops().readTransactionFilters(sp(qs)), f);
 });
 
 test('bo loc giao dich mac dinh khong len URL', () => {
   const defaults = ops().readTransactionFilters(sp(''));
-  assert.deepEqual(defaults, { page: 1, size: 20, keyword: '', status: '', payoutStatus: '', holdOnly: false, from: '', to: '' });
+  assert.deepEqual(defaults, { page: 1, size: 20, keyword: '', stage: '', eventId: '', status: '', payoutStatus: '', holdOnly: false, from: '', to: '' });
   assert.equal(ops().writeTransactionFilters(defaults), '');
 });
 
@@ -499,6 +499,8 @@ test('bo loc giao dich doi sang tham so API, ngay theo dau va cuoi ngay', () => 
     page: 2,
     size: 20,
     keyword: 'ATSH',
+    stage: undefined,
+    eventId: undefined,
     status: 'Locked',
     payoutStatus: undefined,
     inSettlementBufferOnly: true,
@@ -681,6 +683,101 @@ test('hold extension message says how many extensions are left', () => {
   assert.match(holdExtensionMessage({ holdExtensionCount: 0, maxHoldExtensions: 1 }), /reserved for 10 minutes/);
   assert.match(holdExtensionMessage({ holdExtensionCount: 1, maxHoldExtensions: 1 }, 0), /Hold extended \(1 of 1\).*cannot be extended again/);
   assert.match(holdExtensionMessage({ holdExtensionCount: 1, maxHoldExtensions: 1 }, 1), /cannot be extended any more/);
+});
+
+// ---------- Thiet ke lai Dashboard va Giao dich (4/12) ----------
+const stage = () => require('../utils/moneyStage');
+
+test('moi don nam dung mot tab, BE cu chua gui stage thi tu suy', () => {
+  const { moneyStageOf } = stage();
+  assert.equal(moneyStageOf({ status: 'Locked', payoutStatus: null }), 'Held');
+  assert.equal(moneyStageOf({ status: 'Locked', payoutStatus: 'Failed' }), 'PayingOut');
+  assert.equal(moneyStageOf({ status: 'Releasing', payoutStatus: 'Processing' }), 'PayingOut');
+  assert.equal(moneyStageOf({ status: 'Released', payoutStatus: 'Success' }), 'PaidOut');
+  assert.equal(moneyStageOf({ status: 'RefundQueued' }), 'Refund');
+  assert.equal(moneyStageOf({ status: 'Refunded' }), 'Refund');
+  assert.equal(moneyStageOf({ status: 'Disputed' }), 'Dispute');
+  assert.equal(moneyStageOf({ status: 'TransferNeedsReview' }), 'Review');
+  assert.equal(moneyStageOf({ status: 'Expired' }), 'NotPaid');
+  assert.equal(moneyStageOf({ status: 'Locked', stage: 'Dispute' }), 'Dispute');
+});
+
+test('cot Money is: tien dang o dau', () => {
+  const { moneyLocation } = stage();
+  assert.equal(moneyLocation({ status: 'Locked' }).label, 'Held by platform');
+  assert.equal(moneyLocation({ status: 'Releasing' }).label, 'Going to seller');
+  assert.equal(moneyLocation({ status: 'Released' }).label, 'With seller');
+  assert.equal(moneyLocation({ status: 'RefundQueued' }).label, 'Going back to buyer');
+  assert.equal(moneyLocation({ status: 'Refunded' }).label, 'Back with buyer');
+  assert.equal(moneyLocation({ status: 'Pending' }).label, 'Not received');
+});
+
+test('cot Next step: don nao cung co buoc tiep theo hoac da xong', () => {
+  const { nextStep } = stage();
+  const held = nextStep({ status: 'Locked', unlockAt: plus(3 * HOUR + 20 * MIN) }, NOW);
+  assert.equal(held.text, 'Pays the seller');
+  assert.equal(held.when, 'in 3h 20m');
+  assert.equal(nextStep({ status: 'Locked', payoutStatus: 'Failed', payoutNextRetryAt: plus(40 * MIN) }, NOW).when, 'in 40m');
+  assert.equal(nextStep({ status: 'Locked', payoutStatus: 'Failed', payoutNextRetryAt: plus(-MIN) }, NOW).when, 'due now');
+  assert.equal(nextStep({ status: 'Disputed', disputeAutoDecideAt: plus(2 * DAY + HOUR) }, NOW).when, 'in 2d 1h');
+  assert.equal(nextStep({ status: 'Disputed' }, NOW).text, 'Waiting for a moderator');
+  assert.match(nextStep({ status: 'TransferNeedsReview', transferReviewDecideAt: plus(10 * MIN) }, NOW).text, /Refunds in full/);
+  assert.equal(nextStep({ status: 'Released' }, NOW).done, true);
+  assert.equal(nextStep({ status: 'Refunded', organizerRevokePending: true }, NOW).done, false);
+  assert.equal(nextStep({ status: 'Expired' }, NOW).text, 'Nothing received');
+});
+
+test('viec dang cho: moi loai mot dong, ghi viec mac dinh va mo dung danh sach', () => {
+  const { attentionLine } = stage();
+  const d = attentionLine({ key: 'disputes', count: 2, amount: 210000, nextActionAt: plus(5 * HOUR) }, NOW);
+  assert.match(d.title, /^2 disputes open/);
+  assert.match(d.detail, /decided automatically in 5h 0m/);
+  assert.equal(d.to, '/admin/disputes');
+  const u = attentionLine({ key: 'unmatchedMoney', count: 1, amount: 50000, nextActionAt: plus(-MIN) }, NOW);
+  assert.match(u.title, /^1 transfer without an order/);
+  assert.match(u.detail, /back to the sender now/);
+  assert.equal(u.to, '/admin/transactions?view=incoming');
+  assert.equal(attentionLine({ key: 'payoutRetry', count: 1, amount: 1, nextActionAt: null }, NOW).to, '/admin/transactions?stage=PayingOut');
+  assert.equal(attentionLine({ key: 'somethingNew', count: 3, amount: 0, nextActionAt: null }, NOW).to, '/admin/transactions');
+});
+
+test('tien vao chia 4 phan cong lai dung bang tien vao', () => {
+  const { inflowParts } = stage();
+  const parts = inflowParts({ totalInflow: 1000, totalHeldInEscrow: 400, totalPayout: 300, totalRefundedAmount: 200, totalNetRevenue: 100 });
+  assert.deepEqual(parts.map((p) => p.key), ['held', 'paidOut', 'refunded', 'revenue']);
+  assert.equal(parts.reduce((s, p) => s + p.amount, 0), 1000);
+  assert.equal(Math.round(parts.reduce((s, p) => s + p.share, 0)), 100);
+  assert.ok(inflowParts({ totalInflow: 0, totalRefundedAmount: 0, totalNetRevenue: 0 }).every((p) => p.share === 0));
+});
+
+test('Today va ky truoc: so voi khoang lien truoc cung so ngay, gio Viet Nam', () => {
+  assert.equal(ops().rangeToDates('Today', NOW).fromDate, '2026-11-14T17:00:00.000Z');
+  assert.deepEqual(ops().previousRangeDates('Today', NOW), { fromDate: '2026-11-13T17:00:00.000Z', toDate: '2026-11-14T16:59:59.999Z' });
+  assert.deepEqual(ops().previousRangeDates('7d', NOW), { fromDate: '2026-11-01T17:00:00.000Z', toDate: '2026-11-08T16:59:59.999Z' });
+  assert.equal(ops().previousRangeDates('All', NOW), null);
+  assert.equal(ops().percentChange(120, 100), 20);
+  assert.equal(ops().percentChange(50, 100), -50);
+  assert.equal(ops().percentChange(50, 0), null);
+  assert.equal(ops().buildRevenueTrend('Today', [], NOW).length, 1);
+});
+
+test('bo loc tab va su kien len URL va sang tham so API', () => {
+  const f = ops().readTransactionFilters(sp('stage=PayingOut&eventId=11111111-2222-4333-8444-555555555555'));
+  assert.equal(f.stage, 'PayingOut');
+  assert.equal(ops().toTransactionParams(f).stage, 'PayingOut');
+  assert.equal(ops().toTransactionParams(f).eventId, '11111111-2222-4333-8444-555555555555');
+  assert.equal(ops().readTransactionFilters(sp('stage=Frozen&eventId=abc')).stage, '');
+  assert.equal(ops().readTransactionFilters(sp('stage=Frozen&eventId=abc')).eventId, '');
+});
+
+test('xuat CSV: so tho, o co dau phay duoc boc ngoac', () => {
+  const { transactionsCsv } = stage();
+  const csv = transactionsCsv([{ createdAt: '2026-11-15T03:00:00Z', paymentReference: 'TS1', eventName: 'Show, Live', originalTicketCode: 'T1',
+    buyerName: 'An', sellerName: 'Binh', totalBuyerPaid: 105000, netSellerPayout: 90000, status: 'Released', payoutStatus: 'Success' }], NOW);
+  const [head, row] = csv.split('\r\n');
+  assert.match(head, /^Created,Payment code,Event/);
+  assert.match(row, /"Show, Live"/);
+  assert.match(row, /,105000,90000,With seller,Done,/);
 });
 
 (async () => {
