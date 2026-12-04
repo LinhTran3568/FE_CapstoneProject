@@ -1,22 +1,29 @@
-// Khối thống kê sàn trên Dashboard (SCRUM-339, SCRUM-390, thiết kế lại 4/12): việc đang chờ, dòng tiền, doanh thu theo ngày,
-// doanh thu theo sự kiện, kho vé, người dùng, bảng sự kiện.
-// Biểu đồ theo sự kiện vẽ bằng thanh CSS: một chuỗi số nên một màu, không cần chú thích, số ghi ở cuối thanh bằng màu chữ.
-import React, { useState } from 'react';
+// Clean, minimal Admin Dashboard analytics components:
+// 4 essential KPI cards + 2 essential charts (Revenue trend, By event) + clean Events table.
+// Clicking any money KPI card or table price cell opens MoneyBreakdownModal with full reconciliation.
+import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
   BarChart3,
-  Boxes,
-  CheckCircle2,
   Clock,
   Loader2,
   TrendingUp,
-  Users,
 } from 'lucide-react';
-import type { AdminAttentionItemDto, AdminPlatformAnalyticsDto } from '@ticketshield/api-client';
+import type {
+  AdminAttentionItemDto,
+  AdminPlatformAnalyticsDto,
+  EventTransactionAnalyticsDto,
+} from '@ticketshield/api-client';
 import { RetryButton, errorText } from './AdminOpsUi';
+import {
+  MoneyBreakdownModal,
+  MoneyCellButton,
+  type BreakdownLine,
+  type MoneyBreakdownData,
+} from './MoneyBreakdownModal';
 import { RevenueTrendChart } from './RevenueTrendChart';
 import {
   buildRevenueTrend,
@@ -30,8 +37,21 @@ import {
 import { formatEventDateTime } from '../../utils/formatters';
 import { attentionLine, inflowParts, type InflowPart } from '../../utils/moneyStage';
 
-/** Màu duy nhất của thanh (slot 1 bảng màu mẫu, đã qua kiểm tra tương phản trên nền sáng). */
 const BAR_COLOR = '#2a78d6';
+
+const PART_COLOR: Record<InflowPart['key'], string> = {
+  held: '#257de0',
+  paidOut: '#f47230',
+  refunded: '#00b894',
+  revenue: '#f2a600',
+};
+
+const PART_HINT: Record<InflowPart['key'], string> = {
+  held: 'Locked in escrow awaiting payout, dispute, or organizer check',
+  paidOut: 'Net ticket payouts transferred to sellers',
+  refunded: 'Returned to buyers from disputes or cancellations',
+  revenue: 'Recognized platform fees (buyer + seller fees) on closed orders',
+};
 
 interface AnalyticsState {
   data: AdminPlatformAnalyticsDto | undefined;
@@ -53,7 +73,7 @@ export const DashboardRangePicker: React.FC<{ value: DashboardRange; onChange: (
         type="button"
         aria-pressed={value === r}
         onClick={() => onChange(r)}
-        className={`px-2.5 py-1 rounded-md text-xs font-semibold font-mono cursor-pointer ${
+        className={`px-2.5 py-1 rounded-md text-xs font-semibold font-mono cursor-pointer transition-colors ${
           value === r ? 'bg-[#101722] text-white' : 'text-[#667085] hover:text-[#101722]'
         }`}
       >
@@ -64,22 +84,26 @@ export const DashboardRangePicker: React.FC<{ value: DashboardRange; onChange: (
 );
 
 /**
- * Dòng tiền: một số to là Tiền vào, một thanh chia 4 phần (đang giữ, đã trả người bán, đã hoàn, doanh thu sàn)
- * cộng lại đúng bằng tiền vào. Chỉ Tiền vào so với kỳ trước. Tải lỗi thì báo lỗi kèm Retry, không hiện số 0 thay cho lỗi.
- * 4 màu là 4 ô đầu bảng màu mẫu (đã chạy validate_palette: qua CVD); 3 màu sau dưới 3:1 trên nền trắng nên
- * mỗi phần luôn có chú thích ghi tên và số tiền bằng chữ.
+ * 4 Clean Executive KPI Cards:
+ * 1. Money in (with GMV sub-metric)
+ * 2. Platform revenue
+ * 3. Paid to sellers
+ * 4. Held in escrow (with Refunded sub-metric)
+ * Clicking any card opens the full reconciliation breakdown modal.
  */
 export const DashboardMoneyFlow: React.FC<{
   analytics: AnalyticsState;
   range: DashboardRange;
   previousInflow?: number;
 }> = ({ analytics, range, previousInflow }) => {
+  const navigate = useNavigate();
+  const [breakdown, setBreakdown] = useState<MoneyBreakdownData | null>(null);
   const { data, isPending, isError, isFetching, error, refetch } = analytics;
 
   if (isPending) {
     return (
       <div className="bg-white border border-[#E5EAF0] rounded-xl p-5 flex items-center gap-2 text-xs text-[#667085] font-mono shadow-2xs">
-        <Loader2 className="w-4 h-4 animate-spin text-[#F45135]" /> Loading platform analytics...
+        <Loader2 className="w-4 h-4 animate-spin text-[#F45135]" /> Loading metrics...
       </div>
     );
   }
@@ -96,91 +120,193 @@ export const DashboardMoneyFlow: React.FC<{
   const { revenue } = data;
   const inflow = revenue.totalInflow ?? 0;
   const parts = inflowParts(revenue);
+  const byKey = Object.fromEntries(parts.map((p) => [p.key, p])) as Record<InflowPart['key'], InflowPart>;
   const change = previousInflow === undefined ? null : percentChange(inflow, previousInflow);
 
+  const openBreakdown = (focus: 'inflow' | InflowPart['key']) => {
+    const equationLines: BreakdownLine[] = parts.map((p, idx) => ({
+      label: p.label,
+      hint: `${inflow > 0 ? `${Math.round(p.share)}%` : '0%'} of Money in · ${PART_HINT[p.key]}`,
+      value: formatMoney(p.amount),
+      operator: idx === 0 ? undefined : '+',
+      dotColor: PART_COLOR[p.key],
+      emphasis: focus === p.key ? 'total' : 'normal',
+    }));
+
+    const focusedPart = focus === 'inflow' ? undefined : byKey[focus];
+    const stageLink: Record<InflowPart['key'], string> = {
+      held: '/admin/transactions?stage=Held',
+      paidOut: '/admin/transactions?stage=PaidOut',
+      refunded: '/admin/transactions?stage=Refund',
+      revenue: '/admin/transactions?stage=PaidOut',
+    };
+
+    setBreakdown({
+      eyebrow: 'Money reconciliation',
+      title: focusedPart ? focusedPart.label : 'Money in',
+      subtitle: orderDateNote(range),
+      amountLabel: focusedPart ? `${focusedPart.label} (${inflow > 0 ? `${Math.round(focusedPart.share)}%` : '0%'})` : 'Total Money in',
+      amountValue: formatMoney(focusedPart ? focusedPart.amount : inflow),
+      notice: {
+        tone: 'neutral',
+        text: focusedPart
+          ? PART_HINT[focusedPart.key]
+          : 'Total buyer payments received. Always equals Held + Paid to sellers + Refunded + Platform revenue.',
+      },
+      lines: [
+        ...equationLines,
+        {
+          label: 'Total Money in',
+          operator: '=',
+          value: formatMoney(inflow),
+          emphasis: 'total',
+          dividerBefore: true,
+        },
+        {
+          label: 'GMV (ticket volume)',
+          value: formatMoney(revenue.totalGmv),
+          dividerBefore: true,
+        },
+        ...(revenue.totalUnmatchedMoney != null && revenue.totalUnmatchedMoney > 0
+          ? [
+              {
+                label: 'Unmatched bank transfers (all time)',
+                value: formatMoney(revenue.totalUnmatchedMoney),
+              },
+            ]
+          : []),
+      ],
+      actions: [
+        ...(revenue.totalUnmatchedMoney != null && revenue.totalUnmatchedMoney > 0
+          ? [
+              {
+                label: 'Incoming money',
+                variant: 'secondary' as const,
+                onClick: () => {
+                  setBreakdown(null);
+                  navigate('/admin/transactions?view=incoming');
+                },
+              },
+            ]
+          : []),
+        {
+          label: focusedPart ? `View ${focusedPart.label.toLowerCase()} orders` : 'View transactions',
+          variant: 'primary',
+          onClick: () => {
+            setBreakdown(null);
+            navigate(focusedPart ? stageLink[focusedPart.key] : '/admin/transactions');
+          },
+        },
+      ],
+    });
+  };
+
   return (
-    <section aria-label="Money flow" className="bg-white border border-[#E5EAF0] rounded-xl p-5 shadow-2xs space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1 min-w-0">
-          <p className="text-[10.5px] font-mono text-[#667085] uppercase tracking-wider font-semibold">Money in</p>
-          <p className="text-3xl font-bold text-[#101722] font-mono tabular-nums">{formatMoney(inflow)}</p>
-          <p className="text-[11px] text-[#667085] flex flex-wrap items-center gap-x-2">
-            {change !== null && (
-              <span className={`inline-flex items-center gap-0.5 font-semibold ${change >= 0 ? 'text-emerald-700' : 'text-[#B4321C]'}`}>
-                {change >= 0 ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
-                {Math.abs(change)}% vs previous {range === 'Today' ? 'day' : range}
+    <>
+      <section aria-label="Key financial metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Card 1: Money in */}
+        <KpiCard
+          label="Money in"
+          value={formatMoney(inflow)}
+          accent="#101722"
+          primary
+          footer={
+            <div className="flex items-center justify-between gap-2 text-[11px] text-[#667085]">
+              <span>
+                GMV <span className="font-mono font-semibold text-[#344054]">{formatMoney(revenue.totalGmv)}</span>
               </span>
-            )}
-            <span>{orderDateNote(range)}</span>
-          </p>
-        </div>
-        <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
-          <div>
-            <dt className="text-[10px] font-mono uppercase text-[#667085]">GMV</dt>
-            <dd className="font-mono tabular-nums text-[#101722] font-semibold">{formatMoney(revenue.totalGmv)}</dd>
-          </div>
-          {!!revenue.totalSimulatedInflow && (
-            <div>
-              <dt className="text-[10px] font-mono uppercase text-[#667085]">Of which simulated</dt>
-              <dd className="font-mono tabular-nums text-[#101722] font-semibold">{formatMoney(revenue.totalSimulatedInflow)}</dd>
+              {change !== null && (
+                <span className={`inline-flex items-center font-mono font-semibold ${change >= 0 ? 'text-emerald-700' : 'text-[#B4321C]'}`}>
+                  {change >= 0 ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
+                  {Math.abs(change)}%
+                </span>
+              )}
             </div>
-          )}
-          {revenue.totalUnmatchedMoney != null && (
-            <div>
-              <dt className="text-[10px] font-mono uppercase text-[#667085]">Without an order (all time)</dt>
-              <dd className="font-mono tabular-nums text-[#101722] font-semibold">
-                <Link to="/admin/transactions?view=incoming" className="hover:text-[#F45135] hover:underline">
-                  {formatMoney(revenue.totalUnmatchedMoney)}
-                </Link>
-              </dd>
-            </div>
-          )}
-        </dl>
-      </div>
+          }
+          onClick={() => openBreakdown('inflow')}
+        />
 
-      {inflow > 0 ? (
-        <div className="flex h-3 w-full gap-[2px] overflow-hidden rounded-[4px]" role="img" aria-label={parts.map((p) => `${p.label} ${formatMoney(p.amount)}`).join(', ')}>
-          {parts
-            .filter((p) => p.amount > 0)
-            .map((p) => (
-              <span
-                key={p.key}
-                title={`${p.label}: ${formatMoney(p.amount)}`}
-                className="h-full first:rounded-l-[4px] last:rounded-r-[4px]"
-                style={{ width: `${p.share}%`, minWidth: 4, backgroundColor: PART_COLOR[p.key] }}
-              />
-            ))}
-        </div>
-      ) : (
-        <div className="h-3 w-full rounded-[4px] bg-slate-100" aria-hidden="true" />
-      )}
+        {/* Card 2: Platform revenue */}
+        <KpiCard
+          label="Platform revenue"
+          value={formatMoney(byKey.revenue.amount)}
+          accent={PART_COLOR.revenue}
+          muted={byKey.revenue.amount === 0}
+          footer={
+            <span className="text-[11px] text-[#667085]">
+              {inflow > 0 ? `${Math.round(byKey.revenue.share)}% of Money in` : 'Net platform fees'}
+            </span>
+          }
+          onClick={() => openBreakdown('revenue')}
+        />
 
-      <ul className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {parts.map((p) => (
-          <li key={p.key} className="min-w-0">
-            <p className="flex items-center gap-1.5 text-[11px] text-[#667085]">
-              <span className="inline-block h-2.5 w-2.5 rounded-[3px] shrink-0" style={{ backgroundColor: PART_COLOR[p.key] }} aria-hidden="true" />
-              <span className="truncate">{p.label}</span>
-            </p>
-            <p className="mt-0.5 text-base font-bold font-mono tabular-nums text-[#101722] truncate">{formatMoney(p.amount)}</p>
-            <p className="text-[10.5px] font-mono text-[#667085]">{inflow > 0 ? `${Math.round(p.share)}%` : '—'}</p>
-          </li>
-        ))}
-      </ul>
-    </section>
+        {/* Card 3: Paid to sellers */}
+        <KpiCard
+          label="Paid to sellers"
+          value={formatMoney(byKey.paidOut.amount)}
+          accent={PART_COLOR.paidOut}
+          muted={byKey.paidOut.amount === 0}
+          footer={
+            <span className="text-[11px] text-[#667085]">
+              {inflow > 0 ? `${Math.round(byKey.paidOut.share)}% of Money in` : 'Transferred to sellers'}
+            </span>
+          }
+          onClick={() => openBreakdown('paidOut')}
+        />
+
+        {/* Card 4: Held in escrow (+ Refunded if any) */}
+        <KpiCard
+          label="Held in escrow"
+          value={formatMoney(byKey.held.amount)}
+          accent={PART_COLOR.held}
+          muted={byKey.held.amount === 0}
+          footer={
+            <span className="text-[11px] text-[#667085]">
+              Refunded{' '}
+              <span className="font-mono font-semibold text-[#344054]">{formatMoney(byKey.refunded.amount)}</span>
+            </span>
+          }
+          onClick={() => openBreakdown(byKey.held.amount === 0 && byKey.refunded.amount > 0 ? 'refunded' : 'held')}
+        />
+      </section>
+
+      <MoneyBreakdownModal data={breakdown} onClose={() => setBreakdown(null)} />
+    </>
   );
 };
 
-const PART_COLOR: Record<InflowPart['key'], string> = {
-  held: '#257de0',
-  paidOut: '#f47230',
-  refunded: '#00b894',
-  revenue: '#f2a600',
-};
+const KpiCard: React.FC<{
+  label: string;
+  value: string;
+  accent: string;
+  primary?: boolean;
+  muted?: boolean;
+  footer: React.ReactNode;
+  onClick: () => void;
+}> = ({ label, value, accent, primary, muted, footer, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    title={`Click to view ${label} breakdown`}
+    className="group bg-white border border-[#E5EAF0] rounded-xl p-4 text-left shadow-2xs transition-all hover:border-[#101722]/30 hover:shadow-xs cursor-pointer min-w-0 flex flex-col justify-between gap-2.5"
+  >
+    <div className="flex items-center gap-2">
+      <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: accent }} aria-hidden="true" />
+      <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-[#667085] truncate">{label}</span>
+    </div>
+    <p
+      className={`font-mono font-bold tabular-nums tracking-tight truncate ${
+        primary ? 'text-2xl text-[#101722]' : muted ? 'text-2xl text-[#98A2B3]' : 'text-2xl text-[#101722]'
+      }`}
+    >
+      {value}
+    </p>
+    <div className="pt-2 border-t border-[#F0F2F5]">{footer}</div>
+  </button>
+);
 
 /**
- * Việc đang chờ (BR-G07): mỗi dòng là một loại tiền đang chờ, kèm việc hệ thống sẽ tự làm và lúc nào.
- * Tông trung tính: đây là việc đang được xử lý theo hạn, không phải lỗi. Không có gì thì một dòng xám.
+ * Only renders when there are actual items waiting for action (zero noise when empty).
  */
 export const NeedsAttention: React.FC<{
   items: AdminAttentionItemDto[] | undefined;
@@ -189,41 +315,28 @@ export const NeedsAttention: React.FC<{
   onRetry: () => void;
   now: Date;
 }> = ({ items, isPending, isError, onRetry, now }) => {
-  if (isPending) {
-    return (
-      <div className="bg-white border border-[#E5EAF0] rounded-xl p-4 flex items-center gap-2 text-xs text-[#667085] font-mono shadow-2xs">
-        <Loader2 className="w-4 h-4 animate-spin text-[#F45135]" /> Checking what is waiting...
-      </div>
-    );
-  }
+  if (isPending) return null;
   if (isError && !items) {
     return (
-      <div role="alert" className="bg-rose-50 border border-rose-200 rounded-xl p-4 flex items-center justify-between gap-3 text-xs text-rose-800">
-        <span>Could not load what is waiting.</span>
+      <div role="alert" className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs text-rose-800">
+        <span>Could not check pending items.</span>
         <RetryButton onClick={onRetry} />
       </div>
     );
   }
   const lines = (items ?? []).map((item) => attentionLine(item, now));
-  if (lines.length === 0) {
-    return (
-      <div className="bg-[#FAFBFD] border border-[#E5EAF0] rounded-xl px-4 py-3 flex items-center gap-2 text-xs text-[#667085]">
-        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-        <span>Nothing is waiting. Every order is on its normal schedule.</span>
-      </div>
-    );
-  }
+  if (lines.length === 0) return null;
+
   return (
-    <section aria-label="Needs attention" className="bg-white border border-[#E5EAF0] rounded-xl shadow-2xs">
-      <div className="flex items-center gap-2 px-4 pt-3.5 pb-2.5 border-b border-[#E5EAF0]">
-        <Clock className="w-4 h-4 text-[#F45135]" />
-        <h2 className="text-xs font-bold text-[#101722] uppercase tracking-wider font-mono">Waiting now</h2>
-        <span className="text-[11px] text-[#667085]">Each one has a deadline and a default action</span>
+    <section aria-label="Needs attention" className="bg-amber-50/60 border border-amber-200 rounded-xl shadow-2xs overflow-hidden">
+      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-amber-200/70">
+        <Clock className="w-3.5 h-3.5 text-amber-700" />
+        <h2 className="text-[11px] font-bold text-amber-900 uppercase tracking-wider font-mono">Waiting now</h2>
       </div>
-      <ul className="divide-y divide-[#E5EAF0]">
+      <ul className="divide-y divide-amber-200/60">
         {lines.map((line) => (
           <li key={line.key}>
-            <Link to={line.to} className="group flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-slate-50/70">
+            <Link to={line.to} className="group flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-amber-50">
               <span className="min-w-0">
                 <span className="block text-xs font-semibold text-[#101722] group-hover:text-[#F45135] truncate">{line.title}</span>
                 <span className="block text-[11px] text-[#667085] truncate">{line.detail}</span>
@@ -237,23 +350,18 @@ export const NeedsAttention: React.FC<{
   );
 };
 
-const Panel: React.FC<{ title: string; icon: React.ReactNode; badge?: string; action?: React.ReactNode; children: React.ReactNode }> = ({
-  title,
-  icon,
-  badge,
-  action,
-  children,
-}) => (
-  <div className="bg-white border border-[#E5EAF0] rounded-xl p-4 shadow-2xs space-y-3 min-w-0">
-    <div className="flex items-center justify-between gap-2 border-b border-[#E5EAF0] pb-2.5">
-      <div className="flex items-center gap-2">
+const Panel: React.FC<{
+  title: string;
+  icon: React.ReactNode;
+  action?: React.ReactNode;
+  className?: string;
+  children: React.ReactNode;
+}> = ({ title, icon, action, className = '', children }) => (
+  <div className={`bg-white border border-[#E5EAF0] rounded-xl p-4 shadow-2xs space-y-3 min-w-0 ${className}`}>
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5EAF0] pb-2.5">
+      <div className="flex items-center gap-2 min-w-0">
         {icon}
         <h2 className="text-xs font-bold text-[#101722] uppercase tracking-wider font-mono">{title}</h2>
-        {badge && (
-          <span className="text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-50 text-slate-500 border border-slate-200">
-            {badge}
-          </span>
-        )}
       </div>
       {action}
     </div>
@@ -261,53 +369,119 @@ const Panel: React.FC<{ title: string; icon: React.ReactNode; badge?: string; ac
   </div>
 );
 
-const openListings = (navigate: ReturnType<typeof useNavigate>, eventId: string) =>
-  navigate(`/admin/listings?eventId=${encodeURIComponent(eventId)}`);
-
 /**
- * Biểu đồ theo sự kiện, kho vé và người dùng, bảng sự kiện. Chỉ hiện khi đã có dữ liệu thống kê.
- * Kho vé và người dùng đọc `allTimeData` (bản All), vì BE đếm người mua, người bán theo khoảng ngày.
+ * 2 Essential Charts side-by-side (Revenue trend + Revenue/GMV by event) + Clean Events table.
  */
 export const DashboardAnalyticsPanels: React.FC<{
   data: AdminPlatformAnalyticsDto | undefined;
-  allTimeData: AdminPlatformAnalyticsDto | undefined;
-  allTimeFailed: boolean;
-  onRetryAllTime: () => void;
   range: DashboardRange;
-  /** Trần giá bán lại theo sự kiện (%), từ cài đặt trần giá. Thiếu thì cột ghi gạch ngang. */
   capByEvent?: Record<string, number>;
-}> = ({ data, allTimeData, allTimeFailed, onRetryAllTime, range, capByEvent }) => {
+}> = ({ data, range, capByEvent }) => {
   const navigate = useNavigate();
   const [metric, setMetric] = useState<EventMetric>('revenue');
+  const [eventBreakdown, setEventBreakdown] = useState<MoneyBreakdownData | null>(null);
+
+  const eventById = useMemo(
+    () => new Map((data?.eventTransactions ?? []).map((e) => [e.eventId, e])),
+    [data?.eventTransactions]
+  );
+
   if (!data) return null;
 
   const top = topEvents(data.eventTransactions, metric);
   const max = top[0]?.value ?? 0;
-  const inventory = allTimeData?.inventory;
-  const users = allTimeData?.users;
-  const inventoryRows = inventory
-    ? [
-        { label: 'Valid', value: inventory.validTickets },
-        { label: 'Locked for resale', value: inventory.lockedForResaleTickets },
-        { label: 'Transferred', value: inventory.transferredTickets },
-        { label: 'Used', value: inventory.usedTickets },
-        { label: 'Cancelled', value: inventory.cancelledTickets },
-      ]
-    : [];
   const events = [...data.eventTransactions].sort((a, b) => b.totalPlatformRevenue - a.totalPlatformRevenue);
+  const totalEventGmv = events.reduce((sum, e) => sum + e.totalTransactionVolume, 0);
+  const totalEventRevenue = events.reduce((sum, e) => sum + e.totalPlatformRevenue, 0);
   const trend = buildRevenueTrend(range, data.dailyRevenue, new Date());
+
+  const openEventBreakdown = (ev: EventTransactionAnalyticsDto, focus: 'gmv' | 'revenue') => {
+    const cap = capByEvent?.[ev.eventId];
+    const capLabel = cap === undefined ? '—' : cap > 0 ? `+${cap}% above face value` : 'Face value (0%)';
+    const avgGmv = ev.totalTicketsSold > 0 ? Math.round(ev.totalTransactionVolume / ev.totalTicketsSold) : 0;
+    const avgRev = ev.totalTicketsSold > 0 ? Math.round(ev.totalPlatformRevenue / ev.totalTicketsSold) : 0;
+    const takeRate =
+      ev.totalTransactionVolume > 0 ? ((ev.totalPlatformRevenue / ev.totalTransactionVolume) * 100).toFixed(1) : '0.0';
+    const gmvShare = totalEventGmv > 0 ? ((ev.totalTransactionVolume / totalEventGmv) * 100).toFixed(1) : '0.0';
+    const revShare = totalEventRevenue > 0 ? ((ev.totalPlatformRevenue / totalEventRevenue) * 100).toFixed(1) : '0.0';
+
+    setEventBreakdown({
+      eyebrow: focus === 'gmv' ? 'Event GMV breakdown' : 'Event revenue breakdown',
+      title: ev.eventName,
+      subtitle: `${ev.venue || 'TBA'} · ${formatEventDateTime(ev.eventStartAt)}`,
+      amountLabel: focus === 'gmv' ? 'Event GMV' : 'Event Platform Revenue',
+      amountValue: formatMoney(focus === 'gmv' ? ev.totalTransactionVolume : ev.totalPlatformRevenue),
+      notice:
+        ev.totalTicketsSold === 0
+          ? { tone: 'neutral', text: 'No tickets have been sold for this event in the selected period.' }
+          : {
+              tone: 'neutral',
+              text:
+                focus === 'gmv'
+                  ? `${gmvShare}% of total platform GMV across ${ev.totalTicketsSold} sold ${ev.totalTicketsSold === 1 ? 'ticket' : 'tickets'}.`
+                  : `${revShare}% of total platform revenue (${takeRate}% effective fee rate on event GMV).`,
+            },
+      lines: [
+        {
+          label: 'Event GMV (ticket volume)',
+          hint: ev.totalTicketsSold > 0 ? `Avg ${formatMoney(avgGmv)} per sold ticket` : undefined,
+          value: formatMoney(ev.totalTransactionVolume),
+          emphasis: focus === 'gmv' ? 'total' : 'normal',
+        },
+        {
+          label: 'Platform revenue (buyer + seller fees)',
+          hint: ev.totalTicketsSold > 0 ? `Avg ${formatMoney(avgRev)} per sold ticket · ${takeRate}% of GMV` : undefined,
+          value: formatMoney(ev.totalPlatformRevenue),
+          emphasis: focus === 'revenue' ? 'total' : 'normal',
+          dividerBefore: true,
+        },
+      ],
+      meta: [
+        { label: 'Sold / Listed', value: `${ev.totalTicketsSold} / ${ev.totalListings}` },
+        { label: 'Available', value: String(ev.totalTicketsAvailable) },
+        { label: 'Resale cap', value: capLabel },
+        { label: 'Event date', value: formatEventDateTime(ev.eventStartAt) },
+      ],
+      actions: [
+        {
+          label: 'View listings',
+          variant: 'secondary',
+          onClick: () => {
+            setEventBreakdown(null);
+            navigate(`/admin/listings?eventId=${encodeURIComponent(ev.eventId)}`);
+          },
+        },
+        {
+          label: 'View transactions',
+          variant: 'primary',
+          onClick: () => {
+            setEventBreakdown(null);
+            navigate(`/admin/transactions?eventId=${encodeURIComponent(ev.eventId)}`);
+          },
+        },
+      ],
+    });
+  };
 
   return (
     <>
-      <Panel title="Revenue trend" icon={<TrendingUp className="w-4 h-4 text-[#F45135]" />}>
-        <RevenueTrendChart points={trend} />
-      </Panel>
+      {/* 2 Essential Charts side-by-side */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="lg:col-span-8 flex flex-col">
+          <Panel title="Revenue trend" icon={<TrendingUp className="w-4 h-4 text-[#F45135]" />} className="flex-1 flex flex-col">
+            <div className="flex-1 flex items-center">
+              <div className="w-full">
+                <RevenueTrendChart points={trend} />
+              </div>
+            </div>
+          </Panel>
+        </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-7">
+        <div className="lg:col-span-4 flex flex-col">
           <Panel
             title={metric === 'revenue' ? 'Revenue by event' : 'GMV by event'}
             icon={<BarChart3 className="w-4 h-4 text-[#F45135]" />}
+            className="flex-1 flex flex-col"
             action={
               <div role="group" aria-label="Chart metric" className="inline-flex rounded-lg border border-[#E5EAF0] bg-slate-50 p-0.5">
                 {(
@@ -332,28 +506,42 @@ export const DashboardAnalyticsPanels: React.FC<{
             }
           >
             {top.length === 0 ? (
-              <p className="py-8 text-center text-xs text-[#667085]">No event has transactions in this period.</p>
+              <p className="py-10 text-center text-xs text-[#667085]">No event transactions in this period.</p>
             ) : (
-              <ul className="space-y-2.5" aria-label={metric === 'revenue' ? 'Platform revenue by event' : 'GMV by event'}>
+              <ul className="space-y-3" aria-label={metric === 'revenue' ? 'Platform revenue by event' : 'GMV by event'}>
                 {top.map((e) => {
-                  const label = `${e.eventName}: ${formatMoney(e.value)}`;
+                  const fullEvent = eventById.get(e.eventId);
                   return (
                     <li key={e.eventId}>
                       <button
                         type="button"
-                        title={label}
-                        aria-label={`${label}. Open listings of this event`}
-                        onClick={() => openListings(navigate, e.eventId)}
-                        className="group grid w-full grid-cols-[minmax(0,9rem)_1fr] items-center gap-3 text-left cursor-pointer"
+                        onClick={() => {
+                          if (fullEvent) openEventBreakdown(fullEvent, metric);
+                          else navigate(`/admin/listings?eventId=${encodeURIComponent(e.eventId)}`);
+                        }}
+                        className="group w-full rounded-lg border border-transparent p-1.5 -mx-1.5 text-left transition-colors hover:border-[#E5EAF0] hover:bg-[#FAFBFD] cursor-pointer"
                       >
-                        <span className="truncate text-xs text-[#101722] group-hover:text-[#F45135]">{e.eventName}</span>
-                        <span className="flex min-w-0 items-center gap-2">
+                        <div className="flex items-baseline justify-between gap-2 mb-1">
+                          <div className="min-w-0">
+                            <span className="block truncate text-xs font-semibold text-[#101722] group-hover:text-[#F45135]">
+                              {e.eventName}
+                            </span>
+                            {fullEvent && (
+                              <span className="block text-[10.5px] font-mono text-[#667085]">
+                                {formatEventDateTime(fullEvent.eventStartAt)}
+                              </span>
+                            )}
+                          </div>
+                          <span className="shrink-0 font-mono text-xs font-bold tabular-nums text-[#101722]">
+                            {formatMoney(e.value)}
+                          </span>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
                           <span
-                            className="h-3.5 rounded-r-[4px] group-hover:opacity-80"
-                            style={{ width: `${max > 0 ? Math.max((e.value / max) * 75, 1) : 0}%`, backgroundColor: BAR_COLOR }}
+                            className="block h-full rounded-full"
+                            style={{ width: `${max > 0 ? Math.max((e.value / max) * 100, 3) : 0}%`, backgroundColor: BAR_COLOR }}
                           />
-                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#101722]">{formatMoney(e.value)}</span>
-                        </span>
+                        </div>
                       </button>
                     </li>
                   );
@@ -362,65 +550,9 @@ export const DashboardAnalyticsPanels: React.FC<{
             )}
           </Panel>
         </div>
-
-        <div className="lg:col-span-5 space-y-5">
-          {!inventory || !users ? (
-            allTimeFailed ? (
-              <div role="alert" className="bg-rose-50 border border-rose-200 rounded-xl p-4 flex items-center justify-between gap-3 text-xs text-rose-800">
-                <span>Inventory and user totals unavailable.</span>
-                <RetryButton onClick={onRetryAllTime} />
-              </div>
-            ) : (
-              <div className="bg-white border border-[#E5EAF0] rounded-xl p-5 flex items-center gap-2 text-xs text-[#667085] font-mono">
-                <Loader2 className="w-4 h-4 animate-spin text-[#F45135]" /> Loading inventory and users...
-              </div>
-            )
-          ) : (
-            <>
-          <Panel title="Ticket inventory" icon={<Boxes className="w-4 h-4 text-[#F45135]" />} badge="All time">
-            <p className="text-xs text-[#667085]">
-              <span className="text-lg font-bold font-mono text-[#101722] tabular-nums">{inventory.totalTicketsInInventory}</span> tickets
-            </p>
-            <ul className="space-y-1.5">
-              {inventoryRows.map((row) => (
-                <li key={row.label} className="grid grid-cols-[8rem_1fr_auto] items-center gap-2 text-xs">
-                  <span className="text-[#667085]">{row.label}</span>
-                  <span className="h-1.5 rounded-full bg-slate-100 overflow-hidden" aria-hidden="true">
-                    <span
-                      className="block h-full rounded-full"
-                      style={{
-                        width: `${inventory.totalTicketsInInventory > 0 ? (row.value / inventory.totalTicketsInInventory) * 100 : 0}%`,
-                        backgroundColor: BAR_COLOR,
-                      }}
-                    />
-                  </span>
-                  <span className="font-mono tabular-nums text-[#101722] text-right min-w-[2.5rem]">{row.value}</span>
-                </li>
-              ))}
-            </ul>
-          </Panel>
-
-          <Panel title="Users" icon={<Users className="w-4 h-4 text-[#F45135]" />} badge="All time">
-            <div className="grid grid-cols-3 gap-3 text-xs">
-              {[
-                ['Total', users.totalUsers],
-                ['Active', users.activeUsers],
-                ['Buyers', users.totalBuyers],
-                ['Sellers', users.totalSellers],
-                ['Both', users.dualRoleUsers],
-              ].map(([label, value]) => (
-                <div key={label as string}>
-                  <p className="text-[10px] font-mono uppercase text-[#667085]">{label}</p>
-                  <p className="text-base font-bold font-mono tabular-nums text-[#101722]">{value}</p>
-                </div>
-              ))}
-            </div>
-          </Panel>
-            </>
-          )}
-        </div>
       </div>
 
+      {/* Clean 5-column Events table */}
       <Panel title="Events" icon={<BarChart3 className="w-4 h-4 text-[#F45135]" />}>
         {events.length === 0 ? (
           <p className="py-6 text-center text-xs text-[#667085]">No events yet.</p>
@@ -429,56 +561,81 @@ export const DashboardAnalyticsPanels: React.FC<{
             <table className="w-full text-left text-xs">
               <thead className="bg-[#F4F6F9] text-[#667085] border-y border-[#E5EAF0] text-[10px] font-mono font-bold uppercase tracking-wider">
                 <tr>
-                  <th className="py-2.5 px-4 min-w-[200px]">Event</th>
-                  <th className="py-2.5 px-4 min-w-[130px]">Date</th>
-                  <th className="py-2.5 px-4 text-right">Listings</th>
-                  <th className="py-2.5 px-4 text-right">Sold</th>
-                  <th className="py-2.5 px-4 text-right">Available</th>
-                  <th className="py-2.5 px-4 text-right" title="Highest resale price above face value">Cap</th>
-                  <th className="py-2.5 px-4 text-right min-w-[120px]">GMV</th>
-                  <th className="py-2.5 px-4 text-right min-w-[120px]">Revenue</th>
+                  <th className="py-2.5 px-4 min-w-[220px]">Event</th>
+                  <th className="py-2.5 px-3 text-right">Sold / Listed</th>
+                  <th className="py-2.5 px-3 text-right">Cap</th>
+                  <th className="py-2.5 px-4 text-right min-w-[130px]">GMV</th>
+                  <th className="py-2.5 px-4 text-right min-w-[130px]">Revenue</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5EAF0]">
-                {events.map((e) => (
-                  <tr
-                    key={e.eventId}
-                    tabIndex={0}
-                    onClick={() => openListings(navigate, e.eventId)}
-                    onKeyDown={(ev) => {
-                      if (ev.key === 'Enter' || ev.key === ' ') {
-                        ev.preventDefault();
-                        openListings(navigate, e.eventId);
-                      }
-                    }}
-                    className="hover:bg-slate-50/70 focus:bg-slate-50 focus:outline-none cursor-pointer"
-                  >
-                    <td className="py-2.5 px-4">
-                      <p className="font-semibold text-[#101722] truncate max-w-[260px]">{e.eventName}</p>
-                      <p className="text-[11px] text-[#667085] truncate max-w-[260px]">{e.venue}</p>
-                    </td>
-                    <td className="py-2.5 px-4 font-mono text-[#667085] whitespace-nowrap">{formatEventDateTime(e.eventStartAt)}</td>
-                    <td className="py-2.5 px-4 text-right font-mono tabular-nums">{e.totalListings}</td>
-                    <td className="py-2.5 px-4 text-right font-mono tabular-nums">{e.totalTicketsSold}</td>
-                    <td className="py-2.5 px-4 text-right font-mono tabular-nums">{e.totalTicketsAvailable}</td>
-                    <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#667085]">
-                      {capByEvent && capByEvent[e.eventId] !== undefined
-                        ? capByEvent[e.eventId] > 0
-                          ? `+${capByEvent[e.eventId]}%`
-                          : 'Face value'
-                        : '—'}
-                    </td>
-                    <td className="py-2.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">{formatMoney(e.totalTransactionVolume)}</td>
-                    <td className="py-2.5 px-4 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
-                      {formatMoney(e.totalPlatformRevenue)}
-                    </td>
-                  </tr>
-                ))}
+                {events.map((e) => {
+                  const cap = capByEvent?.[e.eventId];
+                  return (
+                    <tr
+                      key={e.eventId}
+                      tabIndex={0}
+                      onClick={() => openEventBreakdown(e, 'revenue')}
+                      onKeyDown={(ev) => {
+                        if (ev.key === 'Enter' || ev.key === ' ') {
+                          ev.preventDefault();
+                          openEventBreakdown(e, 'revenue');
+                        }
+                      }}
+                      className="hover:bg-slate-50/70 focus:bg-slate-50 focus:outline-none cursor-pointer"
+                    >
+                      <td className="py-3 px-4">
+                        <p className="font-semibold text-[#101722] truncate max-w-[300px]">{e.eventName}</p>
+                        <p className="text-[11px] text-[#667085] truncate max-w-[300px]">
+                          {formatEventDateTime(e.eventStartAt)} · {e.venue}
+                        </p>
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        <span className="font-semibold text-[#101722]">{e.totalTicketsSold}</span>
+                        <span className="text-[#667085]"> / {e.totalListings}</span>
+                      </td>
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                        {cap !== undefined ? (
+                          <span
+                            className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10.5px] font-mono font-semibold border ${
+                              cap > 0
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : 'bg-slate-50 text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            {cap > 0 ? `+${cap}%` : 'Face value'}
+                          </span>
+                        ) : (
+                          <span className="font-mono text-[#667085]">—</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <MoneyCellButton
+                          amount={formatMoney(e.totalTransactionVolume)}
+                          muted={e.totalTransactionVolume === 0}
+                          title="Click to inspect event GMV breakdown"
+                          onClick={() => openEventBreakdown(e, 'gmv')}
+                        />
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <MoneyCellButton
+                          amount={formatMoney(e.totalPlatformRevenue)}
+                          strong={e.totalPlatformRevenue > 0}
+                          muted={e.totalPlatformRevenue === 0}
+                          title="Click to inspect event revenue breakdown"
+                          onClick={() => openEventBreakdown(e, 'revenue')}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </Panel>
+
+      <MoneyBreakdownModal data={eventBreakdown} onClose={() => setEventBreakdown(null)} />
     </>
   );
 };

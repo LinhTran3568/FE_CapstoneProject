@@ -21,6 +21,11 @@ import {
   listingTone,
 } from '../components/admin/AdminOpsUi';
 import { ListingDetailDrawer } from '../components/admin/ListingDetailDrawer';
+import {
+  MoneyBreakdownModal,
+  MoneyCellButton,
+  type MoneyBreakdownData,
+} from '../components/admin/MoneyBreakdownModal';
 import { useAdminListings } from '../hooks/useAdminListings';
 import { useUrlFilters } from '../hooks/useUrlFilters';
 import {
@@ -93,6 +98,79 @@ export const AdminListingsPage: React.FC = () => {
     refetchOnWindowFocus: false,
   });
   const [selected, setSelected] = useState<AdminListingDto | null>(null);
+  const [priceBreakdown, setPriceBreakdown] = useState<MoneyBreakdownData | null>(null);
+
+  const openListingPriceBreakdown = (listing: AdminListingDto) => {
+    const verdict = ceilingVerdict(listing);
+    const diff = listing.resalePrice - listing.originalPrice;
+    const diffPct = listing.originalPrice > 0 ? (diff / listing.originalPrice) * 100 : 0;
+    const noticeTone = verdict === 'OVER' ? 'rose' : verdict === 'AT_CAP' ? 'amber' : 'emerald';
+    const noticeText =
+      verdict === 'OVER'
+        ? 'Listed resale price exceeds the maximum allowed price ceiling.'
+        : verdict === 'AT_CAP'
+          ? 'Listed right at the maximum resale price ceiling.'
+          : 'Listed within the allowed resale price ceiling.';
+
+    setPriceBreakdown({
+      eyebrow: 'Listing price breakdown',
+      title: 'Ticket resale price',
+      subtitle: `${listing.eventName || 'Unknown event'} · ${listing.maskedTicketCode}`,
+      amountLabel: 'Resale price',
+      amountValue: formatMoney(listing.resalePrice),
+      notice: { tone: noticeTone, text: noticeText },
+      lines: [
+        { label: 'Original face value', value: formatMoney(listing.originalPrice) },
+        {
+          label: diff === 0 ? 'Difference vs face value' : diff > 0 ? 'Markup above face value' : 'Discount below face value',
+          operator: diff === 0 ? undefined : diff > 0 ? '+' : '−',
+          value: formatMoney(Math.abs(diff)),
+          hint: diff === 0 ? '0% (same as original)' : `${diff > 0 ? '+' : ''}${formatPercent(diffPct)} vs original`,
+        },
+        {
+          label: 'Listed resale price',
+          operator: '=',
+          value: formatMoney(listing.resalePrice),
+          emphasis: 'total',
+          dividerBefore: true,
+        },
+        {
+          label: 'Max allowed when listed',
+          value: formatMoney(listing.maxAllowedPrice),
+          hint:
+            listing.appliedMarkupPercentage > 0
+              ? `Applied cap: +${formatPercent(listing.appliedMarkupPercentage)} above face value`
+              : 'Applied cap: Face value (0%)',
+          dividerBefore: true,
+        },
+        ...(capChanged(listing)
+          ? [
+              {
+                label: 'Current event cap',
+                value: `+${formatPercent(listing.eventMaxMarkupPercentage)}`,
+                hint: 'Event cap was updated after this listing was created',
+              },
+            ]
+          : []),
+      ],
+      meta: [
+        { label: 'Seller', value: listing.sellerName || '—' },
+        { label: 'Tier / Seat', value: [listing.tierName, listing.seatZone].filter(Boolean).join(' · ') || '—' },
+        { label: 'Status', value: listingStatusLabel(listing.listingStatus) },
+        { label: 'Listed on', value: formatEventDateTime(listing.createdAt) },
+      ],
+      actions: [
+        {
+          label: 'Open full listing details',
+          variant: 'primary',
+          onClick: () => {
+            setPriceBreakdown(null);
+            setSelected(listing);
+          },
+        },
+      ],
+    });
+  };
 
   const summary = data?.summary;
   const page = data?.listings;
@@ -293,9 +371,14 @@ export const AdminListingsPage: React.FC = () => {
                   )}
                 </td>
                 <td className="py-3 px-3 text-[#101722] truncate max-w-[160px]">{l.sellerName || '—'}</td>
-                <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                  <p className="font-semibold text-[#101722]"><span className="font-sans font-medium">Resale</span> {formatMoney(l.resalePrice)}</p>
-                  <p className="text-[11px] text-[#667085]"><span className="font-sans">Original</span> {formatMoney(l.originalPrice)}</p>
+                <td className="py-3 px-3 text-right whitespace-nowrap">
+                  <MoneyCellButton
+                    amount={formatMoney(l.resalePrice)}
+                    sublabel={`Orig ${formatMoney(l.originalPrice)}`}
+                    strong
+                    title="Click to inspect resale vs original price & cap breakdown"
+                    onClick={() => openListingPriceBreakdown(l)}
+                  />
                 </td>
                 <td className="py-3 px-3">
                   <PriceLimit listing={l} />
@@ -323,6 +406,7 @@ export const AdminListingsPage: React.FC = () => {
           }}
         />
       )}
+      <MoneyBreakdownModal data={priceBreakdown} onClose={() => setPriceBreakdown(null)} />
     </div>
   );
 };

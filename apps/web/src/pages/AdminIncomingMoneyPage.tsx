@@ -12,6 +12,11 @@ import {
   TableShell,
   errorText,
 } from '../components/admin/AdminOpsUi';
+import {
+  MoneyBreakdownModal,
+  MoneyCellButton,
+  type MoneyBreakdownData,
+} from '../components/admin/MoneyBreakdownModal';
 import { useIncomingTransfers, useMatchIncomingTransfer } from '../hooks/useIncomingTransfers';
 import { useNow } from '../hooks/useNow';
 import { useUIStore } from '../stores/uiStore';
@@ -42,8 +47,50 @@ export const AdminIncomingMoneyPage: React.FC<{
   const [status, setStatus] = useState('');
   const { data, isPending, isError, error, refetch, isFetching } = useIncomingTransfers(status);
   const now = useNow(60_000);
+  const [breakdown, setBreakdown] = useState<MoneyBreakdownData | null>(null);
   const rows = data?.items ?? [];
   const failedFirstLoad = isError && !data;
+
+  const openTransferBreakdown = (row: IncomingTransferDto) => {
+    const deadline = matchDeadlineLabel(row, now);
+    const remainingHeld = Math.max(0, row.amount - (row.refundAmount || 0));
+    setBreakdown({
+      eyebrow: 'Incoming bank transfer',
+      title: row.bankReference || 'Bank transfer',
+      subtitle: formatEventDateTime(row.transactionDate || row.receivedAt),
+      amountLabel: 'Transfer received',
+      amountValue: formatMoney(row.amount),
+      notice: row.lastVerificationError
+        ? { tone: 'rose', text: row.lastVerificationError }
+        : row.resolution
+          ? { tone: 'neutral', text: row.resolution }
+          : deadline
+            ? { tone: 'amber', text: deadline }
+            : undefined,
+      lines: [
+        { label: 'Amount received via bank', value: formatMoney(row.amount), emphasis: 'total' },
+        {
+          label: 'Queued / returned to sender',
+          operator: '−',
+          value: formatMoney(row.refundAmount || 0),
+          hint: row.refundAmount > 0 ? labelOf(REFUND_STATUS_LABEL, row.refundStatus) : 'No refund queued',
+        },
+        {
+          label: 'Remaining applied / held',
+          operator: '=',
+          value: formatMoney(remainingHeld),
+          emphasis: 'total',
+          dividerBefore: true,
+        },
+      ],
+      meta: [
+        { label: 'Match status', value: labelOf(INCOMING_STATUS_LABEL, row.matchStatus) },
+        { label: 'Order reference', value: row.paymentReference || 'Unmatched' },
+        { label: 'Transfer content', value: row.content || '—' },
+        { label: 'Source', value: row.isSimulated ? 'Simulated' : 'SePay bank' },
+      ],
+    });
+  };
 
   return (
     <div className="space-y-5">
@@ -93,10 +140,10 @@ export const AdminIncomingMoneyPage: React.FC<{
           <tr>
             <th className="py-3 px-3 min-w-[110px]">Received</th>
             <th className="py-3 px-3 min-w-[170px]">Bank transfer</th>
-            <th className="py-3 px-3 text-right min-w-[100px]">Amount</th>
+            <th className="py-3 px-3 text-right min-w-[110px]">Amount</th>
             <th className="py-3 px-3 min-w-[130px]">What it is</th>
             <th className="py-3 px-3 min-w-[110px]">Order</th>
-            <th className="py-3 px-3 min-w-[140px]">Money back</th>
+            <th className="py-3 px-3 text-right min-w-[140px]">Money back</th>
             <th className="py-3 px-3 min-w-[220px]">Action</th>
           </tr>
         }
@@ -114,17 +161,19 @@ export const AdminIncomingMoneyPage: React.FC<{
         ) : rows.length === 0 ? (
           <TableMessage colSpan={COLUMNS} kind="empty" title="Nothing to review" />
         ) : (
-          rows.map((row) => <LedgerRow key={row.id} row={row} now={now} />)
+          rows.map((row) => <LedgerRow key={row.id} row={row} now={now} onInspect={() => openTransferBreakdown(row)} />)
         )}
       </TableShell>
+
+      <MoneyBreakdownModal data={breakdown} onClose={() => setBreakdown(null)} />
     </div>
   );
 };
 
-const LedgerRow: React.FC<{ row: IncomingTransferDto; now: Date }> = ({ row, now }) => {
+const LedgerRow: React.FC<{ row: IncomingTransferDto; now: Date; onInspect: () => void }> = ({ row, now, onInspect }) => {
   const deadline = matchDeadlineLabel(row, now);
   return (
-    <tr className="align-top">
+    <tr className="align-top hover:bg-slate-50/70">
       <td className="py-3 px-3 font-mono text-[#667085] whitespace-nowrap">
         {formatEventDateTime(row.transactionDate || row.receivedAt)}
       </td>
@@ -137,7 +186,9 @@ const LedgerRow: React.FC<{ row: IncomingTransferDto; now: Date }> = ({ row, now
         </p>
         {row.isSimulated && <Pill tone="zinc">SIMULATED</Pill>}
       </td>
-      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">{formatMoney(row.amount)}</td>
+      <td className="py-3 px-3 text-right whitespace-nowrap">
+        <MoneyCellButton amount={formatMoney(row.amount)} strong title="Click to inspect transfer amount" onClick={onInspect} />
+      </td>
       <td className="py-3 px-3">
         <Pill tone={incomingTone(row.matchStatus)}>{labelOf(INCOMING_STATUS_LABEL, row.matchStatus)}</Pill>
         {row.resolution && <p className="mt-1 text-[11px] text-[#667085] max-w-[220px]">{row.resolution}</p>}
@@ -146,12 +197,14 @@ const LedgerRow: React.FC<{ row: IncomingTransferDto; now: Date }> = ({ row, now
         )}
       </td>
       <td className="py-3 px-3 font-mono text-[11px] text-[#101722] whitespace-nowrap">{row.paymentReference || '—'}</td>
-      <td className="py-3 px-3 text-[11px]">
+      <td className="py-3 px-3 text-right text-[11px]">
         {row.refundAmount > 0 ? (
-          <>
-            <span className="font-mono tabular-nums text-[#101722]">{formatMoney(row.refundAmount)}</span>
-            <span className="block text-[#667085]">{labelOf(REFUND_STATUS_LABEL, row.refundStatus)}</span>
-          </>
+          <MoneyCellButton
+            amount={formatMoney(row.refundAmount)}
+            sublabel={labelOf(REFUND_STATUS_LABEL, row.refundStatus)}
+            title="Click to inspect refund breakdown"
+            onClick={onInspect}
+          />
         ) : (
           <span className="text-[#667085]">—</span>
         )}
