@@ -101,28 +101,38 @@ export const EventMarkupControlPanel: React.FC<EventMarkupControlPanelProps> = (
   const pagedEvents = filteredEvents.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   // BR-L06: record that the organizer cancelled an event. Unlists its resale, refunds held money.
+  const [cancellingEvent, setCancellingEvent] = useState<EventResaleMarkupDto | null>(null);
+  const [cancelReason, setCancelReason] = useState<string>('');
+  const [cancelReasonError, setCancelReasonError] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
-  const handleCancelEvent = async (ev: EventResaleMarkupDto) => {
-    const reason = window.prompt(
-      `Cancel "${ev.eventName}"?
 
-Its resale listings are removed, holds are cancelled and every paid order whose money is still held is refunded in full. Orders already paid to the seller are listed for you to handle.
+  const openCancelModal = (ev: EventResaleMarkupDto) => {
+    setCancellingEvent(ev);
+    setCancelReason('');
+    setCancelReasonError(null);
+  };
 
-Reason (shown to buyers and sellers):`
-    );
-    if (reason == null) return;
-    if (!reason.trim()) {
-      setErrorMessage('A reason is required to cancel an event.');
+  const handleConfirmCancelEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancellingEvent) return;
+    const trimmed = cancelReason.trim();
+    if (!trimmed) {
+      setCancelReasonError('Please enter a reason to notify buyers and sellers.');
       return;
     }
     try {
-      setCancellingId(ev.eventId);
+      setCancellingId(cancellingEvent.eventId);
+      setCancelReasonError(null);
       setErrorMessage(null);
-      const result = await adminApi.cancelEvent(ev.eventId, reason.trim());
+      const result = await adminApi.cancelEvent(cancellingEvent.eventId, trimmed);
       setSuccessMessage(cancelEventSummary(result));
-      setEvents((prev) => prev.map((item) => (item.eventId === ev.eventId ? { ...item, status: 'CANCELLED' } : item)));
+      setEvents((prev) =>
+        prev.map((item) => (item.eventId === cancellingEvent.eventId ? { ...item, status: 'CANCELLED' } : item))
+      );
+      setCancellingEvent(null);
+      setCancelReason('');
     } catch (err: any) {
-      setErrorMessage(err.response?.data?.message || err.message || 'Failed to cancel the event.');
+      setCancelReasonError(err.response?.data?.message || err.message || 'Failed to cancel the event.');
     } finally {
       setCancellingId(null);
     }
@@ -419,9 +429,9 @@ Reason (shown to buyers and sellers):`
                         {!isEventCancelled(ev.status) && (
                           <button
                             type="button"
-                            onClick={() => void handleCancelEvent(ev)}
+                            onClick={() => openCancelModal(ev)}
                             disabled={cancellingId === ev.eventId}
-                            className="ml-1.5 px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-medium transition-colors shadow-2xs disabled:opacity-50"
+                            className="ml-1.5 px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-medium transition-colors shadow-2xs disabled:opacity-50 cursor-pointer"
                           >
                             {cancellingId === ev.eventId ? 'Cancelling...' : 'Cancel event'}
                           </button>
@@ -445,6 +455,132 @@ Reason (shown to buyers and sellers):`
           </div>
         )}
       </div>
+
+      {/* ── Cancel Event Modal ── */}
+      {cancellingEvent && (
+        <div
+          className="fixed inset-0 bg-[#101722]/50 backdrop-blur-[2px] z-50 flex items-center justify-center p-4"
+          onClick={() => {
+            if (!cancellingId) setCancellingEvent(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-event-modal-title"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border border-[#E5EAF0] rounded-2xl max-w-md w-full overflow-hidden shadow-2xl animate-in fade-in zoom-in-95"
+          >
+            {/* Header */}
+            <div className="px-5 py-4 bg-[#FAFBFD] border-b border-[#E5EAF0] flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-50 border border-rose-200 text-rose-600">
+                  <AlertTriangle className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h4 id="cancel-event-modal-title" className="text-sm font-bold text-[#101722]">
+                    Cancel Event
+                  </h4>
+                  <p className="text-xs font-semibold text-[#344054] mt-0.5 truncate">
+                    {cancellingEvent.eventName}
+                  </p>
+                  <p className="text-[11px] text-[#667085] truncate">
+                    {cancellingEvent.venue || 'Venue TBA'}
+                    {cancellingEvent.eventStartAt
+                      ? ` · ${new Date(cancellingEvent.eventStartAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
+                      : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={!!cancellingId}
+                onClick={() => setCancellingEvent(null)}
+                aria-label="Close"
+                className="p-1.5 rounded-lg text-[#667085] hover:text-[#101722] hover:bg-slate-100 cursor-pointer disabled:opacity-40"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmCancelEvent} className="p-5 space-y-4">
+              {/* Impact summary */}
+              <div className="rounded-xl bg-rose-50/70 border border-rose-200/80 p-3.5 space-y-1.5 text-[11.5px] text-rose-900">
+                <p className="font-semibold text-rose-800">What happens when you cancel this event:</p>
+                <ul className="list-disc pl-4 space-y-1 text-rose-800/90">
+                  <li>All active resale listings and checkout holds are removed immediately.</li>
+                  <li>Every paid order still held in escrow is refunded 100% to the buyer.</li>
+                  <li>Orders already paid out to sellers are listed for manual handling.</li>
+                </ul>
+              </div>
+
+              {/* Reason input */}
+              <div className="space-y-2">
+                <label htmlFor="cancel-event-reason" className="block text-xs font-semibold text-[#101722]">
+                  Cancellation reason <span className="text-rose-600">*</span>
+                  <span className="ml-1 font-normal text-[#667085]">(shown to buyers &amp; sellers)</span>
+                </label>
+                <textarea
+                  id="cancel-event-reason"
+                  rows={3}
+                  autoFocus
+                  value={cancelReason}
+                  onChange={(e) => {
+                    setCancelReason(e.target.value);
+                    if (cancelReasonError) setCancelReasonError(null);
+                  }}
+                  placeholder="e.g. Organizer officially cancelled the event due to weather conditions"
+                  className="w-full rounded-xl bg-[#FAFBFD] border border-[#E5EAF0] px-3 py-2 text-xs text-[#101722] placeholder:text-[#98A2B3] focus:outline-none focus:border-[#F45135] focus:bg-white resize-none"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {['Organizer cancelled the event', 'Event postponed indefinitely', 'Venue unavailable'].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        setCancelReason(preset);
+                        setCancelReasonError(null);
+                      }}
+                      className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200/80 text-[10.5px] font-medium text-[#475467] transition-colors cursor-pointer"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+                {cancelReasonError && (
+                  <p className="text-[11px] font-medium text-rose-600">{cancelReasonError}</p>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="pt-2 border-t border-[#E5EAF0] flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={!!cancellingId}
+                  onClick={() => setCancellingEvent(null)}
+                  className="px-3.5 py-2 rounded-lg border border-[#E5EAF0] bg-white hover:bg-slate-50 text-xs font-semibold text-[#101722] transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Keep event
+                </button>
+                <button
+                  type="submit"
+                  disabled={!!cancellingId}
+                  className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  {cancellingId ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Cancelling...</span>
+                    </>
+                  ) : (
+                    <span>Confirm cancel event</span>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* ── Edit Modal ── */}
       {editingEvent && (

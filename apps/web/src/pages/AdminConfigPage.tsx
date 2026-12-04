@@ -80,14 +80,9 @@ export const AdminConfigPage: React.FC = () => {
     <div className="space-y-6">
       {/* ── Page Header & Context ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E5EAF0] pb-4">
-        <div className="flex items-center gap-3">
-          <h1 className="text-xl font-bold text-[#101722] tracking-tight">
-            System Configuration
-          </h1>
-          <span className="text-xs font-mono font-bold px-2.5 py-0.5 rounded-full bg-[#F45135]/10 text-[#F45135] border border-[#F45135]/20">
-            Policy Engine
-          </span>
-        </div>
+        <h1 className="text-xl font-bold text-[#101722] tracking-tight">
+          System Configuration
+        </h1>
         <button
           type="button"
           onClick={fetchSummary}

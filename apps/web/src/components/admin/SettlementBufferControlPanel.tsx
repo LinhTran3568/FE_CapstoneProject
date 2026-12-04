@@ -19,6 +19,20 @@ export interface SettlementBufferControlPanelProps {
   onConfigUpdated?: (config: EscrowBufferConfigDto) => void;
 }
 
+type DurationUnit = 'seconds' | 'minutes' | 'hours';
+
+const UNIT_MULTIPLIER: Record<DurationUnit, number> = {
+  seconds: 1,
+  minutes: 60,
+  hours: 3600,
+};
+
+const pickBestUnit = (sec: number): { value: string; unit: DurationUnit } => {
+  if (sec > 0 && sec % 3600 === 0) return { value: String(sec / 3600), unit: 'hours' };
+  if (sec > 0 && sec % 60 === 0) return { value: String(sec / 60), unit: 'minutes' };
+  return { value: String(sec), unit: 'seconds' };
+};
+
 export const SettlementBufferControlPanel: React.FC<SettlementBufferControlPanelProps> = ({ onConfigUpdated }) => {
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
@@ -28,9 +42,58 @@ export const SettlementBufferControlPanel: React.FC<SettlementBufferControlPanel
   // Saved baseline values from backend
   const [savedConfig, setSavedConfig] = useState<EscrowBufferConfigDto | null>(null);
 
-  // Buffer and Cutoff values in seconds
+  // Buffer and Cutoff values in seconds + friendly text/unit draft so Backspace never snaps to 0
   const [bufferSeconds, setBufferSeconds] = useState<number>(86400);
+  const [bufferInput, setBufferInput] = useState<string>('24');
+  const [bufferUnit, setBufferUnit] = useState<DurationUnit>('hours');
+
   const [cutoffSeconds, setCutoffSeconds] = useState<number>(7200);
+  const [cutoffInput, setCutoffInput] = useState<string>('2');
+  const [cutoffUnit, setCutoffUnit] = useState<DurationUnit>('hours');
+
+  const applyBufferSeconds = (sec: number) => {
+    setBufferSeconds(sec);
+    const best = pickBestUnit(sec);
+    setBufferInput(best.value);
+    setBufferUnit(best.unit);
+  };
+
+  const applyCutoffSeconds = (sec: number) => {
+    setCutoffSeconds(sec);
+    const best = pickBestUnit(sec);
+    setCutoffInput(best.value);
+    setCutoffUnit(best.unit);
+  };
+
+  const handleBufferInputChange = (raw: string) => {
+    const cleaned = raw.replace(/[^0-9.]/g, '');
+    setBufferInput(cleaned);
+    const parsed = parseFloat(cleaned);
+    setBufferSeconds(Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * UNIT_MULTIPLIER[bufferUnit]) : 0);
+  };
+
+  const handleBufferUnitChange = (nextUnit: DurationUnit) => {
+    setBufferUnit(nextUnit);
+    if (bufferSeconds > 0) {
+      const converted = bufferSeconds / UNIT_MULTIPLIER[nextUnit];
+      setBufferInput(Number.isInteger(converted) ? String(converted) : String(+converted.toFixed(2)));
+    }
+  };
+
+  const handleCutoffInputChange = (raw: string) => {
+    const cleaned = raw.replace(/[^0-9.]/g, '');
+    setCutoffInput(cleaned);
+    const parsed = parseFloat(cleaned);
+    setCutoffSeconds(Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * UNIT_MULTIPLIER[cutoffUnit]) : 0);
+  };
+
+  const handleCutoffUnitChange = (nextUnit: DurationUnit) => {
+    setCutoffUnit(nextUnit);
+    if (cutoffSeconds > 0) {
+      const converted = cutoffSeconds / UNIT_MULTIPLIER[nextUnit];
+      setCutoffInput(Number.isInteger(converted) ? String(converted) : String(+converted.toFixed(2)));
+    }
+  };
 
   // Confirmation modal state for sensitive changes
   const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
@@ -42,8 +105,8 @@ export const SettlementBufferControlPanel: React.FC<SettlementBufferControlPanel
       const data = await adminApi.getEscrowBuffer();
       if (data) {
         setSavedConfig(data);
-        setBufferSeconds(data.bufferSeconds);
-        setCutoffSeconds(data.cutoffSeconds);
+        applyBufferSeconds(data.bufferSeconds);
+        applyCutoffSeconds(data.cutoffSeconds);
       }
     } catch (err: any) {
       console.error('Error fetching escrow buffer config:', err);
@@ -90,8 +153,8 @@ export const SettlementBufferControlPanel: React.FC<SettlementBufferControlPanel
       const result = await adminApi.updateEscrowBuffer(payload);
       if (result) {
         setSavedConfig(result);
-        setBufferSeconds(result.bufferSeconds);
-        setCutoffSeconds(result.cutoffSeconds);
+        applyBufferSeconds(result.bufferSeconds);
+        applyCutoffSeconds(result.cutoffSeconds);
         onConfigUpdated?.(result);
       }
       setSuccessMessage('Escrow buffer and cutoff thresholds successfully updated!');
@@ -204,17 +267,26 @@ export const SettlementBufferControlPanel: React.FC<SettlementBufferControlPanel
               </span>
             </div>
 
-            <div className="relative">
+            <div className="flex items-stretch rounded-lg border border-[#E5EAF0] bg-[#F4F6F9] focus-within:border-[#F45135] focus-within:bg-white transition-colors overflow-hidden">
               <input
-                type="number"
-                min="1"
-                max="2592000"
-                step="1"
-                value={bufferSeconds}
-                onChange={(e) => setBufferSeconds(parseInt(e.target.value, 10) || 0)}
-                className="w-full bg-[#F4F6F9] border border-[#E5EAF0] rounded-lg px-3 py-2 text-xs font-mono font-bold text-[#101722] focus:outline-none focus:border-[#F45135] focus:bg-white pr-16"
+                type="text"
+                inputMode="decimal"
+                value={bufferInput}
+                onChange={(e) => handleBufferInputChange(e.target.value)}
+                placeholder="Enter duration"
+                aria-label="Escrow holding buffer value"
+                className="flex-1 min-w-0 bg-transparent px-3 py-2 text-sm font-mono font-bold text-[#101722] focus:outline-none"
               />
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-[#667085]">seconds</span>
+              <select
+                aria-label="Escrow holding buffer unit"
+                value={bufferUnit}
+                onChange={(e) => handleBufferUnitChange(e.target.value as DurationUnit)}
+                className="border-l border-[#E5EAF0] bg-white px-3 py-2 text-xs font-mono font-semibold text-[#344054] focus:outline-none cursor-pointer"
+              >
+                <option value="seconds">seconds</option>
+                <option value="minutes">minutes</option>
+                <option value="hours">hours</option>
+              </select>
             </div>
 
             {/* Quick Presets Chips */}
@@ -224,8 +296,8 @@ export const SettlementBufferControlPanel: React.FC<SettlementBufferControlPanel
                 <button
                   key={p.value}
                   type="button"
-                  onClick={() => setBufferSeconds(p.value)}
-                  className={`px-2 py-0.5 rounded text-[11px] font-mono transition-colors ${
+                  onClick={() => applyBufferSeconds(p.value)}
+                  className={`px-2 py-0.5 rounded text-[11px] font-mono transition-colors cursor-pointer ${
                     bufferSeconds === p.value
                       ? 'bg-[#101722] text-white font-semibold'
                       : 'bg-slate-100 text-[#667085] hover:bg-slate-200 hover:text-[#101722]'
@@ -254,17 +326,26 @@ export const SettlementBufferControlPanel: React.FC<SettlementBufferControlPanel
               </span>
             </div>
 
-            <div className="relative">
+            <div className="flex items-stretch rounded-lg border border-[#E5EAF0] bg-[#F4F6F9] focus-within:border-[#F45135] focus-within:bg-white transition-colors overflow-hidden">
               <input
-                type="number"
-                min="1"
-                max="2592000"
-                step="1"
-                value={cutoffSeconds}
-                onChange={(e) => setCutoffSeconds(parseInt(e.target.value, 10) || 0)}
-                className="w-full bg-[#F4F6F9] border border-[#E5EAF0] rounded-lg px-3 py-2 text-xs font-mono font-bold text-[#101722] focus:outline-none focus:border-[#F45135] focus:bg-white pr-16"
+                type="text"
+                inputMode="decimal"
+                value={cutoffInput}
+                onChange={(e) => handleCutoffInputChange(e.target.value)}
+                placeholder="Enter duration"
+                aria-label="Pre-event resale cutoff value"
+                className="flex-1 min-w-0 bg-transparent px-3 py-2 text-sm font-mono font-bold text-[#101722] focus:outline-none"
               />
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-[#667085]">seconds</span>
+              <select
+                aria-label="Pre-event resale cutoff unit"
+                value={cutoffUnit}
+                onChange={(e) => handleCutoffUnitChange(e.target.value as DurationUnit)}
+                className="border-l border-[#E5EAF0] bg-white px-3 py-2 text-xs font-mono font-semibold text-[#344054] focus:outline-none cursor-pointer"
+              >
+                <option value="seconds">seconds</option>
+                <option value="minutes">minutes</option>
+                <option value="hours">hours</option>
+              </select>
             </div>
 
             {/* Quick Presets Chips */}
@@ -274,8 +355,8 @@ export const SettlementBufferControlPanel: React.FC<SettlementBufferControlPanel
                 <button
                   key={p.value}
                   type="button"
-                  onClick={() => setCutoffSeconds(p.value)}
-                  className={`px-2 py-0.5 rounded text-[11px] font-mono transition-colors ${
+                  onClick={() => applyCutoffSeconds(p.value)}
+                  className={`px-2 py-0.5 rounded text-[11px] font-mono transition-colors cursor-pointer ${
                     cutoffSeconds === p.value
                       ? 'bg-[#101722] text-white font-semibold'
                       : 'bg-slate-100 text-[#667085] hover:bg-slate-200 hover:text-[#101722]'
