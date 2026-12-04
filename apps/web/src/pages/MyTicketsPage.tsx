@@ -79,6 +79,14 @@ const getDisputeStatusBadge = (ticket: PurchasedTicketDto) => {
       dotClass: 'bg-violet-400',
     };
   }
+  if (status === 'PROCESSING') {
+    // BR-E08: đã trả tiền, TicketShield đang xác nhận việc chuyển vé với BTC. Chưa có mã vé.
+    return {
+      label: 'PROCESSING · CONFIRMING TRANSFER',
+      classes: 'bg-black/80 text-amber-300 border border-amber-400/50 backdrop-blur-md shadow-sm',
+      dotClass: 'bg-amber-400',
+    };
+  }
   if (status === 'REFUNDED' || status === 'REFUND_QUEUED') {
     return {
       label: status === 'REFUNDED' ? 'REFUNDED' : 'REFUND PENDING',

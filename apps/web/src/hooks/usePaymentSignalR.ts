@@ -9,8 +9,8 @@ export interface SignalRPaymentPayload {
   escrowStatus?: string;
   listingStatus?: string;
   totalBuyerPaid?: number;
-  newTicketCode?: string;
-  qrCodeData?: string;
+  // No ticket code or QR data: anyone watching the listing receives these events.
+  // The buyer reads the new ticket from My Tickets.
   paymentReceived?: boolean;
   refundRequired?: boolean;
   statusMessage?: string;

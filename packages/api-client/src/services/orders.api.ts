@@ -10,6 +10,7 @@ export type BuyerOrderStatus =
   | 'Refunded'
   | 'Disputed'
   | 'RefundQueued'
+  | 'TransferNeedsReview'
   | 'Expired'
   | 'Cancelled'
   | (string & {});
@@ -64,11 +65,17 @@ export interface BuyerOrderDto {
   disputeWaived: boolean;
 }
 
-/** Tính trên mọi đơn của người mua, không theo bộ lọc. */
+/**
+ * Tính trên mọi đơn của người mua, không theo bộ lọc. Chỉ đơn đã trả tiền; đơn con tách khi khiếu nại một vé
+ * combo được gộp vào đơn gốc. Spent gồm cả đơn đã/đang hoàn, phần hoàn ghi riêng ở 2 ô.
+ */
 export interface BuyerOrderSummaryDto {
   totalOrders: number;
   totalSpent: number;
+  /** Đã hoàn xong. */
   totalRefunded: number;
+  /** Đã duyệt hoàn, tiền chưa gửi. BE cũ không có thì coi là 0. */
+  totalRefundPending?: number;
   inEscrowOrdersCount: number;
 }
 

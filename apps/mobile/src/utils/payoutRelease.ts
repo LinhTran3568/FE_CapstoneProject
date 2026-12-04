@@ -8,6 +8,33 @@ export interface PayoutInfo {
   /** VND the seller receives */
   netPayout?: number | null;
   payoutCode?: string | null;
+  /** VND the bank actually sent (seller's share); preferred over netPayout once paid */
+  payoutAmount?: number | null;
+  /** The payout failed and is retried every hour */
+  payoutRetrying?: boolean;
+  payoutErrorMessage?: string | null;
+  /** The screen stopped asking for this payout (D7); say it is being processed instead of "being sent". */
+  checkStopped?: boolean;
+}
+
+/**
+ * D7 / item 31: after a hold ends or a payout starts, the screen asks again after these gaps, then stops
+ * (it used to ask every 5 seconds without end).
+ */
+export const PAYOUT_CHECK_DELAYS_MS = [3000, 6000, 12000, 24000, 30000] as const;
+
+/** Wait before the next check after `attempt` checks; null means stop asking. */
+export function nextPayoutCheckDelay(attempt: number): number | null {
+  return attempt >= 0 && attempt < PAYOUT_CHECK_DELAYS_MS.length ? PAYOUT_CHECK_DELAYS_MS[attempt] : null;
+}
+
+/** The money of this order is on its way to the seller (or should be): worth checking again. */
+export function isPayoutInProgress(info: PayoutInfo | undefined, now: Date): boolean {
+  if (!info || info.payoutRetrying) return false;
+  if (info.escrowStatus === 'Releasing') return true;
+  if (info.escrowStatus !== 'Locked' || !info.unlockAt) return false;
+  const unlockAt = new Date(info.unlockAt).getTime();
+  return !Number.isNaN(unlockAt) && unlockAt <= now.getTime();
 }
 
 export interface PayoutLine {
@@ -28,11 +55,28 @@ export function formatReleaseCountdown(totalSeconds: number): string {
 export function payoutLine(info: PayoutInfo, now: Date): PayoutLine | null {
   const isSeller = info.type === 'SELL';
   const amount = isSeller && info.netPayout ? `${formatPrice(info.netPayout)} ` : '';
-  const sending: PayoutLine = {
-    tone: 'warning',
-    text: isSeller ? `Payout ${amount}is being sent...` : 'Releasing payment to the seller...',
-    ticking: false,
-  };
+  const sending: PayoutLine = info.checkStopped
+    ? {
+        tone: 'warning',
+        text: isSeller
+          ? `Payout ${amount}is being processed. Pull down to refresh.`
+          : 'Payment to the seller is being processed.',
+        ticking: false,
+      }
+    : {
+        tone: 'warning',
+        text: isSeller ? `Payout ${amount}is being sent...` : 'Releasing payment to the seller...',
+        ticking: false,
+      };
+
+  if (isSeller && info.payoutRetrying) {
+    const reason = info.payoutErrorMessage?.trim();
+    return {
+      tone: 'danger',
+      text: reason ? `Payout retrying: ${reason}` : 'Payout retrying. We try again every hour.',
+      ticking: false,
+    };
+  }
 
   switch (info.escrowStatus) {
     case 'Locked': {
@@ -49,14 +93,17 @@ export function payoutLine(info: PayoutInfo, now: Date): PayoutLine | null {
     }
     case 'Releasing':
       return sending;
-    case 'Released':
+    case 'Released': {
+      const paid = isSeller ? info.payoutAmount ?? info.netPayout : null;
+      const paidText = paid ? `${formatPrice(paid)} ` : '';
       return {
         tone: 'success',
         text: isSeller
-          ? `Payout ${amount}sent${info.payoutCode ? ` · ${info.payoutCode}` : ''}`
+          ? `Payout ${paidText}sent${info.payoutCode ? ` · ${info.payoutCode}` : ''}`
           : 'Payment released to the seller',
         ticking: false,
       };
+    }
     case 'Disputed':
       return { tone: 'danger', text: 'Payment frozen while the dispute is reviewed', ticking: false };
     case 'Refunded':

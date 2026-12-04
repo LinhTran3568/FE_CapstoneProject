@@ -14,9 +14,10 @@ const TONE: Record<PayoutLine['tone'], { color: string; background: string; bord
 };
 
 /** Shows where the money of an order is, with a live countdown while it is held in escrow. */
-export function PayoutStatusLine({ type, escrowStatus, unlockAt, netPayout, payoutCode }: PayoutInfo) {
+export function PayoutStatusLine(info: PayoutInfo) {
+  const { escrowStatus, unlockAt } = info;
   const [now, setNow] = useState(() => new Date());
-  const line = payoutLine({ type, escrowStatus, unlockAt, netPayout, payoutCode }, now);
+  const line = payoutLine(info, now);
   const ticking = Boolean(line?.ticking);
 
   useEffect(() => {

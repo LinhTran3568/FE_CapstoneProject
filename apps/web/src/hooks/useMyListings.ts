@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { resaleListingsApi } from '@ticketshield/api-client';
 import type { SellerListingDto } from '@ticketshield/types';
+import { listingsPollInterval } from '../utils/settlePolling';
 
 /** Cache key for the signed-in seller's listings. Invalidate it after any listing change. */
 export const myListingsQueryKey = ['resale-listings', 'mine'] as const;
@@ -20,16 +21,8 @@ export const useMyListings = (refetchInterval?: number, enabled = true) =>
     refetchInterval: (query) => {
       if (typeof refetchInterval === 'number') return refetchInterval;
 
-      const listings = query.state.data ?? [];
-      const hasActiveSettlement = listings.some(
-        (l) => l.inSettlementBuffer || l.escrowStatus === 'Locked' || l.listingStatus === 'Transacting'
-      );
-      if (hasActiveSettlement) return 1500;
-
-      const hasOnSale = listings.some((l) => l.listingStatus === 'Verified');
-      if (hasOnSale) return 2500;
-
-      return 4000;
+      // D7: no more 1.5-second polling for the whole 24-hour hold window.
+      return listingsPollInterval(query.state.data ?? [], Date.now());
     },
     refetchIntervalInBackground: true,
     refetchOnWindowFocus: 'always',

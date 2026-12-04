@@ -135,6 +135,8 @@ export const AppRoutes: React.FC = () => {
           <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
           <Route path="/admin/events" element={<Navigate to="/admin/config?tab=markup" replace />} />
           <Route path="/admin/transactions" element={<AdminTransactionsPage />} />
+          {/* Sổ tiền vào giờ là tab "Incoming money" của trang Giao dịch; giữ link cũ. */}
+          <Route path="/admin/incoming-money" element={<Navigate to="/admin/transactions?view=incoming" replace />} />
           <Route path="/admin/listings" element={<AdminListingsPage />} />
           <Route path="/admin/config" element={<AdminConfigPage />} />
           <Route path="/admin/fees" element={<Navigate to="/admin/config?tab=fees" replace />} />

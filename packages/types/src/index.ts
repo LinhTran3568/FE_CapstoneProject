@@ -215,6 +215,11 @@ export interface SellerListingDto {
   inSettlementBuffer?: boolean;
   payoutStatus?: string | null;
   payoutProcessedAt?: string | null;
+  /** VND the bank actually sent for this ticket (its share of a combo payout); null until a payout succeeds */
+  payoutAmount?: number | null;
+  /** The payout failed and is retried every hour; show payoutErrorMessage instead of a countdown */
+  payoutRetrying?: boolean;
+  payoutErrorMessage?: string | null;
   payoutBankInfo?: string | null;
   payoutCode?: string | null;
   payoutAccountName?: string | null;
@@ -241,6 +246,8 @@ export interface MyPayoutDto {
   unlockAt: string | null;
   eventName: string;
   originalTicketCode: string;
+  /** D10: every ticket of the order (the seller's own codes); a combo has several. Missing on older BE. */
+  ticketCodes?: string[];
   amount: number;
   status: string;
   recipientBankCode: string;
@@ -388,6 +395,9 @@ export interface HoldListingForPurchaseResponse {
   unlockAt: string;
   holdDurationSeconds: number;
   serverNow?: string;
+  /** D2: extensions used on this hold, and the most allowed (admin setting Hold_MaxExtensions). */
+  holdExtensionCount?: number;
+  maxHoldExtensions?: number;
 
   // Bundle support (FE-5.2.6 / BE-CORE-5.2.3)
   bundleId?: string | null;

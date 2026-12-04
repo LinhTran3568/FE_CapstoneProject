@@ -9,6 +9,7 @@ import type {
   EventTransactionAnalyticsDto,
 } from '@ticketshield/api-client';
 import { formatEventDateTime, formatVND } from './formatters';
+import { MONEY_STAGE_KEYS } from './moneyStage';
 import { ESCROW_STATUS_LABEL, LISTING_STATUS_LABEL, PAYOUT_STATUS_LABEL, VERIFICATION_STATUS_LABEL } from './moneyStatus';
 
 // ── Tiền ──
@@ -21,23 +22,46 @@ export const formatMoney = (amount?: number | null): string =>
 
 const MINUTE_MS = 60 * 1000;
 
+const countdown = (diff: number): string => {
+  const totalMinutes = Math.floor(diff / MINUTE_MS);
+  if (totalMinutes < 1) return 'in <1m';
+  const days = Math.floor(totalMinutes / (24 * 60));
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return `in ${days}d ${hours}h`;
+  if (hours > 0) return `in ${hours}h ${minutes}m`;
+  return `in ${minutes}m`;
+};
+
+/**
+ * BR-E08: đơn TransferNeedsReview được hỏi lại BTC mỗi phút, tới hạn thì tự hoàn 100%.
+ * Ghi thời gian còn lại tới lúc tự quyết; chưa có hạn (worker chưa xem lần nào) thì ghi đang hỏi.
+ */
+export const transferReviewLabel = (
+  tx: Pick<AdminTransactionDto, 'status' | 'transferReviewDecideAt'>,
+  now: Date
+): string | null => {
+  if (tx.status !== 'TransferNeedsReview') return null;
+  if (!tx.transferReviewDecideAt) return 'Checking with organizer';
+  const at = new Date(tx.transferReviewDecideAt);
+  if (Number.isNaN(at.getTime())) return 'Checking with organizer';
+  const diff = at.getTime() - now.getTime();
+  return diff > 0 ? `Auto-decision ${countdown(diff)}` : 'Auto-decision due';
+};
+
 /** Giao dịch còn giữ tiền thì đếm ngược tới lúc mở khoá, ngược lại ghi ngày giờ mở khoá. */
-export const unlockLabel = (tx: Pick<AdminTransactionDto, 'status' | 'unlockAt'>, now: Date): string => {
+export const unlockLabel = (
+  tx: Pick<AdminTransactionDto, 'status' | 'unlockAt'> & Partial<Pick<AdminTransactionDto, 'transferReviewDecideAt'>>,
+  now: Date
+): string => {
+  const review = transferReviewLabel(tx, now);
+  if (review) return review;
   if (!tx.unlockAt) return '—';
   const at = new Date(tx.unlockAt);
   if (Number.isNaN(at.getTime())) return '—';
 
   const diff = at.getTime() - now.getTime();
-  if (tx.status === 'Locked' && diff > 0) {
-    const totalMinutes = Math.floor(diff / MINUTE_MS);
-    if (totalMinutes < 1) return 'in <1m';
-    const days = Math.floor(totalMinutes / (24 * 60));
-    const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
-    const minutes = totalMinutes % 60;
-    if (days > 0) return `in ${days}d ${hours}h`;
-    if (hours > 0) return `in ${hours}h ${minutes}m`;
-    return `in ${minutes}m`;
-  }
+  if (tx.status === 'Locked' && diff > 0) return countdown(diff);
   return formatEventDateTime(tx.unlockAt);
 };
 
@@ -64,6 +88,85 @@ export const moneySplit = (tx: MoneyFields): MoneySplit => ({
   sellerReceives: tx.netSellerPayout,
   platformKeeps: tx.buyerFee + tx.sellerFee,
 });
+
+// ── Tiền của một đơn đang ở đâu (rà soát dòng tiền 2/12, mục 4.2) ──
+
+/** Người mua chưa từng trả tiền vào sàn: số tiền của đơn chỉ là giá, không phải tiền đã nhận. */
+const NO_MONEY_STATUSES: readonly string[] = ['Pending', 'Expired', 'Cancelled'];
+const CLOSED_STATUSES: readonly string[] = ['Released', 'Refunded'];
+
+export const moneyNeverArrived = (status?: string | null): boolean => !!status && NO_MONEY_STATUSES.includes(status);
+
+export type OrderMoneyLineKey = 'in' | 'paidOut' | 'refunded' | 'held' | 'revenue';
+
+export interface OrderMoneyLine {
+  key: OrderMoneyLineKey;
+  label: string;
+  /** null khi BE chưa gửi số này. */
+  amount: number | null;
+}
+
+export interface OrderMoneyView {
+  /** false khi tiền chưa từng vào sàn: các số hiện mờ. */
+  received: boolean;
+  /** Một câu: tiền đang ở đâu, đơn chưa xong thì đang chờ gì. Trạng thái lạ thì rỗng. */
+  summary: string;
+  /** Luôn đủ 4 dòng: nhận, đã trả người bán, đã hoàn (kể cả 0), còn giữ hoặc doanh thu. */
+  lines: OrderMoneyLine[];
+}
+
+type OrderMoneyFields = Pick<
+  AdminTransactionDto,
+  'status' | 'moneyIn' | 'moneyPaidOut' | 'moneyRefunded' | 'moneyHeld' | 'moneyRevenue' | 'disputeRefundAmount'
+>;
+
+const NO_MONEY_SUMMARY: Record<string, string> = {
+  Pending: 'No money received: the buyer has not paid yet.',
+  Expired: 'No money received: the hold ran out before the buyer paid.',
+  Cancelled: 'No money received: the order was cancelled.',
+};
+
+const OPEN_SUMMARY: Record<string, string> = {
+  Locked: 'Held until the hold window ends, then paid to the seller.',
+  Releasing: 'Held while the payout to the seller is being sent.',
+  Disputed: 'Held until the dispute is decided.',
+  RefundQueued: 'Held until the refund to the buyer is sent.',
+  TransferNeedsReview: 'Held while TicketShield re-checks the ticket transfer with the organizer every minute; refunded in full if it is not confirmed in time.',
+};
+
+const CLOSED_SUMMARY: Record<string, string> = {
+  Released: 'Closed: the seller was paid, the platform keeps the rest as revenue.',
+  Refunded: 'Closed: the buyer got the refund, the platform keeps what is left as revenue.',
+};
+
+/**
+ * Tiền của đơn theo trạng thái, đọc thẳng số BE chia (cùng cách tính với các ô tổng):
+ * Released là đã trả người bán + doanh thu, Refunded là đã hoàn + phần còn lại thành doanh thu,
+ * đơn chưa xong là còn giữ + đang chờ gì, Pending/Expired/Cancelled là chưa nhận đồng nào.
+ */
+export const orderMoneyView = (tx: OrderMoneyFields): OrderMoneyView => {
+  const received = !moneyNeverArrived(tx.status);
+  const closed = CLOSED_STATUSES.includes(tx.status);
+  const amount = (value: number | undefined) => (received ? value ?? null : 0);
+
+  let summary = NO_MONEY_SUMMARY[tx.status] ?? CLOSED_SUMMARY[tx.status] ?? OPEN_SUMMARY[tx.status] ?? '';
+  if (tx.status === 'RefundQueued' && typeof tx.disputeRefundAmount === 'number') {
+    summary = `Held until the refund of ${formatMoney(tx.disputeRefundAmount)} to the buyer is sent.`;
+  }
+
+  return {
+    received,
+    summary,
+    lines: [
+      { key: 'in', label: 'Received from buyer', amount: amount(tx.moneyIn) },
+      { key: 'paidOut', label: 'Paid to seller', amount: amount(tx.moneyPaidOut) },
+      { key: 'refunded', label: 'Refunded to buyer', amount: amount(tx.moneyRefunded) },
+      closed
+        ? { key: 'revenue', label: 'Platform revenue', amount: amount(tx.moneyRevenue) }
+        : { key: 'held', label: 'Held by platform', amount: amount(tx.moneyHeld) },
+    ],
+  };
+};
 
 export type TimelineKey = 'created' | 'transferred' | 'dispute' | 'unlock' | 'settled';
 
@@ -178,33 +281,72 @@ export const topEvents = <T extends EventMetricFields>(
     .sort((a, b) => b.value - a.value)
     .slice(0, limit);
 
-export type DashboardRange = '7d' | '30d' | 'All';
+export type DashboardRange = 'Today' | '7d' | '30d' | 'All';
 
-const startOfLocalDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+/** Số ngày của khoảng (tính cả hôm nay). All thì không có. */
+const RANGE_DAYS: Record<Exclude<DashboardRange, 'All'>, number> = { Today: 1, '7d': 7, '30d': 30 };
 
-/** 7d và 30d tính cả hôm nay, bắt đầu từ đầu ngày theo giờ máy. */
+// ── Ngày theo giờ Việt Nam ──
+// BE lọc và gom tiền theo ngày tạo đơn tính giờ Việt Nam (UTC+7, không đổi giờ theo mùa), nên mốc ngày ở đây
+// cũng tính theo giờ Việt Nam: máy admin đặt múi giờ nào thì khoảng ngày vẫn như nhau.
+
+const DAY_MS = 24 * 60 * MINUTE_MS;
+const VIETNAM_OFFSET_MS = 7 * 60 * MINUTE_MS;
+
+/** Ngày `yyyy-MM-dd` theo giờ Việt Nam của một thời điểm. */
+const vietnamDay = (at: Date): string => new Date(at.getTime() + VIETNAM_OFFSET_MS).toISOString().slice(0, 10);
+
+/** 00:00 giờ Việt Nam của ngày `yyyy-MM-dd`, cộng thêm `addDays` ngày (số âm là lùi lại). */
+const vietnamMidnight = (day: string, addDays = 0): Date =>
+  new Date(Date.parse(`${day}T00:00:00Z`) - VIETNAM_OFFSET_MS + addDays * DAY_MS);
+
+const RANGE_NOTE: Record<DashboardRange, string> = {
+  Today: 'today',
+  '7d': 'last 7 days, today included',
+  '30d': 'last 30 days, today included',
+  All: 'all orders',
+};
+
+/** Chú thích dưới các ô tiền: số đếm theo ngày tạo đơn, giờ Việt Nam. Có khoảng ngày thì ghi thêm khoảng. */
+export const orderDateNote = (range?: DashboardRange): string =>
+  range ? `By order date (Vietnam time): ${RANGE_NOTE[range]}` : 'By order date (Vietnam time)';
+
+/** Today, 7d và 30d tính cả hôm nay, bắt đầu từ 00:00 giờ Việt Nam. */
 export const rangeToDates = (range: DashboardRange, now: Date): { fromDate?: string } => {
   if (range === 'All') return {};
-  const days = range === '7d' ? 7 : 30;
-  const from = startOfLocalDay(now);
-  from.setDate(from.getDate() - (days - 1));
-  return { fromDate: from.toISOString() };
+  const days = RANGE_DAYS[range];
+  return { fromDate: vietnamMidnight(vietnamDay(now), -(days - 1)).toISOString() };
 };
+
+/**
+ * Khoảng liền trước, cùng số ngày, để so tiền vào với kỳ trước. All thì không có kỳ trước.
+ * Today so với hôm qua, 7d so với 7 ngày trước đó.
+ */
+export const previousRangeDates = (range: DashboardRange, now: Date): { fromDate: string; toDate: string } | null => {
+  if (range === 'All') return null;
+  const days = RANGE_DAYS[range];
+  const start = vietnamMidnight(vietnamDay(now), -(days - 1));
+  return {
+    fromDate: new Date(start.getTime() - days * DAY_MS).toISOString(),
+    toDate: new Date(start.getTime() - 1).toISOString(),
+  };
+};
+
+/** Phần trăm thay đổi so với kỳ trước, làm tròn số nguyên. Kỳ trước bằng 0 thì không so được. */
+export const percentChange = (current: number, previous: number): number | null =>
+  previous > 0 ? Math.round(((current - previous) / previous) * 100) : null;
 
 // ── Biểu đồ doanh thu theo ngày (SCRUM-391) ──
 
 export interface RevenueTrendPoint {
-  /** `yyyy-MM-dd` theo giờ máy, cùng dạng với `DailyRevenueDto.date` của BE (giờ Việt Nam). */
+  /** `yyyy-MM-dd` theo giờ Việt Nam, cùng dạng với `DailyRevenueDto.date` của BE. */
   date: string;
   netRevenue: number;
   gmv: number;
 }
 
-const localDayKey = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
 /**
- * Đủ từng ngày từ đầu khoảng tới hôm nay, ngày BE không trả thì bằng 0.
+ * Đủ từng ngày từ đầu khoảng tới hôm nay (giờ Việt Nam), ngày BE không trả thì bằng 0.
  * 7d và 30d bắt đầu giống `rangeToDates`. All bắt đầu từ ngày sớm nhất có doanh thu,
  * chưa có ngày nào thì trả mảng rỗng.
  */
@@ -215,22 +357,22 @@ export const buildRevenueTrend = (
 ): RevenueTrendPoint[] => {
   const rows = daily ?? [];
   const byDay = new Map(rows.map((row) => [row.date, row]));
-  const today = startOfLocalDay(now);
+  const today = vietnamDay(now);
 
-  let start: Date;
+  let start: string;
   if (range === 'All') {
     const first = rows.map((row) => row.date).filter((date) => DATE_RE.test(date)).sort()[0];
     if (!first) return [];
-    const [y, m, d] = first.split('-').map(Number);
-    start = new Date(y, m - 1, d);
+    start = first;
   } else {
-    start = new Date(today);
-    start.setDate(start.getDate() - ((range === '7d' ? 7 : 30) - 1));
+    start = vietnamDay(vietnamMidnight(today, -(RANGE_DAYS[range] - 1)));
   }
 
+  // Đếm ngày trên lịch (mốc UTC 00:00 của từng ngày) nên không lệch vì múi giờ của máy.
   const points: RevenueTrendPoint[] = [];
-  for (const day = new Date(start); day <= today; day.setDate(day.getDate() + 1)) {
-    const key = localDayKey(day);
+  const last = Date.parse(`${today}T00:00:00Z`);
+  for (let at = Date.parse(`${start}T00:00:00Z`); at <= last; at += DAY_MS) {
+    const key = new Date(at).toISOString().slice(0, 10);
     const row = byDay.get(key);
     points.push({ date: key, netRevenue: row?.netRevenue ?? 0, gmv: row?.gmv ?? 0 });
   }
@@ -280,12 +422,11 @@ const oneOf = (allowed: readonly string[], value: string | null) =>
 
 const readGuid = (value: string | null) => (value && GUID_RE.test(value) ? value : '');
 
-/** "YYYY-MM-DD" → đầu ngày hoặc cuối ngày theo giờ máy, dạng ISO. */
+/** "YYYY-MM-DD" → 00:00:00.000 hoặc 23:59:59.999 giờ Việt Nam của ngày đó, dạng ISO. */
 const dayBoundaryIso = (value: string, end: boolean): string | undefined => {
   if (!value) return undefined;
-  const [y, m, d] = value.split('-').map(Number);
-  const date = end ? new Date(y, m - 1, d, 23, 59, 59, 999) : new Date(y, m - 1, d);
-  return date.toISOString();
+  const start = vietnamMidnight(value);
+  return (end ? new Date(start.getTime() + DAY_MS - 1) : start).toISOString();
 };
 
 /** Đổi bộ lọc thì về trang 1. Chỉ đổi trang thì giữ nguyên bộ lọc. */
@@ -307,6 +448,9 @@ export interface TransactionFilters {
   page: number;
   size: number;
   keyword: string;
+  /** Tab: tiền đang ở đâu (MoneyStage). Rỗng là tất cả. */
+  stage: string;
+  eventId: string;
   status: string;
   payoutStatus: string;
   holdOnly: boolean;
@@ -318,6 +462,8 @@ export const readTransactionFilters = (search: URLSearchParams): TransactionFilt
   page: readPage(search.get('page')),
   size: readSize(search.get('size')),
   keyword: search.get('q') ?? '',
+  stage: oneOf(MONEY_STAGE_KEYS, search.get('stage')),
+  eventId: readGuid(search.get('eventId')),
   status: oneOf(Object.keys(ESCROW_STATUS_LABEL), search.get('status')),
   payoutStatus: oneOf(Object.keys(PAYOUT_STATUS_LABEL), search.get('payout')),
   holdOnly: search.get('hold') === '1',
@@ -329,6 +475,8 @@ export const readTransactionFilters = (search: URLSearchParams): TransactionFilt
 export const writeTransactionFilters = (f: TransactionFilters): string => {
   const search = new URLSearchParams();
   writeCommon(search, f);
+  if (f.stage) search.set('stage', f.stage);
+  if (f.eventId) search.set('eventId', f.eventId);
   if (f.status) search.set('status', f.status);
   if (f.payoutStatus) search.set('payout', f.payoutStatus);
   if (f.holdOnly) search.set('hold', '1');
@@ -340,6 +488,8 @@ export const toTransactionParams = (f: TransactionFilters): AdminTransactionsPar
   page: f.page,
   size: f.size,
   keyword: f.keyword.trim() || undefined,
+  stage: f.stage || undefined,
+  eventId: f.eventId || undefined,
   status: f.status || undefined,
   payoutStatus: f.payoutStatus || undefined,
   inSettlementBufferOnly: f.holdOnly || undefined,

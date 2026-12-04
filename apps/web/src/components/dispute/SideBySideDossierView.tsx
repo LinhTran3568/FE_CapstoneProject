@@ -23,6 +23,7 @@ import {
   Lock,
   Coins
 } from 'lucide-react';
+import { disputeSlaNote, payoutStatusText } from '../../utils/disputeSla';
 
 interface SideBySideDossierViewProps {
   dossier: DisputeListItemDto;
@@ -146,6 +147,9 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
   };
 
   const isResolved = dossier.status.toUpperCase() === 'RESOLVED' || dossier.status.toUpperCase() === 'REJECTED';
+  // BR-D06: 48-hour warning, 72-hour automatic decision. D10: a payout amount always comes with its status.
+  const slaNote = disputeSlaNote(dossier, new Date());
+  const sellerPayoutState = payoutStatusText(dossier.sellerPayoutStatus);
   const canApprove = typeof dossier.buyerRefundAmount === 'number' && typeof dossier.sellerPayoutAmount === 'number';
   const formatAmount = (amount: number | null) => amount == null ? 'Unavailable' : `${amount.toLocaleString('vi-VN')} VNĐ`;
 
@@ -204,6 +208,21 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
         )}
       </div>
 
+      {slaNote && (
+        <div
+          className={`px-4 py-2 border-b text-xs flex items-center gap-2 ${
+            slaNote.tone === 'danger'
+              ? 'bg-rose-950/30 border-rose-800/50 text-rose-200'
+              : slaNote.tone === 'warning'
+                ? 'bg-amber-950/30 border-amber-800/50 text-amber-200'
+                : 'bg-slate-900/60 border-slate-800 text-slate-300'
+          }`}
+        >
+          <Clock className="w-4 h-4 shrink-0" />
+          <span>{slaNote.text}</span>
+        </div>
+      )}
+
       {/* Resolution Outcome Banner if already resolved */}
       {isResolved && (
         <div className={`p-4 border-b text-xs flex items-start gap-3 ${
@@ -222,6 +241,11 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
             </div>
             {dossier.adminNotes && (
               <p className="mt-1 opacity-90 italic">Adjudication note: "{dossier.adminNotes}"</p>
+            )}
+            {typeof dossier.sellerPayoutAmount === 'number' && dossier.sellerPayoutAmount > 0 && (
+              <p className="mt-1 opacity-90">
+                Seller payout {formatAmount(dossier.sellerPayoutAmount)}: {sellerPayoutState ?? 'not started yet'}
+              </p>
             )}
           </div>
         </div>

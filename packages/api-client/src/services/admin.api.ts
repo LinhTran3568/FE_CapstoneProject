@@ -44,6 +44,67 @@ export interface EventResaleMarkupDto {
   venue?: string;
   category?: string;
   eventStartAt?: string;
+  /** UPCOMING, CANCELLED (BR-L06), ... Missing on older BE. */
+  status?: string;
+}
+
+/** BR-L06: one order touched by an event cancellation. */
+export interface CancelledEventOrderDto {
+  orderId: string;
+  paymentReference: string | null;
+  status: string;
+  totalBuyerPaid: number;
+  netSellerPayout: number;
+  payoutStatus: string | null;
+  buyerEmail: string;
+  sellerEmail: string;
+}
+
+export interface CancelEventResponse {
+  eventId: string;
+  eventName: string;
+  wasAlreadyCancelled: boolean;
+  unlistedListings: number;
+  cancelledHolds: number;
+  /** Paid orders whose money was still held: refunded 100% (simulated refund). */
+  refundedOrders: CancelledEventOrderDto[];
+  /** Known limitation: the seller was already paid; handle by hand. */
+  paidOutOrders: CancelledEventOrderDto[];
+  organizerFailures: string[];
+}
+
+/** BR-E07: one transfer reported by SePay that is not a plain exact payment of one order. */
+export type IncomingTransferStatus =
+  | 'Received' | 'Matched' | 'Overpaid' | 'Duplicate' | 'Underpaid' | 'Late'
+  | 'Unmatched' | 'PendingVerification' | 'Rejected' | (string & {});
+
+export interface IncomingTransferDto {
+  id: string;
+  bankReference: string;
+  amount: number;
+  content: string;
+  transactionDate: string | null;
+  receivedAt: string;
+  paymentReference: string | null;
+  escrowId: string | null;
+  matchStatus: IncomingTransferStatus;
+  resolution: string | null;
+  refundAmount: number;
+  refundStatus: 'None' | 'Queued' | 'Refunded' | (string & {});
+  refundedAt: string | null;
+  lastVerificationError: string | null;
+  isSimulated: boolean;
+  /** Unmatched rows: until when an admin can still match it before it goes back to the sender. */
+  matchDeadline: string | null;
+  canMatch: boolean;
+}
+
+export interface IncomingTransfersResponseDto {
+  items: IncomingTransferDto[];
+  /** Unmatched money = waitingForMatch + returnPending (same as the dashboard card). */
+  totalUnmatchedMoney: number;
+  waitingForMatch: number;
+  returnPending: number;
 }
 
 export interface UpdateEventResaleMarkupRequest {
@@ -102,6 +163,27 @@ export const adminApi = {
   /**
    * Cập nhật trần giá bán lại (MaxResaleMarkupPercentage) cho một sự kiện
    */
+  /** BR-L06: record that the organizer cancelled the event (unlist, cancel holds, refund held money). */
+  cancelEvent: async (eventId: string, reason: string): Promise<CancelEventResponse> => {
+    return await httpClient<CancelEventResponse>(`/admin/events/${eventId}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  },
+
+  /** BR-E07: the incoming-money ledger (everything except plain exact payments, or one status). */
+  getIncomingTransfers: async (status?: string): Promise<IncomingTransfersResponseDto> => {
+    return await httpClient<IncomingTransfersResponseDto>(`/admin/incoming-transfers${buildQuery({ status })}`);
+  },
+
+  /** BR-E07: match an unmatched transfer to an order (the buyer sent a receipt). Applied like a normal payment. */
+  matchIncomingTransfer: async (id: string, paymentReference: string): Promise<{ matchStatus?: string; message?: string }> => {
+    return await httpClient<{ matchStatus?: string; message?: string }>(`/admin/incoming-transfers/${id}/match`, {
+      method: 'POST',
+      body: JSON.stringify({ paymentReference }),
+    });
+  },
+
   updateEventMarkup: async (eventId: string, payload: UpdateEventResaleMarkupRequest): Promise<EventResaleMarkupDto> => {
     return await httpClient<EventResaleMarkupDto>(`/admin/events/${eventId}/resale-markup`, {
       method: 'PUT',
@@ -205,14 +287,39 @@ export const adminApi = {
       `/admin/analytics/platform-revenue-inventory${buildQuery(params)}`
     );
   },
+
+  /** GET /admin/analytics/attention: money waiting on something right now (BR-G07). Only kinds with items. */
+  getAttention: async (): Promise<AdminAttentionDto> => {
+    return await httpClient<AdminAttentionDto>(`/admin/analytics/attention`);
+  },
 };
+
+export type AdminAttentionKey =
+  | 'disputes' | 'unmatchedMoney' | 'unverifiedMoney' | 'payoutRetry' | 'transferReview' | 'refunds'
+  | 'missingPayoutAccount' | (string & {});
+
+export interface AdminAttentionItemDto {
+  key: AdminAttentionKey;
+  count: number;
+  amount: number;
+  /** Earliest time the system acts on one of them by itself. Null: within a minute, or a daily reminder. */
+  nextActionAt: string | null;
+}
+
+export interface AdminAttentionDto {
+  items: AdminAttentionItemDto[];
+}
+
+/** Where the money of an order is: one admin Transactions tab per stage. */
+export type AdminMoneyStage =
+  | 'NotPaid' | 'Held' | 'PayingOut' | 'PaidOut' | 'Refund' | 'Dispute' | 'Review' | (string & {});
 
 // ── Epic-11: Admin Operations (SCRUM-333) ──
 // Trạng thái là union chữ cộng string: giá trị lạ từ BE vẫn qua được kiểu và hiện nguyên văn.
 
 export type AdminEscrowStatus =
   | 'Pending' | 'Locked' | 'Releasing' | 'Released' | 'Refunded'
-  | 'Disputed' | 'RefundQueued' | 'Expired' | 'Cancelled' | (string & {});
+  | 'Disputed' | 'RefundQueued' | 'TransferNeedsReview' | 'Expired' | 'Cancelled' | (string & {});
 export type AdminPayoutStatus = 'Pending' | 'Processing' | 'Success' | 'Failed' | (string & {});
 export type AdminDisputeStatus = 'Open' | 'UnderReview' | 'Resolved' | 'Rejected' | (string & {});
 export type AdminListingStatus =
@@ -228,6 +335,8 @@ export interface AdminTransactionsParams {
   keyword?: string;
   fromDate?: string;
   toDate?: string;
+  stage?: AdminMoneyStage;
+  eventId?: string;
 }
 
 export interface AdminTransactionDto {
@@ -251,8 +360,22 @@ export interface AdminTransactionDto {
   sellerFee: number;
   totalBuyerPaid: number;
   netSellerPayout: number;
+  /**
+   * Tiền của đơn này đang ở đâu, BE chia một kiểu với các ô tổng nên
+   * moneyIn = moneyPaidOut + moneyRefunded + moneyHeld + moneyRevenue. Đơn chưa từng nhận tiền thì đều bằng 0.
+   * Thiếu khi BE chưa lên bản 3/12.
+   */
+  moneyIn?: number;
+  moneyPaidOut?: number;
+  moneyRefunded?: number;
+  /** Còn giữ trên sàn khi đơn chưa xong. */
+  moneyHeld?: number;
+  /** Sàn giữ lại làm doanh thu khi đơn đã xong (Released, Refunded). */
+  moneyRevenue?: number;
   paymentReference: string | null;
   bankTransactionReference: string | null;
+  /** D11: paid with the 'simulate payment' button (bank reference SIM_...), no real money. */
+  isSimulated?: boolean;
   status: AdminEscrowStatus;
   inSettlementBuffer: boolean;
   transferredAt: string | null;
@@ -261,6 +384,14 @@ export interface AdminTransactionDto {
   disputeWaived: boolean;
   disputeWaivedAt: string | null;
   refundedAt: string | null;
+  /** BR-E08: when the order entered TransferNeedsReview (null on older rows). */
+  transferReviewStartedAt?: string | null;
+  /** BR-E08: when Core stops asking the organizer and refunds in full. Null until the first check. */
+  transferReviewDecideAt?: string | null;
+  /** BR-E08: what the last check with the organizer found. */
+  transferReviewNote?: string | null;
+  /** BR-E08: buyer refunded, organizer still being asked to revoke the ticket. */
+  organizerRevokePending?: boolean;
   createdAt: string;
   updatedAt: string;
   payoutId: string | null;
@@ -276,28 +407,44 @@ export interface AdminTransactionDto {
   payoutRetryCount: number;
   disputeId: string | null;
   disputeStatus: AdminDisputeStatus | null;
+  /** Số tiền hoàn moderator đã duyệt cho người mua (RefundBuyer), null khi không duyệt hoàn. Thiếu khi BE chưa lên bản 3/12. */
+  disputeRefundAmount?: number | null;
+  /** Where the money of this order is. Missing before the BE of 4/12. */
+  stage?: AdminMoneyStage;
+  /** BR-D06: when the open dispute is decided automatically. */
+  disputeAutoDecideAt?: string | null;
+  /** BR-E06: when the failed payout is asked for again. */
+  payoutNextRetryAt?: string | null;
 }
 
 /**
  * Ô tổng trang Giao dịch, tính trên đúng các dòng khớp bộ lọc (SCRUM-394).
  * Tên field giữ như cũ, nghĩa theo SCRUM-390: `totalEscrowLockedAmount` là Held in escrow,
  * `totalPayoutCompletedAmount` là tổng lệnh chuyển tiền thành công, `totalDisputedCount` chỉ đếm đơn đang khiếu nại.
+ * Tiền của từng đơn được BE chia một kiểu với Dashboard, nên Inflow = Held + Paid out + Refunded + Net revenue.
  */
 export interface AdminTransactionsSummaryDto {
   /** Inflow. Thiếu khi BE chưa lên bản SCRUM-390. */
   totalInflowAmount?: number;
-  /** Net revenue: phí người mua + phí người bán của đơn Released khớp bộ lọc, cùng cách tính Dashboard. Thiếu khi BE chưa có bản 22/11. */
+  /**
+   * Net revenue: phần sàn giữ lại của các đơn đã xong (Released, Refunded) khớp bộ lọc,
+   * tức tiền người mua trả − tiền đã chuyển người bán − tiền đã hoàn. Cùng số với Dashboard. Thiếu khi BE chưa có bản 22/11.
+   */
   totalNetRevenue?: number;
   totalEscrowLockedAmount: number;
   totalLockedCount: number;
   totalPayoutCompletedAmount: number;
   totalRefundedAmount: number;
   totalDisputedCount: number;
+  /** BR-E07: money received that belongs to no order yet (waiting for a match + returns queued). */
+  totalUnmatchedMoney?: number;
 }
 
 export interface AdminTransactionsResponse {
   transactions: PaginatedList<AdminTransactionDto>;
   summary: AdminTransactionsSummaryDto;
+  /** Orders per tab (MoneyStage name), every filter applied except the tab. Missing before the BE of 4/12. */
+  stageCounts?: Record<string, number>;
 }
 
 export interface AdminListingsParams {
@@ -370,6 +517,10 @@ export interface AdminAnalyticsParams {
   toDate?: string;
 }
 
+/**
+ * Các ô tiền của Dashboard. BE chia tiền từng đơn (vào, đã chuyển người bán, đã hoàn, phần còn lại: còn giữ khi đơn chưa xong,
+ * thành doanh thu khi đơn đã xong), cùng số với trang Giao dịch: Inflow = Held + Payout + Refunded + Net revenue.
+ */
 export interface PlatformRevenueStatsDto {
   totalNetRevenue: number;
   totalBuyerFees: number;
@@ -381,9 +532,16 @@ export interface PlatformRevenueStatsDto {
   totalInflow?: number;
   totalPayout?: number;
   totalHeldInEscrow?: number;
+  /** BR-E07: money received that belongs to no order yet (waiting for a match + returns queued). */
+  totalUnmatchedMoney?: number;
+  /** D11: part of Inflow paid with the simulate button (no real money). */
+  totalSimulatedInflow?: number;
 }
 
-/** Doanh thu sàn một ngày theo giờ Việt Nam. BE chỉ trả ngày có doanh thu. */
+/**
+ * Doanh thu sàn của các đơn đã xong (Released, Refunded) tạo trong một ngày, giờ Việt Nam.
+ * BE chỉ trả ngày có đơn đã xong; cộng các ngày ra đúng Net revenue.
+ */
 export interface DailyRevenueDto {
   /** `yyyy-MM-dd` */
   date: string;

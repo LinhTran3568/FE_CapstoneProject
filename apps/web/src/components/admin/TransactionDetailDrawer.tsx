@@ -7,7 +7,7 @@ import { Pill, escrowTone, payoutTone } from './AdminOpsUi';
 import { CopyButton } from '../ui/CopyButton';
 import { ESCROW_STATUS_LABEL, PAYOUT_STATUS_LABEL, labelOf } from '../../utils/moneyStatus';
 import { formatEventDateTime } from '../../utils/formatters';
-import { formatMoney, maskAccountNumber, moneySplit, transactionTimeline } from '../../utils/adminOps';
+import { formatMoney, maskAccountNumber, moneySplit, orderMoneyView, transactionTimeline } from '../../utils/adminOps';
 
 const DISPUTE_STATUS_LABEL: Record<string, string> = {
   Open: 'Open',
@@ -42,6 +42,7 @@ interface TransactionDetailDrawerProps {
 export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = ({ tx, now, onClose }) => {
   const [showAccount, setShowAccount] = useState(false);
   const split = moneySplit(tx);
+  const money = orderMoneyView(tx);
   const timeline = transactionTimeline(tx, now);
   const ticketCode = tx.newTicketCode || tx.originalTicketCode;
 
@@ -58,8 +59,22 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
         {tx.bundleId && <Pill tone="slate">COMBO</Pill>}
       </div>
 
+      {/* Tiền đang ở đâu, số BE chia cùng cách với các ô tổng. Đơn chưa nhận tiền thì hiện mờ. */}
       <DrawerSection title="Money split">
-        <div className="rounded-lg border border-[#E5EAF0] px-3 py-1.5">
+        {money.summary && <p className="mb-1.5 text-xs text-[#667085]">{money.summary}</p>}
+        <div className={`rounded-lg border border-[#E5EAF0] px-3 py-1.5 ${money.received ? '' : 'opacity-60'}`}>
+          {money.lines.map((line) => (
+            <DrawerRow key={line.key} label={line.label} strong={line.key === 'held' || line.key === 'revenue'}>
+              {formatMoney(line.amount)}
+            </DrawerRow>
+          ))}
+        </div>
+      </DrawerSection>
+
+      {/* Giá và phí của đơn: tiền đáng lẽ chảy thế nào, không phải tiền đã chảy. */}
+      <DrawerSection title="Price breakdown">
+        {!money.received && <p className="mb-1.5 text-xs text-[#667085]">Not received: what the buyer would have paid.</p>}
+        <div className={`rounded-lg border border-[#E5EAF0] px-3 py-1.5 ${money.received ? '' : 'opacity-60'}`}>
           <DrawerRow label="Ticket price">{formatMoney(split.ticketPrice)}</DrawerRow>
           <DrawerRow label="+ Buyer fee">{formatMoney(split.buyerFee)}</DrawerRow>
           <DrawerRow label="= Buyer paid (VietQR)" strong>
@@ -71,7 +86,7 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
             {formatMoney(split.sellerReceives)}
           </DrawerRow>
           <div className="my-1 border-t border-dashed border-[#E5EAF0]" />
-          <DrawerRow label="Platform keeps">{formatMoney(split.platformKeeps)}</DrawerRow>
+          <DrawerRow label="Platform fees">{formatMoney(split.platformKeeps)}</DrawerRow>
         </div>
       </DrawerSection>
 
@@ -145,6 +160,15 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
             <DrawerRow label="Retries">{tx.payoutRetryCount}</DrawerRow>
           </div>
         )}
+        {(tx.transferReviewNote || tx.organizerRevokePending) && (
+          <div role="status" className="mt-2 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+            <span className="break-words">
+              {tx.transferReviewNote}
+              {tx.organizerRevokePending ? ' Revoke not confirmed by the organizer yet; asked again every minute.' : ''}
+            </span>
+          </div>
+        )}
         {tx.payoutErrorMessage && (
           <div role="alert" className="mt-2 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-800">
             <AlertTriangle className="h-4 w-4 shrink-0 text-rose-500" />
@@ -159,6 +183,11 @@ export const TransactionDetailDrawer: React.FC<TransactionDetailDrawerProps> = (
           <RefRow label="SePay bank transaction" value={tx.bankTransactionReference} />
           <RefRow label="Escrow ID" value={tx.escrowId} />
         </div>
+        {tx.isSimulated && (
+          <p className="mt-1.5 text-[11px] text-[#667085]">
+            Simulated payment (simulate button, development only): no real money was received for this order.
+          </p>
+        )}
       </DrawerSection>
 
       {tx.disputeId && (

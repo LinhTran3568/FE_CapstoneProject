@@ -48,6 +48,8 @@ const STATUS_LABELS: Record<string, string> = {
   CANCELLED: 'Cancelled',
   TRANSFERRED: 'Transferred',
   PENDING_VERIFICATION: 'Pending Verification',
+  // BR-E08: paid, the transfer is being confirmed with the organizer; no pass yet.
+  PROCESSING: 'Processing · Confirming Transfer',
 };
 
 // A completed payment transfers the ticket and QR data to the buyer immediately.

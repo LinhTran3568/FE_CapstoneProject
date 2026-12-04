@@ -406,8 +406,9 @@ export default function MobileVerifyTicketScreen() {
       setErrorMessage('Unable to load the current resale fee policy. Please try again.');
       return;
     }
-    if (price < feeConfig.minimumSellerFee) {
-      setErrorMessage(`Resale price must be at least ${formatPrice(feeConfig.minimumSellerFee)}.`);
+    // BR-L07: strictly above the minimum seller fee, otherwise the seller would receive nothing.
+    if (feeConfig.minimumSellerFee > 0 && price <= feeConfig.minimumSellerFee) {
+      setErrorMessage(`Resale price must be greater than ${formatPrice(feeConfig.minimumSellerFee)} (the minimum seller fee).`);
       return;
     }
     const currentCode = verifiedTickets[activeTicketIndex]?.code;
@@ -439,7 +440,7 @@ export default function MobileVerifyTicketScreen() {
     if (!feeConfig || ticketsToPublish.length === 0 || ticketsToPublish.some((item) => {
       const price = Number(item.resalePrice);
       const ceiling = item.verification.priceCeiling || 0;
-      return !price || price < feeConfig.minimumSellerFee || (ceiling > 0 && price > ceiling);
+      return !price || (feeConfig.minimumSellerFee > 0 && price <= feeConfig.minimumSellerFee) || (ceiling > 0 && price > ceiling);
     })) {
       setErrorMessage('Review every ticket price and the current organizer cap before publishing.');
       return;

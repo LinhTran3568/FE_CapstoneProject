@@ -16,8 +16,57 @@ const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
+// ---------- So tai khoan nhan tien (BR-E04) ----------
+test('so tai khoan nhan tien: chi nhan 6-19 chu so', () => {
+  const { isValidPayoutAccountNumber } = require('../utils/payoutAccount');
+  for (const ok of ['123456', '0329952127', '1234567890123456789', ' 0938434102 ']) {
+    assert.equal(isValidPayoutAccountNumber(ok), true, ok);
+  }
+  for (const bad of ['12345', '12345678901234567890', '0329-952-127', '0329 952127', 'ABC123456', '', null, undefined]) {
+    assert.equal(isValidPayoutAccountNumber(bad), false, String(bad));
+  }
+});
+
+// ---------- Trang doanh thu nguoi ban (C4) ----------
+test("tien dang giu cua nguoi ban: dung danh sach trang thai cua OrderMoney", () => {
+  const { selectHoldingListings } = require("../utils/sellerPayout");
+  const rows = [
+    { listingId: "sold-paid", escrowStatus: "Released" },
+    { listingId: "unsold", escrowStatus: null },
+    { listingId: "hold", escrowStatus: "Pending", unlockAt: plus(HOUR) },
+    { listingId: "dispute", escrowStatus: "Disputed" },
+    { listingId: "late", escrowStatus: "Locked", unlockAt: plus(5 * HOUR) },
+    { listingId: "soon", escrowStatus: "Locked", unlockAt: plus(HOUR) },
+    { listingId: "review", escrowStatus: "TransferNeedsReview" },
+    { listingId: "sending", escrowStatus: "Releasing", unlockAt: plus(-MIN) },
+    { listingId: "refund", escrowStatus: "RefundQueued" },
+  ];
+  assert.deepEqual(selectHoldingListings(rows).map((r) => r.listingId),
+    ["sending", "soon", "late", "dispute", "review", "refund"]);
+});
+
+test("tra tien loi thi hien ly do thay cho dong ho", () => {
+  const { holdState } = require("../utils/sellerPayout");
+  assert.deepEqual(holdState({ escrowStatus: "Locked", unlockAt: plus(HOUR) }), { kind: "countdown", unlockAt: plus(HOUR) });
+  const failed = holdState({ escrowStatus: "Locked", unlockAt: plus(HOUR), payoutRetrying: true, payoutErrorMessage: "Account number not found" });
+  assert.equal(failed.kind, "note");
+  assert.equal(failed.text, "Payout retrying: Account number not found");
+  assert.equal(holdState({ escrowStatus: "Locked", payoutRetrying: true }).text, "Payout retrying. We try again every hour.");
+  assert.equal(holdState({ escrowStatus: "TransferNeedsReview" }).text, "Confirming the ticket transfer with the organizer.");
+});
+
+test("so tien: dang hoan cho nguoi mua thi khong hua tra, da tra thi lay so ngan hang gui", () => {
+  const { expectedPayout, paidOutAmount } = require("../utils/sellerPayout");
+  assert.equal(expectedPayout({ escrowStatus: "RefundQueued", netSellerPayout: 90000 }), null);
+  assert.equal(expectedPayout({ escrowStatus: "Locked", netSellerPayout: 90000 }), 90000);
+  assert.equal(expectedPayout({ escrowStatus: "Locked", netSellerPayout: null }), null);
+  assert.equal(paidOutAmount({ payoutAmount: 50000, netSellerPayout: 90000, resalePrice: 100000 }), 50000);
+  assert.equal(paidOutAmount({ payoutAmount: null, netSellerPayout: 90000, resalePrice: 100000 }), 90000);
+  assert.equal(paidOutAmount({ payoutAmount: null, netSellerPayout: null, resalePrice: 100000 }), null);
+});
+
 // ---------- Nhan tien (moneyStatus) ----------
-test('nhan giu tien du 9 trang thai dung chu cua trang doanh thu', () => {
+test('nhan giu tien du 10 trang thai dung chu cua trang doanh thu', () => {
   const { ESCROW_STATUS_LABEL, labelOf } = money();
   const want = {
     Pending: 'Awaiting payment',
@@ -27,12 +76,14 @@ test('nhan giu tien du 9 trang thai dung chu cua trang doanh thu', () => {
     Refunded: 'Refunded',
     Disputed: 'In dispute',
     RefundQueued: 'Refunding',
+    TransferNeedsReview: 'Needs review',
     Expired: 'Expired',
     Cancelled: 'Cancelled',
   };
   for (const [status, label] of Object.entries(want)) {
     assert.equal(labelOf(ESCROW_STATUS_LABEL, status), label, status);
   }
+  assert.deepEqual(Object.keys(ESCROW_STATUS_LABEL).sort(), Object.keys(want).sort());
 });
 
 test('chi Released ra Paid out', () => {
@@ -138,6 +189,14 @@ test('Released ra ngay gio, khong dem nguoc', () => {
   assert.equal(ops().unlockLabel(tx({ status: 'Released', unlockAt: plus(5 * HOUR) }), NOW), '15 Nov 2026, 15:00');
 });
 
+test('BR-E08: don cho xac nhan chuyen ve dem nguoc toi luc tu quyet', () => {
+  const review = (decideAt) => tx({ status: 'TransferNeedsReview', unlockAt: null, transferReviewDecideAt: decideAt });
+  assert.equal(ops().unlockLabel(review(plus(23 * MIN)), NOW), 'Auto-decision in 23m');
+  assert.equal(ops().unlockLabel(review(plus(-1 * MIN)), NOW), 'Auto-decision due');
+  assert.equal(ops().unlockLabel(review(null), NOW), 'Checking with organizer');
+  assert.equal(ops().transferReviewLabel(tx({ status: 'Locked', transferReviewDecideAt: plus(5 * MIN) }), NOW), null);
+});
+
 test('khong co unlockAt ra gach ngang', () => {
   assert.equal(ops().unlockLabel(tx({ unlockAt: null }), NOW), '—');
 });
@@ -159,6 +218,69 @@ test('phan bo tien doc thang so BE tra, khong tu cong lai', () => {
   const split = ops().moneySplit(tx({ totalBuyerPaid: 1_050_001, netSellerPayout: 949_999 }));
   assert.equal(split.buyerPaid, 1_050_001);
   assert.equal(split.sellerReceives, 949_999);
+});
+
+// 4.3b Tien cua don dang o dau, theo trang thai (so BE chia, cung cach voi o tong)
+const amounts = (view) => view.lines.map((line) => [line.key, line.amount]);
+const comboMoney = { moneyIn: 262_500, moneyPaidOut: 90_000, disputeRefundAmount: 157_500 };
+
+test('Released: da tra nguoi ban, phan con lai la doanh thu', () => {
+  const view = ops().orderMoneyView(
+    tx({ status: 'Released', moneyIn: 1_050_000, moneyPaidOut: 950_000, moneyRefunded: 0, moneyHeld: 0, moneyRevenue: 100_000 })
+  );
+  assert.equal(view.received, true);
+  assert.ok(view.summary.startsWith('Closed: the seller was paid'));
+  assert.deepEqual(amounts(view), [['in', 1_050_000], ['paidOut', 950_000], ['refunded', 0], ['revenue', 100_000]]);
+});
+
+test('Refunded mot ve cua combo: da hoan va phan con lai la doanh thu', () => {
+  const view = ops().orderMoneyView(
+    tx({ status: 'Refunded', ...comboMoney, moneyRefunded: 157_500, moneyHeld: 0, moneyRevenue: 15_000 })
+  );
+  assert.ok(view.summary.startsWith('Closed: the buyer got the refund'));
+  assert.deepEqual(amounts(view), [['in', 262_500], ['paidOut', 90_000], ['refunded', 157_500], ['revenue', 15_000]]);
+});
+
+test('RefundQueued: con giu, ghi ro so tien dang cho hoan', () => {
+  const view = ops().orderMoneyView(
+    tx({ status: 'RefundQueued', ...comboMoney, moneyRefunded: 0, moneyHeld: 172_500, moneyRevenue: 0 })
+  );
+  assert.equal(view.summary, 'Held until the refund of 157,500 ₫ to the buyer is sent.');
+  assert.deepEqual(amounts(view), [['in', 262_500], ['paidOut', 90_000], ['refunded', 0], ['held', 172_500]]);
+  const noDispute = ops().orderMoneyView(tx({ status: 'RefundQueued', moneyIn: 63_000, moneyHeld: 63_000, disputeRefundAmount: null }));
+  assert.equal(noDispute.summary, 'Held until the refund to the buyer is sent.');
+});
+
+test('don chua xong nao cung ghi con giu va dang cho gi', () => {
+  for (const status of ['Locked', 'Releasing', 'Disputed', 'RefundQueued', 'TransferNeedsReview']) {
+    const view = ops().orderMoneyView(tx({ status, moneyIn: 525_000, moneyPaidOut: 0, moneyRefunded: 0, moneyHeld: 525_000, moneyRevenue: 0 }));
+    assert.equal(view.received, true, status);
+    assert.ok(view.summary.startsWith('Held '), status);
+    assert.deepEqual(view.lines.map((line) => line.key), ['in', 'paidOut', 'refunded', 'held'], status);
+  }
+});
+
+test('Pending, Expired, Cancelled: chua nhan dong nao, so ve 0 va hien mo', () => {
+  for (const status of ['Pending', 'Expired', 'Cancelled']) {
+    const view = ops().orderMoneyView(tx({ status, moneyIn: 0, moneyPaidOut: 0, moneyRefunded: 0, moneyHeld: 0, moneyRevenue: 0 }));
+    assert.equal(view.received, false, status);
+    assert.ok(view.summary.startsWith('No money received'), status);
+    assert.ok(view.lines.every((line) => line.amount === 0), status);
+    assert.equal(ops().moneyNeverArrived(status), true, status);
+  }
+  for (const status of ['Locked', 'Released', 'Refunded', 'TransferNeedsReview', 'Frozen', null]) {
+    assert.equal(ops().moneyNeverArrived(status), false, String(status));
+  }
+});
+
+test('dong da hoan luon co mat, BE chua gui so thi ra gach ngang', () => {
+  for (const status of [...Object.keys(money().ESCROW_STATUS_LABEL), 'Frozen']) {
+    assert.ok(ops().orderMoneyView(tx({ status })).lines.some((line) => line.key === 'refunded'), status);
+  }
+  const old = ops().orderMoneyView(tx({ status: 'Released' }));
+  assert.ok(old.lines.every((line) => line.amount === null));
+  assert.equal(ops().formatMoney(old.lines[0].amount), '—');
+  assert.equal(ops().orderMoneyView(tx({ status: 'Frozen' })).summary, '');
 });
 
 test('moc thoi gian dung thu tu, moc tuong lai chua xay ra', () => {
@@ -285,18 +407,61 @@ test('All khong gioi han ngay', () => {
   assert.deepEqual(ops().rangeToDates('All', NOW), {});
 });
 
+// Doi mui gio cua may trong luc chay fn, xong tra lai gio Viet Nam.
+const inTimeZone = (tz, fn) => {
+  const before = process.env.TZ;
+  process.env.TZ = tz;
+  try {
+    return fn();
+  } finally {
+    process.env.TZ = before;
+  }
+};
+
+test('may dat mui gio khac van tinh ngay theo gio Viet Nam', () => {
+  for (const tz of ['UTC', 'America/New_York', 'Asia/Tokyo']) {
+    inTimeZone(tz, () => {
+      assert.equal(new Date(2026, 10, 15).getTimezoneOffset() === -420, false, `${tz} phai khac gio Viet Nam`);
+      assert.deepEqual(ops().rangeToDates('7d', NOW), { fromDate: '2026-11-08T17:00:00.000Z' }, tz);
+      assert.deepEqual(ops().rangeToDates('30d', NOW), { fromDate: '2026-10-16T17:00:00.000Z' }, tz);
+      const params = ops().toTransactionParams(ops().readTransactionFilters(sp('from=2026-11-01&to=2026-11-15')));
+      assert.equal(params.fromDate, '2026-10-31T17:00:00.000Z', tz);
+      assert.equal(params.toDate, '2026-11-15T16:59:59.999Z', tz);
+      const points = ops().buildRevenueTrend('7d', [{ date: '2026-11-13', netRevenue: 342400, gmv: 4494000 }], NOW);
+      assert.deepEqual([points[0].date, points[6].date], ['2026-11-09', '2026-11-15'], tz);
+      assert.equal(points.find((p) => p.date === '2026-11-13').netRevenue, 342400, tz);
+    });
+  }
+});
+
+test('ngay moi bat dau luc 00:00 gio Viet Nam, khong phai 00:00 UTC', () => {
+  // 00:30 ngay 15/11 o Viet Nam moi la 17:30 ngay 14/11 theo UTC.
+  const justAfterMidnight = new Date('2026-11-15T00:30:00+07:00');
+  inTimeZone('UTC', () => {
+    assert.deepEqual(ops().rangeToDates('7d', justAfterMidnight), { fromDate: '2026-11-08T17:00:00.000Z' });
+    assert.equal(ops().buildRevenueTrend('7d', [], justAfterMidnight)[6].date, '2026-11-15');
+  });
+});
+
+test('chu thich o tien: theo ngay tao don, gio Viet Nam', () => {
+  assert.equal(ops().orderDateNote(), 'By order date (Vietnam time)');
+  assert.equal(ops().orderDateNote('7d'), 'By order date (Vietnam time): last 7 days, today included');
+  assert.equal(ops().orderDateNote('30d'), 'By order date (Vietnam time): last 30 days, today included');
+  assert.equal(ops().orderDateNote('All'), 'By order date (Vietnam time): all orders');
+});
+
 // 4.9 Bo loc tren URL
 const sp = (qs) => new URLSearchParams(qs);
 
 test('bo loc giao dich: ghi roi doc ra dung bo loc cu', () => {
-  const f = { page: 3, size: 20, keyword: 'ATSH', status: 'Locked', payoutStatus: 'Failed', holdOnly: true, from: '2026-11-01', to: '2026-11-15' };
+  const f = { page: 3, size: 20, keyword: 'ATSH', stage: 'Held', eventId: '11111111-2222-4333-8444-555555555555', status: 'Locked', payoutStatus: 'Failed', holdOnly: true, from: '2026-11-01', to: '2026-11-15' };
   const qs = ops().writeTransactionFilters(f);
   assert.deepEqual(ops().readTransactionFilters(sp(qs)), f);
 });
 
 test('bo loc giao dich mac dinh khong len URL', () => {
   const defaults = ops().readTransactionFilters(sp(''));
-  assert.deepEqual(defaults, { page: 1, size: 20, keyword: '', status: '', payoutStatus: '', holdOnly: false, from: '', to: '' });
+  assert.deepEqual(defaults, { page: 1, size: 20, keyword: '', stage: '', eventId: '', status: '', payoutStatus: '', holdOnly: false, from: '', to: '' });
   assert.equal(ops().writeTransactionFilters(defaults), '');
 });
 
@@ -307,6 +472,12 @@ test('bo loc giao dich: gia tri hong ve mac dinh', () => {
   assert.equal(f.page, 1);
   assert.equal(f.size, 20);
   assert.equal(f.from, '');
+});
+
+test('bo loc giao dich nhan trang thai Needs review', () => {
+  const f = ops().readTransactionFilters(sp('status=TransferNeedsReview'));
+  assert.equal(f.status, 'TransferNeedsReview');
+  assert.equal(ops().toTransactionParams(f).status, 'TransferNeedsReview');
 });
 
 test('size chi doc tu URL, gioi han 1 den 100', () => {
@@ -328,6 +499,8 @@ test('bo loc giao dich doi sang tham so API, ngay theo dau va cuoi ngay', () => 
     page: 2,
     size: 20,
     keyword: 'ATSH',
+    stage: undefined,
+    eventId: undefined,
     status: 'Locked',
     payoutStatus: undefined,
     inSettlementBufferOnly: true,
@@ -419,6 +592,201 @@ test('nhan ngay va tien rut gon tren truc', () => {
   assert.equal(ops().formatCompactVnd(1250000), '1.3M');
   assert.equal(ops().formatCompactVnd(2000000000), '2B');
   assert.equal(ops().formatCompactVnd(0), '0');
+});
+
+// ---- money-flow group 3: fees, polling, ledger, event cancel, dispute SLA, hold extension ----
+const feeCfg = { buyerFeePercentage: 0.05, sellerFeePercentage: 0.05, minimumBuyerFee: 0, minimumSellerFee: 0 };
+
+test('fees round a half to the even neighbour like the backend (500.5 -> 500, 501.5 -> 502)', () => {
+  const { roundHalfEven, calculateBuyerFee } = require('../utils/resaleFees');
+  assert.equal(roundHalfEven(500.5), 500);
+  assert.equal(roundHalfEven(501.5), 502);
+  assert.equal(roundHalfEven(500.4), 500);
+  assert.equal(roundHalfEven(500.6), 501);
+  assert.equal(calculateBuyerFee(10_010, feeCfg).buyerFee, 500);
+  assert.equal(calculateBuyerFee(10_010, feeCfg).totalBuyerPaid, 10_510);
+});
+
+test('the minimum fee applies when the percentage is smaller', () => {
+  const { calculateBuyerFee, calculateSellerFee } = require('../utils/resaleFees');
+  const cfg = { ...feeCfg, minimumBuyerFee: 10_000, minimumSellerFee: 10_000 };
+  const buyer = calculateBuyerFee(100_000, cfg);
+  assert.equal(buyer.buyerFee, 10_000);
+  assert.equal(buyer.isMinimumApplied, true);
+  const seller = calculateSellerFee(100_000, cfg);
+  assert.equal(seller.netSellerPayout, 90_000);
+  assert.equal(calculateSellerFee(1_000_000, cfg).isMinimumApplied, false);
+});
+
+test('a price at or below the minimum seller fee is refused (BR-L07)', () => {
+  const { minimumSellerFeeError } = require('../utils/resaleFees');
+  const cfg = { ...feeCfg, minimumSellerFee: 10_000 };
+  assert.ok(minimumSellerFeeError(10_000, cfg));
+  assert.ok(minimumSellerFeeError(5_000, cfg));
+  assert.equal(minimumSellerFeeError(10_001, cfg), null);
+  assert.equal(minimumSellerFeeError(5_000, feeCfg), null);
+});
+
+test('payout polling backs off and then stops', () => {
+  const { settlePollDelay, settleWaitText } = require('../utils/settlePolling');
+  assert.equal(settlePollDelay(0), 1500);
+  assert.equal(settlePollDelay(5), 30000);
+  assert.equal(settlePollDelay(6), null);
+  assert.equal(settlePollDelay(-1), null);
+  assert.match(settleWaitText(true), /Processing your payout/);
+  assert.match(settleWaitText(false), /Sending your payout/);
+  assert.match(settleWaitText(true, true, 'Bank account missing'), /Bank account missing/);
+});
+
+test('listing refresh is fast only while a buyer holds a listing', () => {
+  const { listingsPollInterval } = require('../utils/settlePolling');
+  const now = NOW.getTime();
+  assert.equal(listingsPollInterval([{ listingStatus: 'Transacting', escrowStatus: 'PendingPayment' }], now), 3000);
+  assert.equal(listingsPollInterval([{ listingStatus: 'Sold', escrowStatus: 'Locked', unlockAt: plus(HOUR) }], now), 15000);
+  assert.equal(listingsPollInterval([{ listingStatus: 'Sold', escrowStatus: 'Released' }], now), 30000);
+});
+
+test('ledger rows have labels, a return countdown and a checked payment code', () => {
+  const { INCOMING_STATUS_LABEL, incomingTone, matchDeadlineLabel, normalizeMatchReference } = require('../utils/incomingMoney');
+  assert.equal(INCOMING_STATUS_LABEL.Unmatched, 'No order found');
+  assert.equal(incomingTone('Unknown'), 'slate');
+  assert.equal(matchDeadlineLabel({ matchDeadline: plus(5 * HOUR + 12 * MIN), canMatch: true }, NOW), 'Returned automatically in 5h 12m');
+  assert.equal(matchDeadlineLabel({ matchDeadline: plus(-MIN), canMatch: true }, NOW), 'Being returned to the sender');
+  assert.equal(matchDeadlineLabel({ matchDeadline: null, canMatch: true }, NOW), null);
+  assert.deepEqual(normalizeMatchReference(' ts ab12cd '), { reference: 'TSAB12CD', error: null });
+  assert.ok(normalizeMatchReference('').error);
+  assert.ok(normalizeMatchReference('XX1234').error);
+});
+
+test('event cancel summary lists refunds and orders already paid out', () => {
+  const { cancelEventSummary, isEventCancelled } = require('../utils/eventCancel');
+  const text = cancelEventSummary({
+    eventName: 'Concert', wasAlreadyCancelled: false, unlistedListings: 2, cancelledHolds: 1,
+    refundedOrders: [{ orderId: 'a', totalBuyerPaid: 105_000 }],
+    paidOutOrders: [{ orderId: 'abcdef1234', paymentReference: null, totalBuyerPaid: 50_000 }],
+    organizerFailures: [],
+  });
+  assert.match(text, /1 paid order\(s\) refunded/);
+  assert.match(text, /abcdef12/);
+  assert.equal(isEventCancelled('cancelled'), true);
+  assert.equal(isEventCancelled('Active'), false);
+});
+
+test('dispute note warns at 48 hours and says what the system will decide', () => {
+  const { disputeSlaNote, payoutStatusText } = require('../utils/disputeSla');
+  const open = { status: 'Open', recommendation: 'RECOMMEND_REFUND', autoResolveAt: plus(10 * HOUR) };
+  assert.equal(disputeSlaNote(open, NOW).tone, 'info');
+  assert.match(disputeSlaNote(open, NOW).text, /in about 10 hours: the buyer is refunded/);
+  const late = { ...open, recommendation: 'RECOMMEND_REJECT_FRAUD', escalatedAt: plus(-HOUR) };
+  assert.equal(disputeSlaNote(late, NOW).tone, 'warning');
+  assert.match(disputeSlaNote(late, NOW).text, /the seller is paid/);
+  assert.equal(disputeSlaNote({ ...open, autoResolveError: 'No bank account.' }, NOW).tone, 'danger');
+  assert.match(disputeSlaNote({ status: 'Resolved', resolvedBySystem: true }, NOW).text, /automatically/);
+  assert.equal(disputeSlaNote({ status: 'Resolved' }, NOW), null);
+  assert.equal(payoutStatusText('Failed'), 'failed, being retried');
+  assert.equal(payoutStatusText(null), null);
+});
+
+test('hold extension message says how many extensions are left', () => {
+  const { holdExtensionMessage } = require('../../../../packages/validation/src/holdExtension');
+  assert.match(holdExtensionMessage({ holdExtensionCount: 0, maxHoldExtensions: 1 }), /reserved for 10 minutes/);
+  assert.match(holdExtensionMessage({ holdExtensionCount: 1, maxHoldExtensions: 1 }, 0), /Hold extended \(1 of 1\).*cannot be extended again/);
+  assert.match(holdExtensionMessage({ holdExtensionCount: 1, maxHoldExtensions: 1 }, 1), /cannot be extended any more/);
+});
+
+// ---------- Thiet ke lai Dashboard va Giao dich (4/12) ----------
+const stage = () => require('../utils/moneyStage');
+
+test('moi don nam dung mot tab, BE cu chua gui stage thi tu suy', () => {
+  const { moneyStageOf } = stage();
+  assert.equal(moneyStageOf({ status: 'Locked', payoutStatus: null }), 'Held');
+  assert.equal(moneyStageOf({ status: 'Locked', payoutStatus: 'Failed' }), 'PayingOut');
+  assert.equal(moneyStageOf({ status: 'Releasing', payoutStatus: 'Processing' }), 'PayingOut');
+  assert.equal(moneyStageOf({ status: 'Released', payoutStatus: 'Success' }), 'PaidOut');
+  assert.equal(moneyStageOf({ status: 'RefundQueued' }), 'Refund');
+  assert.equal(moneyStageOf({ status: 'Refunded' }), 'Refund');
+  assert.equal(moneyStageOf({ status: 'Disputed' }), 'Dispute');
+  assert.equal(moneyStageOf({ status: 'TransferNeedsReview' }), 'Review');
+  assert.equal(moneyStageOf({ status: 'Expired' }), 'NotPaid');
+  assert.equal(moneyStageOf({ status: 'Locked', stage: 'Dispute' }), 'Dispute');
+});
+
+test('cot Money is: tien dang o dau', () => {
+  const { moneyLocation } = stage();
+  assert.equal(moneyLocation({ status: 'Locked' }).label, 'Held by platform');
+  assert.equal(moneyLocation({ status: 'Releasing' }).label, 'Going to seller');
+  assert.equal(moneyLocation({ status: 'Released' }).label, 'With seller');
+  assert.equal(moneyLocation({ status: 'RefundQueued' }).label, 'Going back to buyer');
+  assert.equal(moneyLocation({ status: 'Refunded' }).label, 'Back with buyer');
+  assert.equal(moneyLocation({ status: 'Pending' }).label, 'Not received');
+});
+
+test('cot Next step: don nao cung co buoc tiep theo hoac da xong', () => {
+  const { nextStep } = stage();
+  const held = nextStep({ status: 'Locked', unlockAt: plus(3 * HOUR + 20 * MIN) }, NOW);
+  assert.equal(held.text, 'Pays the seller');
+  assert.equal(held.when, 'in 3h 20m');
+  assert.equal(nextStep({ status: 'Locked', payoutStatus: 'Failed', payoutNextRetryAt: plus(40 * MIN) }, NOW).when, 'in 40m');
+  assert.equal(nextStep({ status: 'Locked', payoutStatus: 'Failed', payoutNextRetryAt: plus(-MIN) }, NOW).when, 'due now');
+  assert.equal(nextStep({ status: 'Disputed', disputeAutoDecideAt: plus(2 * DAY + HOUR) }, NOW).when, 'in 2d 1h');
+  assert.equal(nextStep({ status: 'Disputed' }, NOW).text, 'Waiting for a moderator');
+  assert.match(nextStep({ status: 'TransferNeedsReview', transferReviewDecideAt: plus(10 * MIN) }, NOW).text, /Refunds in full/);
+  assert.equal(nextStep({ status: 'Released' }, NOW).done, true);
+  assert.equal(nextStep({ status: 'Refunded', organizerRevokePending: true }, NOW).done, false);
+  assert.equal(nextStep({ status: 'Expired' }, NOW).text, 'Nothing received');
+});
+
+test('viec dang cho: moi loai mot dong, ghi viec mac dinh va mo dung danh sach', () => {
+  const { attentionLine } = stage();
+  const d = attentionLine({ key: 'disputes', count: 2, amount: 210000, nextActionAt: plus(5 * HOUR) }, NOW);
+  assert.match(d.title, /^2 disputes open/);
+  assert.match(d.detail, /decided automatically in 5h 0m/);
+  assert.equal(d.to, '/admin/disputes');
+  const u = attentionLine({ key: 'unmatchedMoney', count: 1, amount: 50000, nextActionAt: plus(-MIN) }, NOW);
+  assert.match(u.title, /^1 transfer without an order/);
+  assert.match(u.detail, /back to the sender now/);
+  assert.equal(u.to, '/admin/transactions?view=incoming');
+  assert.equal(attentionLine({ key: 'payoutRetry', count: 1, amount: 1, nextActionAt: null }, NOW).to, '/admin/transactions?stage=PayingOut');
+  assert.equal(attentionLine({ key: 'somethingNew', count: 3, amount: 0, nextActionAt: null }, NOW).to, '/admin/transactions');
+});
+
+test('tien vao chia 4 phan cong lai dung bang tien vao', () => {
+  const { inflowParts } = stage();
+  const parts = inflowParts({ totalInflow: 1000, totalHeldInEscrow: 400, totalPayout: 300, totalRefundedAmount: 200, totalNetRevenue: 100 });
+  assert.deepEqual(parts.map((p) => p.key), ['held', 'paidOut', 'refunded', 'revenue']);
+  assert.equal(parts.reduce((s, p) => s + p.amount, 0), 1000);
+  assert.equal(Math.round(parts.reduce((s, p) => s + p.share, 0)), 100);
+  assert.ok(inflowParts({ totalInflow: 0, totalRefundedAmount: 0, totalNetRevenue: 0 }).every((p) => p.share === 0));
+});
+
+test('Today va ky truoc: so voi khoang lien truoc cung so ngay, gio Viet Nam', () => {
+  assert.equal(ops().rangeToDates('Today', NOW).fromDate, '2026-11-14T17:00:00.000Z');
+  assert.deepEqual(ops().previousRangeDates('Today', NOW), { fromDate: '2026-11-13T17:00:00.000Z', toDate: '2026-11-14T16:59:59.999Z' });
+  assert.deepEqual(ops().previousRangeDates('7d', NOW), { fromDate: '2026-11-01T17:00:00.000Z', toDate: '2026-11-08T16:59:59.999Z' });
+  assert.equal(ops().previousRangeDates('All', NOW), null);
+  assert.equal(ops().percentChange(120, 100), 20);
+  assert.equal(ops().percentChange(50, 100), -50);
+  assert.equal(ops().percentChange(50, 0), null);
+  assert.equal(ops().buildRevenueTrend('Today', [], NOW).length, 1);
+});
+
+test('bo loc tab va su kien len URL va sang tham so API', () => {
+  const f = ops().readTransactionFilters(sp('stage=PayingOut&eventId=11111111-2222-4333-8444-555555555555'));
+  assert.equal(f.stage, 'PayingOut');
+  assert.equal(ops().toTransactionParams(f).stage, 'PayingOut');
+  assert.equal(ops().toTransactionParams(f).eventId, '11111111-2222-4333-8444-555555555555');
+  assert.equal(ops().readTransactionFilters(sp('stage=Frozen&eventId=abc')).stage, '');
+  assert.equal(ops().readTransactionFilters(sp('stage=Frozen&eventId=abc')).eventId, '');
+});
+
+test('xuat CSV: so tho, o co dau phay duoc boc ngoac', () => {
+  const { transactionsCsv } = stage();
+  const csv = transactionsCsv([{ createdAt: '2026-11-15T03:00:00Z', paymentReference: 'TS1', eventName: 'Show, Live', originalTicketCode: 'T1',
+    buyerName: 'An', sellerName: 'Binh', totalBuyerPaid: 105000, netSellerPayout: 90000, status: 'Released', payoutStatus: 'Success' }], NOW);
+  const [head, row] = csv.split('\r\n');
+  assert.match(head, /^Created,Payment code,Event/);
+  assert.match(row, /"Show, Live"/);
+  assert.match(row, /,105000,90000,With seller,Done,/);
 });
 
 (async () => {

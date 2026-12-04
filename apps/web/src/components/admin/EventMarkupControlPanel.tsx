@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { adminApi, EventResaleMarkupDto } from '@ticketshield/api-client';
+import { cancelEventSummary, isEventCancelled } from '../../utils/eventCancel';
 import {
   Search,
   Edit2,
@@ -87,6 +88,34 @@ export const EventMarkupControlPanel: React.FC<EventMarkupControlPanelProps> = (
       return true;
     });
   }, [events, searchQuery, categoryFilter, markupStatusFilter]);
+
+  // BR-L06: record that the organizer cancelled an event. Unlists its resale, refunds held money.
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const handleCancelEvent = async (ev: EventResaleMarkupDto) => {
+    const reason = window.prompt(
+      `Cancel "${ev.eventName}"?
+
+Its resale listings are removed, holds are cancelled and every paid order whose money is still held is refunded in full. Orders already paid to the seller are listed for you to handle.
+
+Reason (shown to buyers and sellers):`
+    );
+    if (reason == null) return;
+    if (!reason.trim()) {
+      setErrorMessage('A reason is required to cancel an event.');
+      return;
+    }
+    try {
+      setCancellingId(ev.eventId);
+      setErrorMessage(null);
+      const result = await adminApi.cancelEvent(ev.eventId, reason.trim());
+      setSuccessMessage(cancelEventSummary(result));
+      setEvents((prev) => prev.map((item) => (item.eventId === ev.eventId ? { ...item, status: 'CANCELLED' } : item)));
+    } catch (err: any) {
+      setErrorMessage(err.response?.data?.message || err.message || 'Failed to cancel the event.');
+    } finally {
+      setCancellingId(null);
+    }
+  };
 
   const handleOpenEdit = (ev: EventResaleMarkupDto) => {
     setEditingEvent(ev);
@@ -286,7 +315,14 @@ export const EventMarkupControlPanel: React.FC<EventMarkupControlPanelProps> = (
                     <tr key={ev.eventId} className="hover:bg-slate-50/70 transition-colors">
                       {/* Event Column */}
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-xs text-[#101722]">{ev.eventName}</div>
+                        <div className="font-semibold text-xs text-[#101722]">
+                          {ev.eventName}
+                          {isEventCancelled(ev.status) && (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                              CANCELLED
+                            </span>
+                          )}
+                        </div>
                         <div className="flex items-center gap-1.5 mt-0.5">
                           <span className="text-[10px] font-mono text-[#667085]">
                             ID: {ev.eventId.slice(0, 8)}...{ev.eventId.slice(-4)}
@@ -350,6 +386,16 @@ export const EventMarkupControlPanel: React.FC<EventMarkupControlPanelProps> = (
                           <Edit2 className="w-3 h-3" />
                           <span>Edit Cap</span>
                         </button>
+                        {!isEventCancelled(ev.status) && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCancelEvent(ev)}
+                            disabled={cancellingId === ev.eventId}
+                            className="ml-1.5 px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-medium transition-colors shadow-2xs disabled:opacity-50"
+                          >
+                            {cancellingId === ev.eventId ? 'Cancelling...' : 'Cancel event'}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { X, Building2, CreditCard, User, Check, RefreshCw, ChevronDown } from 'lucide-react';
 import { bankAccountsApi, type BankInfo } from '@ticketshield/api-client';
 import { UserBankAccountDto } from '@ticketshield/types';
+import { isValidPayoutAccountNumber, PAYOUT_ACCOUNT_NUMBER_HINT, PAYOUT_ACCOUNT_NUMBER_MAX } from '../../utils/payoutAccount';
 import { useUIStore } from '../../stores/uiStore';
 import { useAuthStore } from '../../stores/authStore';
 
@@ -150,8 +151,8 @@ export const SellerBankAccountModal: React.FC<SellerBankAccountModalProps> = ({
     const cleanAccountNumber = accountNumber.trim();
     const cleanHolderName = accountHolderName.trim().toUpperCase();
 
-    if (!cleanAccountNumber || cleanAccountNumber.length < 6) {
-      showToast('Invalid account number (minimum 6 digits required)!', 'warning');
+    if (!isValidPayoutAccountNumber(cleanAccountNumber)) {
+      showToast(PAYOUT_ACCOUNT_NUMBER_HINT, 'warning');
       return;
     }
 
@@ -318,6 +319,8 @@ export const SellerBankAccountModal: React.FC<SellerBankAccountModalProps> = ({
                       if (e.key === 'Enter') e.preventDefault();
                     }}
                     onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, ''))}
+                    maxLength={PAYOUT_ACCOUNT_NUMBER_MAX}
+                    title={PAYOUT_ACCOUNT_NUMBER_HINT}
                     placeholder="e.g. 0938434102"
                     className="w-full h-11 px-3.5 pr-10 rounded-xl bg-[#05070A] border border-white/15 text-xs sm:text-sm font-mono font-bold text-white placeholder-white/20 focus:outline-none focus:border-[#FF5A36] focus:ring-2 focus:ring-[#FF5A36]/20 transition-all"
                   />
@@ -400,7 +403,7 @@ export const SellerBankAccountModal: React.FC<SellerBankAccountModalProps> = ({
 
                 <button
                   type="submit"
-                  disabled={accountNumber.length < 6 || !accountHolderName.trim() || isSearchingName}
+                  disabled={!isValidPayoutAccountNumber(accountNumber) || !accountHolderName.trim() || isSearchingName}
                   className="px-5 py-2 bg-[#FF5A36] hover:bg-[#FF7252] disabled:opacity-40 text-white font-bold text-xs uppercase tracking-wider rounded-xl shadow-[0_4px_16px_rgba(255,90,54,0.35)] transition-all flex items-center gap-1.5 cursor-pointer"
                 >
                   <span>Continue</span>

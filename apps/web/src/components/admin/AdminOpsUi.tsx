@@ -242,6 +242,7 @@ const ESCROW_TONE: Record<string, PillTone> = {
   Refunded: 'violet',
   Disputed: 'rose',
   RefundQueued: 'violet',
+  TransferNeedsReview: 'orange',
   Expired: 'zinc',
   Cancelled: 'zinc',
 };
@@ -304,7 +305,7 @@ export const TableMessage: React.FC<{
   </tr>
 );
 
-export const RetryButton: React.FC<{ onClick: () => void; busy?: boolean }> = ({ onClick, busy }) => (
+export const RetryButton: React.FC<{ onClick: () => void; busy?: boolean; label?: string }> = ({ onClick, busy, label = 'Retry' }) => (
   <button
     type="button"
     onClick={onClick}
@@ -312,7 +313,7 @@ export const RetryButton: React.FC<{ onClick: () => void; busy?: boolean }> = ({
     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-[#E5EAF0] text-[#101722] hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
   >
     <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
-    Retry
+    {label}
   </button>
 );
 

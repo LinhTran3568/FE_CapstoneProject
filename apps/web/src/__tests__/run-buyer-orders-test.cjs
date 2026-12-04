@@ -65,7 +65,7 @@ const step = (timeline, key) => timeline.find((s) => s.key === key);
 const keys = (timeline) => timeline.map((s) => s.key);
 
 // ---------- 3.1 Nhan trang thai ----------
-test('nhan nguoi mua du 9 trang thai dung bang o spec', () => {
+test('nhan nguoi mua du 10 trang thai dung bang o spec', () => {
   const want = {
     Pending: 'Awaiting payment',
     Locked: 'Held in escrow',
@@ -74,13 +74,15 @@ test('nhan nguoi mua du 9 trang thai dung bang o spec', () => {
     Disputed: 'In dispute',
     RefundQueued: 'Refunding',
     Refunded: 'Refunded',
+    // BR-E08: dang xac nhan chuyen ve voi BTC.
+    TransferNeedsReview: 'Processing',
     Expired: 'Expired',
     Cancelled: 'Cancelled',
   };
   for (const [status, label] of Object.entries(want)) {
     assert.equal(lib().orderStatusLabel(status), label, status);
   }
-  assert.equal(Object.keys(lib().BUYER_ORDER_STATUS_LABEL).length, 9);
+  assert.equal(Object.keys(lib().BUYER_ORDER_STATUS_LABEL).length, 10);
 });
 
 test('trang thai la hien nguyen van, rong ra gach ngang', () => {
@@ -105,6 +107,7 @@ test('tong mau theo design', () => {
     Disputed: 'rose',
     RefundQueued: 'indigo',
     Refunded: 'indigo',
+    TransferNeedsReview: 'amber',
     Expired: 'zinc',
     Cancelled: 'zinc',
     OnHoldByAdmin: 'zinc',

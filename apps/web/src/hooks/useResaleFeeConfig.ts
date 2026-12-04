@@ -1,55 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { resaleListingsApi, ResaleFeeConfigDto } from '@ticketshield/api-client';
+import { calculateBuyerFee, calculateSellerFee } from '../utils/resaleFees';
 
-export const calculateBuyerFee = (
-  price: number,
-  config?: ResaleFeeConfigDto | null
-) => {
-  if (!config) {
-    return {
-      buyerFee: 0,
-      percentageFee: 0,
-      isMinimumApplied: false,
-      totalBuyerPaid: price,
-      buyerPercentageFormatted: '0%',
-    };
-  }
-  const percentageFee = Math.round(price * config.buyerFeePercentage);
-  const isMinimumApplied = config.minimumBuyerFee > 0 && percentageFee < config.minimumBuyerFee;
-  const buyerFee = isMinimumApplied ? config.minimumBuyerFee : percentageFee;
-  return {
-    buyerFee,
-    percentageFee,
-    isMinimumApplied,
-    totalBuyerPaid: price + buyerFee,
-    buyerPercentageFormatted: `${Number((config.buyerFeePercentage * 100).toFixed(2))}%`,
-  };
-};
-
-export const calculateSellerFee = (
-  price: number,
-  config?: ResaleFeeConfigDto | null
-) => {
-  if (!config) {
-    return {
-      sellerFee: 0,
-      percentageFee: 0,
-      isMinimumApplied: false,
-      netSellerPayout: price,
-      sellerPercentageFormatted: '0%',
-    };
-  }
-  const percentageFee = Math.round(price * config.sellerFeePercentage);
-  const isMinimumApplied = config.minimumSellerFee > 0 && percentageFee < config.minimumSellerFee;
-  const sellerFee = isMinimumApplied ? config.minimumSellerFee : percentageFee;
-  return {
-    sellerFee,
-    percentageFee,
-    isMinimumApplied,
-    netSellerPayout: Math.max(0, price - sellerFee),
-    sellerPercentageFormatted: `${Number((config.sellerFeePercentage * 100).toFixed(2))}%`,
-  };
-};
+export { calculateBuyerFee, calculateSellerFee, roundHalfEven } from '../utils/resaleFees';
 
 export const useResaleFeeConfig = () => {
   const query = useQuery<ResaleFeeConfigDto>({
