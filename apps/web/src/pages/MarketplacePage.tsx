@@ -208,8 +208,76 @@ export const MarketplacePage: React.FC = () => {
     }
   }, [searchParams, isAuthenticated, listings, user]);
 
+  // Verify both tickets in a Copilot-suggested pair before starting checkout
+  useEffect(() => {
+    const pairIdsParam = searchParams.get('pairIds');
+    if (!pairIdsParam) return;
+
+    const pairIds = Array.from(
+      new Set(
+        pairIdsParam
+          .split(',')
+          .map((id) => id.trim())
+          .filter(Boolean)
+      )
+    );
+
+    const clearPairQuery = () => {
+      const next = new URLSearchParams(searchParams);
+      next.delete('pairIds');
+      next.delete('listingId');
+      setSearchParams(next, { replace: true });
+    };
+
+    if (pairIds.length !== 2) {
+      clearPairQuery();
+      showToast('Invalid ticket pair selection. Please choose another pair.', 'error');
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [first, second] = await Promise.all([
+          resaleListingsApi.getListingById(pairIds[0]),
+          resaleListingsApi.getListingById(pairIds[1]),
+        ]);
+        if (cancelled) return;
+
+        const firstVerified = (first.listingStatus || '').toLowerCase() === 'verified';
+        const secondVerified = (second.listingStatus || '').toLowerCase() === 'verified';
+        const sameBundle = Boolean(first.bundleId && first.bundleId === second.bundleId);
+
+        if (!firstVerified || !secondVerified || !sameBundle) {
+          clearPairQuery();
+          showToast('This ticket pair is no longer available together. Please pick another pair.', 'error');
+          void refetch();
+          return;
+        }
+
+        clearPairQuery();
+        setInspectingListing(null);
+        handleBuy(
+          first as unknown as MarketplaceListingDto,
+          !first.isBundleAllOrNothing,
+          pairIds
+        );
+      } catch {
+        if (cancelled) return;
+        clearPairQuery();
+        showToast('Could not verify both tickets in this pair. Please refresh and try again.', 'error');
+        void refetch();
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [searchParams]);
+
   // Open ticket detail modal if URL has ?listingId=...
   useEffect(() => {
+    if (searchParams.get('pairIds')) return;
     const listingIdParam = searchParams.get('listingId');
     if (!listingIdParam) return;
 

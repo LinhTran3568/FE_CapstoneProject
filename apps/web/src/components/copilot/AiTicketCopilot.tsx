@@ -146,6 +146,13 @@ export const AiTicketCopilot: React.FC = () => {
     navigate(`/marketplace?listingId=${ticket.listingId}&q=${encodeURIComponent(ticket.eventName)}`);
   };
 
+  const handlePairClick = (first: CopilotTicketItemDto, second: CopilotTicketItemDto) => {
+    setIsOpen(false);
+    navigate(
+      `/marketplace?listingId=${first.listingId}&pairIds=${first.listingId},${second.listingId}&q=${encodeURIComponent(first.eventName)}`
+    );
+  };
+
   const renderFormattedMessage = (content: string) => {
     const tokenRegex = /(\[[^\]]+\]\([^)]+\)|\*\*[^*]+\*\*)/g;
     const parts: React.ReactNode[] = [];
@@ -351,7 +358,59 @@ export const AiTicketCopilot: React.FC = () => {
                         <span>Matching tickets on marketplace:</span>
                         <span className="text-[10px] text-[#FF5A36]">Click to view & purchase</span>
                       </div>
-                      {msg.suggestedTickets.map((t) => (
+                      {(() => {
+                        const grouped = new Map<string, CopilotTicketItemDto[]>();
+                        for (const item of msg.suggestedTickets) {
+                          if (!item.pairGroupId) continue;
+                          const bucket = grouped.get(item.pairGroupId) ?? [];
+                          bucket.push(item);
+                          grouped.set(item.pairGroupId, bucket);
+                        }
+                        return Array.from(grouped.entries())
+                          .filter(([, items]) => items.length >= 2)
+                          .map(([pairGroupId, items]) => {
+                            const [first, second] = items;
+                            const pairTotal =
+                              first.pairTotalPrice ?? first.resalePrice + second.resalePrice;
+                            return (
+                              <div
+                                key={pairGroupId}
+                                onClick={() => handlePairClick(first, second)}
+                                className="w-full rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-[#FF5A36]/50 p-3 cursor-pointer transition-all space-y-2"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-white truncate">
+                                      {first.eventName}
+                                    </div>
+                                    <div className="text-[11px] text-white/60">
+                                      {first.tierName} · 2 tickets
+                                    </div>
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    <div className="text-xs font-bold text-[#FF5A36] font-mono">
+                                      {pairTotal.toLocaleString('vi-VN')} ₫
+                                    </div>
+                                    {first.areSeatsAdjacent === true && (
+                                      <div className="text-[10px] text-emerald-400 font-medium">
+                                        Adjacent seats
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="grid grid-cols-2 gap-1.5 text-[11px] text-white/75">
+                                  <div className="rounded-lg bg-black/30 border border-white/5 px-2 py-1 truncate">
+                                    {first.seatZone || first.tierName}
+                                  </div>
+                                  <div className="rounded-lg bg-black/30 border border-white/5 px-2 py-1 truncate">
+                                    {second.seatZone || second.tierName}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          });
+                      })()}
+                      {msg.suggestedTickets.filter((t) => !t.pairGroupId).map((t) => (
                         <div
                           key={t.listingId}
                           onClick={() => handleTicketClick(t)}

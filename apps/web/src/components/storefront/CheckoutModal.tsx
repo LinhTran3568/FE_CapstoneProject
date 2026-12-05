@@ -86,6 +86,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const consumedNoncesRef = useRef<Set<string>>(new Set());
   const forceRefreshRef = useRef<boolean>(false);
   const lastSubmitTimeRef = useRef<number>(0);
+  const isSubmittingRef = useRef<boolean>(false);
 
   // Challenge State (Google reCAPTCHA v2 / Cloudflare Turnstile / Sequential)
   const [challengeOpen, setChallengeOpen] = useState(false);
@@ -146,6 +147,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   // Handle Checkout & Claim Existing Tickets from Event Organizer
   const performCheckout = async (challengeToken?: string, challengeProvider?: 'turnstile' | 'recaptcha' | 'sequential') => {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setApiError(null);
     setIsSubmitting(true);
 
@@ -166,9 +169,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           const isStale = !isSessionValid(session);
           const needsFresh = !session || isConsumed || isStale || Boolean(challengeToken) || shouldForce;
 
-          // Procure a fresh session if missing, consumed in earlier attempt, expired, or solving challenge
+          // Procure or refresh session preserving original SessionStart across Challenge/retry
           if (needsFresh) {
-            session = await organizerStoreApi.createSession(item.tier.id);
+            if (session?.sessionToken && !isStale && (isConsumed || Boolean(challengeToken) || shouldForce)) {
+              session = await organizerStoreApi.refreshCheckoutSession(item.tier.id, session.sessionToken);
+            } else {
+              session = await organizerStoreApi.createSession(item.tier.id);
+            }
             antiBotSdk.setServerClock(session.issuedAtUtc);
             onUpdateSessionToken?.(item.tier.id, session);
           }
@@ -275,6 +282,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       setApiError(errMsg);
       return;
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -282,8 +290,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const handleSubmitCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
     const now = Date.now();
-    if (now - lastSubmitTimeRef.current < 600 || isSubmitting || blockCooldownSeconds > 0) {
-      return; // Debounce 600ms and prevent duplicate submissions during Cooldown (SCRUM-398, SCRUM-403)
+    if (isSubmittingRef.current || now - lastSubmitTimeRef.current < 600 || isSubmitting || blockCooldownSeconds > 0) {
+      return; // Synchronous mutex + 600ms debounce prevents duplicate Nonce requests
     }
     lastSubmitTimeRef.current = now;
     if (!validateForm()) return;
@@ -291,6 +299,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   };
 
   const handleChallengeSuccess = async (token: string, provider: 'turnstile' | 'recaptcha' | 'sequential') => {
+    if (isSubmittingRef.current) return;
     setChallengeOpen(false);
     setChallengeFailCount(0); // Reset failure count upon challenge pass
     await performCheckout(token, provider);

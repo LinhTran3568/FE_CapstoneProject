@@ -365,6 +365,30 @@ export const organizerStoreApi = {
     return res.json();
   },
 
+  refreshCheckoutSession: async (tierId: string, previousToken?: string): Promise<SessionTokenResponse> => {
+    if (!previousToken) {
+      return organizerStoreApi.getCheckoutSession(tierId);
+    }
+    const query = `tierId=${encodeURIComponent(tierId)}&previousToken=${encodeURIComponent(previousToken)}`;
+    const res = await fetchWithOrganizerFallback(`/orders/session/refresh?${query}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (res.status === 404) {
+      return organizerStoreApi.getCheckoutSession(tierId);
+    }
+    if (!res.ok) {
+      let errMsg = `Unable to refresh checkout session for tier ${tierId} (HTTP ${res.status})`;
+      try {
+        const body = await res.json();
+        if (body?.message) errMsg = body.message;
+      } catch {}
+      const err = new Error(errMsg);
+      Object.assign(err, { status: res.status });
+      throw err;
+    }
+    return res.json();
+  },
+
   checkout: async (request: OrganizerCheckoutRequest): Promise<OrganizerCheckoutResponse> => {
     const path = request.additionalItems?.length ? "/orders/checkout/cart" : "/orders/checkout";
     const sendCheckout = request.additionalItems?.length
