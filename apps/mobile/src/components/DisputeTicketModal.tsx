@@ -82,10 +82,26 @@ export function DisputeTicketModal({
   const [description, setDescription] = useState('');
   const selectableTickets = ticket ? getDisputableTickets(ticket) : [];
   const showTicketSelection = (ticket?.bundleItems?.length ?? 0) > 1;
-  const [ticketChoice, setTicketChoice] = useState('');
-  const selectedTicketCode = selectableTickets.length === 1
-    ? selectableTickets[0].ticketCode
-    : selectableTickets.find((item) => item.ticketCode === ticketChoice)?.ticketCode;
+  const [selectedCodes, setSelectedCodes] = useState<string[]>([]);
+  const effectiveSelectedCodes = selectableTickets.length === 1
+    ? [selectableTickets[0].ticketCode]
+    : selectedCodes.filter((code) => selectableTickets.some((item) => item.ticketCode === code));
+  const allTicketsSelected =
+    selectableTickets.length > 0 && effectiveSelectedCodes.length === selectableTickets.length;
+
+  const toggleTicketSelection = (code: string) => {
+    setSelectedCodes((prev) =>
+      prev.includes(code) ? prev.filter((item) => item !== code) : [...prev, code]
+    );
+  };
+
+  const toggleSelectAllTickets = () => {
+    if (allTicketsSelected) {
+      setSelectedCodes([]);
+    } else {
+      setSelectedCodes(selectableTickets.map((item) => item.ticketCode));
+    }
+  };
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [createdDispute, setCreatedDispute] = useState<{
@@ -109,7 +125,7 @@ export function DisputeTicketModal({
       return;
     }
 
-    setTicketChoice('');
+    setSelectedCodes([]);
 
     if (ticket.disputeId || ticket.status === 'DISPUTED') {
       setMode('PROGRESS');
@@ -154,9 +170,9 @@ export function DisputeTicketModal({
       setErrorMsg('This ticket is not linked to a purchase.');
       return;
     }
-    if (!selectedTicketCode) {
+    if (effectiveSelectedCodes.length === 0) {
       setErrorMsg(selectableTickets.length
-        ? 'Select the ticket with the issue.'
+        ? 'Select at least one ticket with the issue.'
         : 'No ticket in this order can be disputed.');
       return;
     }
@@ -169,7 +185,9 @@ export function DisputeTicketModal({
         escrowId: ticket.escrowId,
         reason: description.trim(),
         reasonCode,
-        ticketCode: selectedTicketCode,
+        ...(effectiveSelectedCodes.length === 1
+          ? { ticketCode: effectiveSelectedCodes[0] }
+          : { ticketCodes: effectiveSelectedCodes }),
       });
 
       setCreatedDispute({
@@ -177,7 +195,7 @@ export function DisputeTicketModal({
         code: res.disputeCode,
       });
 
-      onDisputeSubmitted?.(res.disputeId, selectedTicketCode);
+      onDisputeSubmitted?.(res.disputeId, effectiveSelectedCodes[0]);
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -273,10 +291,29 @@ export function DisputeTicketModal({
 
                 {showTicketSelection && (
                   <>
-                    <Text style={styles.sectionTitle}>Ticket with issue</Text>
+                    <View style={styles.ticketSelectionHeaderRow}>
+                      <Text style={styles.sectionTitle}>
+                        {selectableTickets.length > 1
+                          ? `Tickets with issue (${effectiveSelectedCodes.length}/${selectableTickets.length})`
+                          : 'Ticket with issue'}
+                      </Text>
+                      {selectableTickets.length > 1 && (
+                        <TouchableOpacity
+                          style={styles.selectAllButton}
+                          disabled={isSubmitting}
+                          onPress={toggleSelectAllTickets}
+                          accessibilityRole="button"
+                        >
+                          <Text style={styles.selectAllButtonText}>
+                            {allTicketsSelected ? 'Deselect all' : `Select all (${selectableTickets.length})`}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
                     <View style={styles.ticketSelectionList}>
                       {selectableTickets.map((item) => {
-                        const isSelected = selectedTicketCode === item.ticketCode;
+                        const isSelected = effectiveSelectedCodes.includes(item.ticketCode);
+                        const isLockedSingle = selectableTickets.length === 1;
                         return (
                           <TouchableOpacity
                             key={item.listingId || item.ticketCode}
@@ -284,10 +321,10 @@ export function DisputeTicketModal({
                               styles.ticketSelectionOption,
                               isSelected && styles.ticketSelectionOptionActive,
                             ]}
-                            disabled={isSubmitting}
-                            onPress={() => setTicketChoice(item.ticketCode)}
-                            accessibilityRole="radio"
-                            accessibilityState={{ checked: isSelected, disabled: isSubmitting }}
+                            disabled={isSubmitting || isLockedSingle}
+                            onPress={() => toggleTicketSelection(item.ticketCode)}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: isSelected, disabled: isSubmitting || isLockedSingle }}
                           >
                             <View style={styles.ticketSelectionText}>
                               <Text style={styles.ticketSelectionTitle}>
@@ -297,8 +334,8 @@ export function DisputeTicketModal({
                                 {item.ticketCode}
                               </Text>
                             </View>
-                            <View style={[styles.radioCircle, isSelected && styles.radioCircleActive]}>
-                              {isSelected && <View style={styles.radioDot} />}
+                            <View style={[styles.checkboxBox, isSelected && styles.checkboxBoxActive]}>
+                              {isSelected && <Check size={13} color="#FFFFFF" strokeWidth={3} />}
                             </View>
                           </TouchableOpacity>
                         );
@@ -380,10 +417,10 @@ export function DisputeTicketModal({
                   <TouchableOpacity
                     style={[
                       styles.submitBtn,
-                      (isSubmitting || !selectedTicketCode) && styles.submitBtnDisabled,
+                      (isSubmitting || effectiveSelectedCodes.length === 0) && styles.submitBtnDisabled,
                     ]}
                     onPress={handleSubmit}
-                    disabled={isSubmitting || !selectedTicketCode}
+                    disabled={isSubmitting || effectiveSelectedCodes.length === 0}
                     activeOpacity={0.85}
                   >
                     {isSubmitting ? (

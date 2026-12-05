@@ -58,10 +58,26 @@ export const DisputeSubmissionModal: React.FC<DisputeSubmissionModalProps> = ({
   const [reasonCode, setReasonCode] = useState<DisputeReasonCode>(DisputeReasonCode.TicketInvalid);
   const selectableTickets = getDisputableTickets(ticket);
   const showTicketSelection = (ticket.bundleItems?.length ?? 0) > 1;
-  const [ticketChoice, setTicketChoice] = useState('');
-  const selectedTicketCode = selectableTickets.length === 1
-    ? selectableTickets[0].ticketCode
-    : selectableTickets.find((item) => item.ticketCode === ticketChoice)?.ticketCode;
+  const [selectedCodes, setSelectedCodes] = useState<string[]>([]);
+  const effectiveSelectedCodes = selectableTickets.length === 1
+    ? [selectableTickets[0].ticketCode]
+    : selectedCodes.filter((code) => selectableTickets.some((item) => item.ticketCode === code));
+  const allTicketsSelected =
+    selectableTickets.length > 0 && effectiveSelectedCodes.length === selectableTickets.length;
+
+  const toggleTicketSelection = (code: string) => {
+    setSelectedCodes((prev) =>
+      prev.includes(code) ? prev.filter((item) => item !== code) : [...prev, code]
+    );
+  };
+
+  const toggleSelectAllTickets = () => {
+    if (allTicketsSelected) {
+      setSelectedCodes([]);
+    } else {
+      setSelectedCodes(selectableTickets.map((item) => item.ticketCode));
+    }
+  };
   const [description, setDescription] = useState('');
   const [evidenceFiles, setEvidenceFiles] = useState<EvidenceFileItem[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -162,9 +178,9 @@ export const DisputeSubmissionModal: React.FC<DisputeSubmissionModalProps> = ({
       return;
     }
 
-    if (!createdDispute && !selectedTicketCode) {
+    if (!createdDispute && effectiveSelectedCodes.length === 0) {
       setErrorMsg(selectableTickets.length
-        ? 'Select the ticket with the issue.'
+        ? 'Select at least one ticket with the issue.'
         : 'No ticket in this order can be disputed.');
       return;
     }
@@ -192,7 +208,9 @@ export const DisputeSubmissionModal: React.FC<DisputeSubmissionModalProps> = ({
           escrowId: ticket.escrowId,
           reason: description.trim(),
           reasonCode,
-          ticketCode: selectedTicketCode,
+          ...(effectiveSelectedCodes.length === 1
+            ? { ticketCode: effectiveSelectedCodes[0] }
+            : { ticketCodes: effectiveSelectedCodes }),
         });
         disputeId = disputeRes.disputeId;
         disputeCode = disputeRes.disputeCode;
@@ -345,16 +363,33 @@ export const DisputeSubmissionModal: React.FC<DisputeSubmissionModalProps> = ({
         <form onSubmit={handleSubmit} className="space-y-3">
           {showTicketSelection && (
             <fieldset disabled={isSubmitting || Boolean(createdDispute)} className="space-y-1.5 disabled:opacity-60">
-              <legend className="text-[11px] font-semibold text-white uppercase tracking-wider">
-                Ticket with issue <span className="text-rose-400">*</span>
-              </legend>
+              <div className="flex items-center justify-between gap-2">
+                <legend className="text-[11px] font-semibold text-white uppercase tracking-wider">
+                  {selectableTickets.length > 1
+                    ? `Tickets with issue (${effectiveSelectedCodes.length}/${selectableTickets.length})`
+                    : 'Ticket with issue'}{' '}
+                  <span className="text-rose-400">*</span>
+                </legend>
+                {selectableTickets.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={toggleSelectAllTickets}
+                    className="rounded-full border border-rose-500/40 bg-rose-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-rose-300 hover:bg-rose-500/20 transition-colors"
+                  >
+                    {allTicketsSelected ? 'Deselect all' : `Select all (${selectableTickets.length})`}
+                  </button>
+                )}
+              </div>
               <div className="space-y-1.5">
                 {selectableTickets.map((item) => {
-                  const isSelected = selectedTicketCode === item.ticketCode;
+                  const isSelected = effectiveSelectedCodes.includes(item.ticketCode);
+                  const isLockedSingle = selectableTickets.length === 1;
                   return (
                     <label
                       key={item.listingId || item.ticketCode}
-                      className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 cursor-pointer transition-colors ${
+                      className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 transition-colors ${
+                        isLockedSingle ? 'cursor-default' : 'cursor-pointer'
+                      } ${
                         isSelected
                           ? 'border-rose-500 bg-rose-500/10'
                           : 'border-white/10 bg-[#0B0E17] hover:border-white/20'
@@ -365,12 +400,13 @@ export const DisputeSubmissionModal: React.FC<DisputeSubmissionModalProps> = ({
                         <span className="block truncate font-mono text-[10px] text-[#94A3B8]">{item.ticketCode}</span>
                       </span>
                       <input
-                        type="radio"
+                        type="checkbox"
                         name="disputed-ticket"
                         value={item.ticketCode}
                         checked={isSelected}
-                        onChange={() => setTicketChoice(item.ticketCode)}
-                        className="h-4 w-4 accent-rose-500"
+                        disabled={isLockedSingle}
+                        onChange={() => toggleTicketSelection(item.ticketCode)}
+                        className="h-4 w-4 accent-rose-500 rounded"
                       />
                     </label>
                   );
@@ -496,7 +532,7 @@ export const DisputeSubmissionModal: React.FC<DisputeSubmissionModalProps> = ({
 
             <button
               type="submit"
-              disabled={isSubmitting || !hasBankAccount || isLoadingBankAccounts || (!createdDispute && !selectedTicketCode)}
+              disabled={isSubmitting || !hasBankAccount || isLoadingBankAccounts || (!createdDispute && effectiveSelectedCodes.length === 0)}
               title={!hasBankAccount ? 'A bank account must be linked before submitting a dispute' : undefined}
               className="flex-1 py-2 px-3 min-h-9 bg-rose-600 hover:bg-rose-500 text-white font-bold font-display text-xs uppercase tracking-wider rounded-xl shadow-md shadow-rose-600/30 flex items-center justify-center gap-1.5 transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >

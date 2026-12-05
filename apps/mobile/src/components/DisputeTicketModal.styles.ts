@@ -125,6 +125,38 @@ export const styles = StyleSheet.create({
     fontFamily: fontFamilies.regular,
     color: theme.colors.textSecondary,
   },
+  ticketSelectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: theme.spacing.xs,
+  },
+  selectAllButton: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: theme.radii.full,
+    borderWidth: 1,
+    borderColor: theme.colors.danger,
+    backgroundColor: theme.colors.dangerLight,
+  },
+  selectAllButtonText: {
+    fontSize: theme.typography.sizes.xs,
+    fontFamily: fontFamilies.semibold,
+    color: theme.colors.danger,
+  },
+  checkboxBox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: theme.colors.textMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxBoxActive: {
+    borderColor: theme.colors.danger,
+    backgroundColor: theme.colors.danger,
+  },
   sectionTitle: {
     fontSize: theme.typography.sizes.xs,
     fontFamily: fontFamilies.bold,
