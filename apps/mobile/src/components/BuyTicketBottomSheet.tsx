@@ -652,7 +652,7 @@ export const BuyTicketBottomSheet: React.FC<BuyTicketBottomSheetProps> = ({
                             <Text style={styles.bundleTitle}>
                               {isRetailAllowed
                                 ? `Choose Tickets (${currentSelectedCount}/${effectiveBundleItems.length} Selected)`
-                                : `Combo Package (${bundleCount} Tickets)`}
+                                : `Bundle (${bundleCount} Tickets)`}
                             </Text>
                           </View>
 
@@ -803,7 +803,7 @@ export const BuyTicketBottomSheet: React.FC<BuyTicketBottomSheetProps> = ({
                                   ? `Buy Selected Ticket (${formatPrice(feePreview?.totalBuyerPaid ?? activeResalePrice)})`
                                   : `Buy All ${currentSelectedCount} Tickets (${formatPrice(feePreview?.totalBuyerPaid ?? activeResalePrice)})`
                               : isBundle
-                                ? `Buy Combo (${bundleCount} Tickets)`
+                                ? `Buy Bundle (${bundleCount} Tickets)`
                                 : 'Buy Ticket'
                         }
                         onPress={() => setCheckoutStep('RECIPIENT')}

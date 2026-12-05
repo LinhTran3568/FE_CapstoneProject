@@ -353,16 +353,36 @@ export default function MarketplaceScreen() {
         }}
       >
         <View style={styles.ticketInfoPanel}>
-          <View style={styles.ticketTierChip}>
-            <View style={styles.ticketTierDot} />
-            <Text style={styles.ticketTierText} numberOfLines={1}>{item.tierName || 'General Admission'}</Text>
+          <View style={styles.ticketChipRow}>
+            <View style={styles.ticketTierChip}>
+              <View style={styles.ticketTierDot} />
+              <Text style={styles.ticketTierText} numberOfLines={1}>{item.tierName || 'General Admission'}</Text>
+            </View>
+            {isBundle && (
+              <View
+                style={[
+                  styles.ticketSaleBadge,
+                  isRetailAllowed ? styles.ticketSaleBadgeSeparately : styles.ticketSaleBadgeBundle,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.ticketSaleBadgeText,
+                    isRetailAllowed ? styles.ticketSaleBadgeTextSeparately : styles.ticketSaleBadgeTextBundle,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {isRetailAllowed ? 'Separately' : 'Bundle'} · {bundleCount} {bundleCount === 1 ? 'ticket' : 'tickets'}
+                </Text>
+              </View>
+            )}
           </View>
           <Text style={styles.ticketEventName} numberOfLines={2}>{item.eventName}</Text>
 
           <View style={styles.ticketDetailRow}>
             <Ticket size={13} color={theme.colors.warning} />
             <Text style={styles.ticketDetailEmphasis} numberOfLines={1}>
-              {isBundle ? `${bundleCount} tickets${isRetailAllowed ? ' · individual sale' : ' · combo'}` : seatDisplay}
+              {seatDisplay}
             </Text>
           </View>
           <View style={styles.ticketDetailRow}>
@@ -389,7 +409,14 @@ export default function MarketplaceScreen() {
         </View>
 
         <View style={styles.ticketPricePanel}>
-          <Text style={styles.ticketPriceLabel}>{isBundle ? `Combo (${bundleCount})` : 'Price'}</Text>
+          <View style={styles.ticketPriceHeaderRow}>
+            <Text style={styles.ticketPriceLabel}>{isBundle ? 'Total Price' : 'Price'}</Text>
+            {isBundle && (
+              <View style={styles.ticketCountBadge}>
+                <Text style={styles.ticketCountBadgeText}>x{bundleCount}</Text>
+              </View>
+            )}
+          </View>
           {hasDiscount && <Text style={styles.ticketOriginalPrice}>{formatPriceAmount(totalBundleOriginalPrice)}</Text>}
           <Text style={styles.ticketPriceValue} numberOfLines={1}>{formatPriceAmount(totalBundleResalePrice)}</Text>
           <Text style={styles.ticketPriceCurrency}>VND</Text>

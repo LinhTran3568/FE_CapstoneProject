@@ -151,6 +151,12 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 5,
   },
+  ticketChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
   ticketTierChip: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
@@ -162,6 +168,30 @@ export const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(70, 202, 255, 0.55)',
     backgroundColor: 'rgba(1, 34, 53, 0.78)',
+  },
+  ticketSaleBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: theme.radii.full,
+    borderWidth: 1,
+  },
+  ticketSaleBadgeSeparately: {
+    borderColor: 'rgba(56, 189, 248, 0.5)',
+    backgroundColor: 'rgba(8, 47, 73, 0.9)',
+  },
+  ticketSaleBadgeBundle: {
+    borderColor: 'rgba(251, 146, 60, 0.55)',
+    backgroundColor: 'rgba(67, 20, 7, 0.9)',
+  },
+  ticketSaleBadgeText: {
+    fontSize: 10,
+    fontFamily: fontFamilies.semibold,
+  },
+  ticketSaleBadgeTextSeparately: {
+    color: '#E0F2FE',
+  },
+  ticketSaleBadgeTextBundle: {
+    color: '#FFEDD5',
   },
   ticketTierDot: {
     width: 6,
@@ -238,11 +268,31 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: '#E8EDF5',
   },
+  ticketPriceHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 4,
+  },
   ticketPriceLabel: {
     marginTop: 0,
     fontSize: 9,
     fontFamily: fontFamilies.bold,
     color: '#6D7D92',
+    textTransform: 'uppercase',
+  },
+  ticketCountBadge: {
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 90, 31, 0.35)',
+    backgroundColor: 'rgba(255, 90, 31, 0.12)',
+  },
+  ticketCountBadgeText: {
+    fontSize: 9,
+    fontFamily: fontFamilies.bold,
+    color: '#FF5A1F',
     textTransform: 'uppercase',
   },
   ticketOriginalPrice: {
