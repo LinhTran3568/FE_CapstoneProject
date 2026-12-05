@@ -3,6 +3,14 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './styles/index.css';
 import { setApiBaseUrl } from '@ticketshield/api-client';
+import { tryRecoverFromChunkError } from './utils/chunkRecovery';
+
+// Auto-recover once when Vite fails to preload a hashed chunk after a new deploy.
+window.addEventListener('vite:preloadError', (event) => {
+  if (tryRecoverFromChunkError()) {
+    event.preventDefault();
+  }
+});
 
 // The shared API client is also used by React Native, so it resolves its
 // configuration from a runtime environment object. Expose Vite's build-time

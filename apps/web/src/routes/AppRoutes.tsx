@@ -4,9 +4,20 @@ import { ProtectedRoute, GuestRoute, StaffRoute, AdminRoute, UserRoute } from '.
 import { useAuthStore } from '../stores/authStore';
 import { isAdminRole } from '../utils/staffRole';
 import { isOrganizerSubdomain } from '../utils/subdomain';
+import { isChunkLoadError, tryRecoverFromChunkError } from '../utils/chunkRecovery';
 
 const lazyNamed = (loader: () => Promise<any>, exportName: string) =>
-  lazy(async () => ({ default: (await loader())[exportName] }));
+  lazy(async () => {
+    try {
+      return { default: (await loader())[exportName] };
+    } catch (error) {
+      if (isChunkLoadError(error) && tryRecoverFromChunkError()) {
+        // Keep Suspense fallback mounted while the browser reloads the fresh bundle.
+        return new Promise<never>(() => {});
+      }
+      throw error;
+    }
+  });
 
 // Pages are intentionally split by route. Loading every portal, chart, camera,
 // QR and 3D dependency on the first public page made the initial bundle 1.65 MB.
