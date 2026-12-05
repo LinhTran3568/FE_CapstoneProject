@@ -80,6 +80,7 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
   const turnstileContainerRef = useRef<HTMLDivElement>(null);
   const recaptchaContainerRef = useRef<HTMLDivElement>(null);
   const successRef = useRef(onSuccess);
+  const submittingChallengeRef = useRef(false);
   useEffect(() => { successRef.current = onSuccess; }, [onSuccess]);
 
   // Cooldown timer tick down (SCRUM-398 Anti-bot brute-force protection)
@@ -94,6 +95,7 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
   // Reset widget refs when modal closes or opens
   useEffect(() => {
     if (isOpen) {
+      submittingChallengeRef.current = false;
       setInternalFailCount(failCount);
       setCooldownSeconds(getCooldownSeconds(failCount));
       setWidgetError(null);
@@ -124,12 +126,13 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
       }
     };
     const answer = (token: string) => {
-      if (disposed || answered || cooldownSeconds > 0) return;
+      if (disposed || answered || cooldownSeconds > 0 || submittingChallengeRef.current) return;
       answered = true;
       if (isSequential && cloudflare) {
         setCurrentStep(2);
         setActiveProvider('recaptcha');
       } else {
+        submittingChallengeRef.current = true;
         setInternalFailCount(0);
         onFail?.(0);
         successRef.current(token, isSequential ? 'sequential' : activeProvider);
@@ -205,7 +208,8 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
   };
 
   const handleSimulatePass = () => {
-    if (cooldownSeconds > 0) return;
+    if (cooldownSeconds > 0 || isVerifying || submittingChallengeRef.current) return;
+    submittingChallengeRef.current = true;
     setIsVerifying(true);
     setTimeout(() => {
       const dummyToken = `simulated_${activeProvider}_${Date.now()}`;

@@ -734,6 +734,12 @@ export interface CopilotTicketItemDto {
   discountPercentage: number;
   eventStartAt: string;
   venue?: string | null;
+  bundleId?: string | null;
+  isBundleAllOrNothing?: boolean;
+  bundleTotalTickets?: number;
+  pairGroupId?: string | null;
+  pairTotalPrice?: number | null;
+  areSeatsAdjacent?: boolean | null;
 }
 
 export interface CopilotChatResponse {
