@@ -395,9 +395,10 @@ export function BundleTicketCard({
 
   const fmt = new Intl.NumberFormat("vi-VN");
   const total = fmt.format(totalPrice);
+  const perTicket = fmt.format(Math.round(totalPrice / Math.max(count, 1)));
   const stubCount = Math.min(Math.max(count, 1), 3);
   const firstDepth = 0.5 - ((stubCount - 1) / 2) * STUB_STEP;
-  const saleLabel = allowsSeparatePurchase ? "Separately" : "Bundle";
+  const saleLabel = allowsSeparatePurchase ? "SEPARATELY" : "BUNDLE";
   const saleDescription = allowsSeparatePurchase
     ? "Tickets can be purchased separately"
     : "All tickets must be purchased together";
@@ -499,24 +500,22 @@ export function BundleTicketCard({
             beamType="cyan"
             backdropUrl={backdropUrl}
           >
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-950/40 px-2.5 py-0.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-sky-400 shadow-[0_0_6px_#38bdf8]" />
+            <div className="flex flex-nowrap items-center gap-1.5 min-w-0">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-950/40 px-2.5 py-0.5 min-w-0">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400 shadow-[0_0_6px_#38bdf8]" />
                 <span
-                  className={`${PIXEL} text-[10px] tracking-wider text-sky-300 uppercase truncate max-w-[110px]`}
+                  className={`${PIXEL} text-[10px] tracking-wider text-sky-300 uppercase truncate`}
                 >
                   {ticketTypeLabel}
                 </span>
               </span>
               <span
-                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
-                  allowsSeparatePurchase
-                    ? "border-sky-400/50 bg-sky-950 text-sky-100"
-                    : "border-orange-400/50 bg-orange-950 text-orange-100"
+                className={`${PIXEL} rounded-full px-2.5 py-0.5 text-[10px] tracking-wider text-white shadow-sm whitespace-nowrap shrink-0 ${
+                  allowsSeparatePurchase ? "bg-sky-600" : "bg-[#FF5A1F]"
                 }`}
                 title={saleDescription}
               >
-                {saleLabel} · {count} {count === 1 ? "ticket" : "tickets"}
+                {saleLabel}
               </span>
             </div>
 
@@ -576,6 +575,9 @@ export function BundleTicketCard({
                   {total}
                 </span>
                 <span className={`${PIXEL} text-[10px] text-zinc-400`}>{currency}</span>
+              </div>
+              <div className="mt-1 text-[10px] text-zinc-400 font-mono">
+                ~{perTicket} {currency} / ticket
               </div>
             </div>
 
