@@ -28,14 +28,56 @@ test('so tai khoan nhan tien: chi nhan 6-19 chu so', () => {
 });
 
 // ---------- Trang doanh thu nguoi ban (C4) ----------
+test('transaction history includes unpaid-out disputes and closed payout cases without duplicate combo rows', () => {
+  const { sellerRevenueEntries, filterSellerRevenueEntries } = require('../utils/sellerPayout');
+  const listing = (id, code, disputeId, escrowStatus, payoutCode) => ({
+    listingId: id, originalTicketCode: code, disputeId, escrowStatus, payoutCode,
+    eventName: 'Concert', createdAt: '2026-12-01T00:00:00Z',
+  });
+  const listings = [
+    listing('open-a', 'A', 'open', 'Disputed'),
+    listing('open-b', 'B', 'open', 'Disputed'),
+    listing('closed', 'C', 'closed', 'Released', 'PAID-C'),
+    listing('refund', 'D', 'refunded', 'Refunded'),
+    listing('ordinary', 'E', null, 'Released'),
+  ];
+  const payouts = [
+    { payoutId: 'p1', payoutCode: 'PAID-C', ticketCodes: ['X', 'C'], originalTicketCode: 'X', status: 'Success', createdAt: '2026-12-02T00:00:00Z' },
+    { payoutId: 'p2', payoutCode: 'PAID-E', originalTicketCode: 'E', status: 'Failed', createdAt: '2026-12-02T00:00:00Z' },
+  ];
+  const entries = sellerRevenueEntries(listings, payouts);
+  assert.equal(entries.length, 4);
+  const disputes = filterSellerRevenueEntries(entries, 'Dispute', '');
+  assert.equal(disputes.length, 1);
+  assert.equal(disputes.find(row => row.id === 'dispute-open').disputes.length, 2);
+  assert.equal(entries.find(row => row.payout?.payoutId === 'p1').disputes[0].disputeId, 'closed');
+  assert.equal(disputes.some(row => row.disputes.some(ticket => ticket.escrowStatus !== 'Disputed')), false);
+  assert.equal(filterSellerRevenueEntries(entries, 'Sent', '').length, 0);
+  assert.equal(filterSellerRevenueEntries(entries, 'Success', '').length, 1);
+  assert.equal(filterSellerRevenueEntries(entries, 'Failed', '').length, 1);
+  assert.equal(filterSellerRevenueEntries(entries, 'Dispute', 'B').length, 1);
+  assert.equal(filterSellerRevenueEntries(entries, 'Pending', '').length, 0);
+});
+
+test('legacy payout ticket codes match closed disputes when payoutCode is absent', () => {
+  const { sellerRevenueEntries } = require('../utils/sellerPayout');
+  const result = sellerRevenueEntries([
+    { listingId: '1', originalTicketCode: 'CB-2', disputeId: 'case', createdAt: '2026-12-01' },
+  ], [
+    { payoutId: 'p', originalTicketCode: 'CB-1', ticketCodes: ['CB-1', 'CB-2'], status: 'Success', createdAt: '2026-12-02' },
+  ]);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].disputes[0].disputeId, 'case');
+});
+
 test('revenue totals use actual successful transfers and net escrow shares without counting refunds as earnings', () => {
   const { sellerRevenueSummary } = require('../utils/sellerPayout');
   const listings = [
     { escrowStatus: 'Locked', netSellerPayout: 9000, bundleId: 'combo' },
     { escrowStatus: 'Locked', netSellerPayout: 9000, bundleId: 'combo' },
     { escrowStatus: 'Disputed', netSellerPayout: 4500 },
-    { escrowStatus: 'RefundQueued', netSellerPayout: 9000 },
-    { escrowStatus: 'Refunded', netSellerPayout: 9000 },
+    { escrowStatus: 'RefundQueued', netSellerPayout: 9000, buyerRefundAmount: 10500, sellerRefundAmount: 9000 },
+    { escrowStatus: 'Refunded', netSellerPayout: 9000, buyerRefundAmount: 10500, sellerRefundAmount: 9000 },
     { escrowStatus: 'Pending', netSellerPayout: 9000 },
     { escrowStatus: 'Released', payoutAmount: 18000, netSellerPayout: 20000 },
   ];
@@ -45,12 +87,13 @@ test('revenue totals use actual successful transfers and net escrow shares witho
     { payoutId: 'pending-transfer', status: 'Processing', amount: 5000 },
   ];
   assert.deepEqual(sellerRevenueSummary(listings, payouts), {
-    paidOut: 18000, successfulPayouts: 1, inEscrow: 22500, inDispute: 4500,
+    paidOut: 18000, refundedSellerProceeds: 9000, successfulPayouts: 1, inEscrow: 22500, inDispute: 4500,
     escrowTickets: 3, disputedTickets: 1,
   });
   assert.equal(sellerRevenueSummary([{ escrowStatus: 'Locked', netSellerPayout: null }], []).inEscrow, null);
+  assert.equal(sellerRevenueSummary([{ escrowStatus: 'Refunded', totalBuyerPaid: 10500, buyerRefundAmount: 10500 }], []).refundedSellerProceeds, null);
   assert.deepEqual(sellerRevenueSummary([], []), {
-    paidOut: 0, successfulPayouts: 0, inEscrow: 0, inDispute: 0,
+    paidOut: 0, refundedSellerProceeds: 0, successfulPayouts: 0, inEscrow: 0, inDispute: 0,
     escrowTickets: 0, disputedTickets: 0,
   });
 });

@@ -1,14 +1,63 @@
 import type { MyPayoutDto, SellerListingDto } from '@ticketshield/types';
 
+export interface SellerRevenueEntry {
+  id: string;
+  createdAt: string;
+  payout?: MyPayoutDto;
+  disputes: SellerListingDto[];
+}
+
+/** A case exists before a bank transfer. Group combo tickets by case and attach cases to their actual payout. */
+export function sellerRevenueEntries(listings: SellerListingDto[], payouts: MyPayoutDto[]): SellerRevenueEntry[] {
+  const cases = new Map<string, SellerListingDto[]>();
+  for (const listing of listings) {
+    if (!listing.disputeId) continue;
+    cases.set(listing.disputeId, [...(cases.get(listing.disputeId) ?? []), listing]);
+  }
+  const matched = new Set<string>();
+  const entries: SellerRevenueEntry[] = payouts.map((payout) => {
+    const codes = new Set([payout.originalTicketCode, ...(payout.ticketCodes ?? [])].filter(Boolean));
+    const disputes: SellerListingDto[] = [];
+    for (const [caseId, tickets] of cases) {
+      if (tickets.some((ticket) => ticket.payoutCode
+        ? ticket.payoutCode === payout.payoutCode
+        : codes.has(ticket.originalTicketCode))) {
+        matched.add(caseId);
+        disputes.push(...tickets);
+      }
+    }
+    return { id: `payout-${payout.payoutId}`, createdAt: payout.createdAt, payout, disputes };
+  });
+  for (const [caseId, tickets] of cases) {
+    if (!matched.has(caseId)) entries.push({ id: `dispute-${caseId}`, createdAt: tickets[0].createdAt, disputes: tickets });
+  }
+  return entries.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+}
+
+export function filterSellerRevenueEntries(entries: SellerRevenueEntry[], status: string, keyword: string) {
+  const query = keyword.trim().toLowerCase();
+  return entries.filter(({ payout, disputes }) => {
+    const matchesStatus = status === 'all' || (status === 'Dispute' ? disputes.some((listing) => listing.escrowStatus === 'Disputed') :
+      payout?.status === status || (status === 'Pending' && payout?.status === 'Processing'));
+    const text = [payout?.eventName, payout?.originalTicketCode, ...(payout?.ticketCodes ?? []),
+      payout?.payoutCode, payout?.bankReferenceCode, payout?.recipientBankCode,
+      ...disputes.flatMap((ticket) => [ticket.eventName, ticket.originalTicketCode])].join(' ').toLowerCase();
+    return matchesStatus && text.includes(query);
+  });
+}
+
 /** Successful bank transfers are counted once per payout, including combo transfers. */
 export function sellerRevenueSummary(listings: SellerListingDto[], payouts: MyPayoutDto[]) {
   const successful = payouts.filter((payout) => payout.status === 'Success');
   const holding = listings.filter((listing) => isMoneyOnHold(listing) && listing.escrowStatus !== 'RefundQueued');
+  const refunded = listings.filter((listing) => listing.escrowStatus === 'Refunded');
   const sumExpected = (rows: SellerListingDto[]) => rows.some((row) => row.netSellerPayout == null)
     ? null
     : rows.reduce((sum, row) => sum + (row.netSellerPayout ?? 0), 0);
   return {
     paidOut: successful.reduce((sum, payout) => sum + payout.amount, 0),
+    refundedSellerProceeds: refunded.some((listing) => listing.sellerRefundAmount == null)
+      ? null : refunded.reduce((sum, listing) => sum + (listing.sellerRefundAmount ?? 0), 0),
     successfulPayouts: successful.length,
     inEscrow: sumExpected(holding),
     inDispute: sumExpected(holding.filter((listing) => listing.escrowStatus === 'Disputed')),

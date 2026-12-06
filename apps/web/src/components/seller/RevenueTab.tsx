@@ -5,7 +5,8 @@ import { listingsFailedBeforeAnyData, useMyListings } from '../../hooks/useMyLis
 import { useMyPayouts } from '../../hooks/useMyPayouts';
 import { formatEventDateTime, formatVND } from '../../utils/formatters';
 import { ESCROW_STATUS_LABEL, PAYOUT_STATUS_LABEL, labelOf } from '../../utils/moneyStatus';
-import { expectedPayout, holdState, selectHoldingListings, sellerRevenueSummary } from '../../utils/sellerPayout';
+import { expectedPayout, holdState, selectHoldingListings, sellerRevenueSummary, sellerRevenueEntries, filterSellerRevenueEntries } from '../../utils/sellerPayout';
+import { DisputeProgressDrawer, type DisputeProgressTarget } from '../dispute/DisputeProgressDrawer';
 import { settleWaitText } from '../../utils/settlePolling';
 import { useBackoffRefresh } from '../../hooks/useBackoffRefresh';
 
@@ -86,13 +87,15 @@ export const RevenueTab: React.FC<{
   const [keyword, setKeyword] = useState('');
   const [status, setStatus] = useState('all');
   const [page, setPage] = useState(1);
-  const filteredPayouts = useMemo(() => payouts.filter((payout) => {
-    const matchesStatus = status === 'all' || payout.status === status ||
-      (status === 'Pending' && payout.status === 'Processing');
-    const text = [payout.eventName, payout.originalTicketCode, ...(payout.ticketCodes ?? []),
-      payout.payoutCode, payout.bankReferenceCode, payout.recipientBankCode].join(' ').toLowerCase();
-    return matchesStatus && text.includes(keyword.trim().toLowerCase());
-  }).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)), [payouts, status, keyword]);
+  const [progressTarget, setProgressTarget] = useState<DisputeProgressTarget | null>(null);
+  const transactions = useMemo(() => sellerRevenueEntries(preview?.listings ?? listingsQuery.data ?? [], payouts),
+    [preview?.listings, listingsQuery.data, payouts]);
+  const filteredPayouts = useMemo(() => filterSellerRevenueEntries(transactions, status, keyword), [transactions, status, keyword]);
+  const historyPending = listingsPending || payoutsPending;
+  const historyError = listingsError || payoutsError;
+  const viewDispute = (listing: SellerListingDto) => {
+    if (listing.disputeId) setProgressTarget({ disputeId: listing.disputeId, eventName: listing.eventName, ticketCode: listing.originalTicketCode });
+  };
   const totalPages = Math.max(1, Math.ceil(filteredPayouts.length / 5));
   const currentPage = Math.min(page, totalPages);
   const payoutRows = filteredPayouts.slice((currentPage - 1) * 5, currentPage * 5);
@@ -121,7 +124,7 @@ export const RevenueTab: React.FC<{
           <div>
             <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#FF7252]">Your earnings</p>
             <h2 className="mt-1 text-xl font-bold text-white">Revenue overview</h2>
-            <p className="mt-1 text-xs leading-relaxed text-[#8B929C]">All-time amounts after seller fees. Track your earnings from escrow to your bank.</p>
+            <p className="mt-1 text-xs leading-relaxed text-[#8B929C]">All amounts reflect your proceeds after seller fees.</p>
           </div>
           <button type="button" disabled={refreshing || Boolean(preview)} onClick={() => {
             void listingsQuery.refetch(); void payoutsQuery.refetch();
@@ -129,10 +132,11 @@ export const RevenueTab: React.FC<{
             <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />Refresh
           </button>
         </div>
-        <div className="mt-5 grid gap-3 sm:grid-cols-3">
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <RevenueMetric label="Paid out" value={moneyValue(summary.paidOut, payoutsPending || payoutsError)} detail="Successfully sent to your bank" icon={<ArrowDownLeft className="h-4 w-4" />} tone="green" />
           <RevenueMetric label="In escrow" value={moneyValue(summary.inEscrow, listingsPending || listingsError)} detail={`${summary.escrowTickets} ticket${summary.escrowTickets === 1 ? '' : 's'} · estimated net proceeds`} icon={<Wallet className="h-4 w-4" />} tone="orange" />
           <RevenueMetric label="In dispute" value={moneyValue(summary.inDispute, listingsPending || listingsError)} detail="Included in escrow · awaiting a decision" icon={<ShieldCheck className="h-4 w-4" />} tone="amber" />
+          <RevenueMetric label="Refunds" value={moneyValue(summary.refundedSellerProceeds, listingsPending || listingsError)} detail="Your net proceeds returned to buyers · excludes platform fees" icon={<ArrowDownLeft className="h-4 w-4 rotate-180" />} tone="neutral" />
         </div>
       </section>
 
@@ -162,15 +166,15 @@ export const RevenueTab: React.FC<{
 
       <section className="overflow-hidden rounded-3xl border border-white/10 bg-[#0B0E12]/95" aria-labelledby="revenue-history-heading">
         <div className="space-y-4 border-b border-white/[0.08] p-5 sm:p-6">
-          <SectionTitle id="revenue-history-heading" kicker="Bank transfers" title="Payout history" count={payouts.length} />
+          <SectionTitle id="revenue-history-heading" kicker="Payouts & disputes" title="Transaction history" count={transactions.length} />
           <div className="flex flex-col justify-between gap-3 lg:flex-row">
             <label className="relative block lg:w-80">
-              <span className="sr-only">Search payout history</span>
+              <span className="sr-only">Search transaction history</span>
               <Search className="absolute left-3 top-3 h-4 w-4 text-zinc-500" />
               <input value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage(1); }} placeholder="Event, ticket or bank reference" className="w-full rounded-xl border border-white/10 bg-[#05070A] py-2.5 pl-9 pr-3 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-[#FF5A36]/60" />
             </label>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Payout status">
-              {[['all', 'All'], ['Success', 'Sent'], ['Pending', 'Pending'], ['Failed', 'Failed']].map(([key, label]) => (
+              {[['all', 'All'], ['Success', 'Sent'], ['Pending', 'Pending'], ['Failed', 'Failed'], ['Dispute', 'Dispute']].map(([key, label]) => (
                 <button type="button" key={key} aria-pressed={status === key} onClick={() => { setStatus(key); setPage(1); }} className={`rounded-full border px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5A36] ${status === key ? 'border-[#FF5A36]/50 bg-[#FF5A36]/10 text-[#FF997E]' : 'border-white/10 text-zinc-400 hover:bg-white/5 hover:text-white'}`}>{label}</button>
               ))}
             </div>
@@ -178,29 +182,31 @@ export const RevenueTab: React.FC<{
         </div>
 
         <div>
-          {payoutsPending && <HistorySkeleton />}
-          {payoutsError && (
+          {historyPending && <HistorySkeleton />}
+          {historyError && (
             <Notice
-              title="Could not load payout history"
-              detail={payoutsQuery.error instanceof Error ? payoutsQuery.error.message : 'Check your connection, then try again.'}
-              onRetry={() => payoutsQuery.refetch()}
-              busy={payoutsQuery.isFetching}
+              title="Could not load transaction history"
+              detail="Check your connection, then try again."
+              onRetry={() => { void payoutsQuery.refetch(); void listingsQuery.refetch(); }}
+              busy={refreshing}
             />
           )}
-          {!payoutsPending && !payoutsError && filteredPayouts.length === 0 && (
-            <EmptyLine text={payouts.length === 0 ? 'Your bank transfers will appear here once your first payout is sent.' : 'No payouts match this search or status.'} />
+          {!historyPending && !historyError && filteredPayouts.length === 0 && (
+            <EmptyLine text={status === 'Dispute' ? 'No payments are currently frozen by an active dispute matching these filters.' : transactions.length === 0 ? 'Your payouts and dispute transactions will appear here.' : 'No transactions match this search or status.'} />
           )}
-          {!payoutsPending && !payoutsError && filteredPayouts.length > 0 && <>
+          {!historyPending && !historyError && filteredPayouts.length > 0 && <>
             <div aria-hidden="true" className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-5 bg-white/[0.02] px-6 py-3 text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500 lg:grid">
               <span>Event / ticket</span><span>Receiving account</span><span>Status</span><span className="text-right">Net amount</span>
             </div>
-            {payoutRows.map((payout) => (
-              <PayoutSlip key={payout.payoutId} payout={payout} />
+            {payoutRows.map((entry) => entry.payout ? (
+              <PayoutSlip key={entry.id} payout={entry.payout} disputes={entry.disputes} onViewDispute={viewDispute} />
+            ) : (
+              <DisputeTransaction key={entry.id} listings={entry.disputes} onViewDispute={viewDispute} />
             ))}
           </>}
         </div>
-        {!payoutsPending && !payoutsError && filteredPayouts.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 px-5 py-4 text-xs text-zinc-400 sm:px-6">
-          <span>Showing {(currentPage - 1) * 5 + 1}–{Math.min(currentPage * 5, filteredPayouts.length)} of {filteredPayouts.length} transfers</span>
+        {!historyPending && !historyError && filteredPayouts.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 px-5 py-4 text-xs text-zinc-400 sm:px-6">
+          <span>Showing {(currentPage - 1) * 5 + 1}–{Math.min(currentPage * 5, filteredPayouts.length)} of {filteredPayouts.length} transactions</span>
           <div className="flex items-center gap-3">
             <button type="button" aria-label="Previous payout page" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)} className="rounded-lg border border-white/10 p-2 hover:bg-white/5 disabled:opacity-30"><ChevronLeft className="h-4 w-4" /></button>
             <span>{currentPage} / {totalPages}</span>
@@ -208,6 +214,7 @@ export const RevenueTab: React.FC<{
           </div>
         </div>}
       </section>
+      {progressTarget && <DisputeProgressDrawer target={progressTarget} onClose={() => setProgressTarget(null)} />}
     </div>
   );
 };
@@ -353,7 +360,35 @@ const ClockColon: React.FC = () => (
   </span>
 );
 
-const PayoutSlip: React.FC<{ payout: MyPayoutDto }> = ({ payout }) => {
+const DisputeActions: React.FC<{ listings: SellerListingDto[]; onViewDispute: (listing: SellerListingDto) => void }> = ({ listings, onViewDispute }) => {
+  const cases = [...new Map(listings.filter((listing) => listing.disputeId).map((listing) => [listing.disputeId, listing])).values()];
+  return <div className="mt-2 flex flex-wrap gap-2">
+    {cases.map((listing, index) => <button key={listing.disputeId} type="button" onClick={() => onViewDispute(listing)} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/25 bg-amber-400/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+      <ShieldCheck className="h-3 w-3" />View Progress{cases.length > 1 ? ` · ${index + 1}` : ''}
+    </button>)}
+  </div>;
+};
+
+const DisputeTransaction: React.FC<{ listings: SellerListingDto[]; onViewDispute: (listing: SellerListingDto) => void }> = ({ listings, onViewDispute }) => {
+  const listing = listings[0];
+  const active = listings.some((ticket) => ticket.escrowStatus === 'Disputed');
+  const refund = listings.every((ticket) => ticket.escrowStatus === 'RefundQueued' || ticket.escrowStatus === 'Refunded');
+  const amount = refund ? 0 : listings.some((ticket) => ticket.netSellerPayout == null) ? null : listings.reduce((sum, ticket) => sum + (ticket.netSellerPayout ?? 0), 0);
+  return <article className="border-t border-white/[0.06] px-5 py-4 sm:px-6">
+    <div className="grid items-center gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] lg:gap-5">
+      <div className="min-w-0">
+        <h3 className="text-sm font-semibold text-white">{listing.eventName}</h3>
+        <p className="mt-1 break-words font-mono text-[11px] text-[#FF997E]">{listings.map((ticket) => ticket.originalTicketCode).join(' · ')}</p>
+      </div>
+      <div className="text-xs text-zinc-400">No payout sent<p className="mt-1 text-[10px] text-zinc-500">{refund ? 'Refund to buyer' : active ? 'Awaiting dispute outcome' : 'View case outcome for details'}</p></div>
+      <div><span className="inline-flex rounded-full border border-amber-400/25 bg-amber-400/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200">{active ? 'In dispute' : 'Dispute recorded'}</span></div>
+      <div className="lg:text-right"><p className="text-lg font-bold tabular-nums text-white">{amount == null ? '—' : formatVND(amount)}</p><p className="mt-1 text-[10px] text-zinc-500">{refund ? 'Seller payout' : active ? 'Net proceeds frozen by dispute' : 'Estimated · not paid out'}</p></div>
+    </div>
+    <DisputeActions listings={listings} onViewDispute={onViewDispute} />
+  </article>;
+};
+
+const PayoutSlip: React.FC<{ payout: MyPayoutDto; disputes: SellerListingDto[]; onViewDispute: (listing: SellerListingDto) => void }> = ({ payout, disputes, onViewDispute }) => {
   const mark = payoutMark(payout.status);
   const MarkIcon = mark.icon;
   return (
@@ -380,6 +415,7 @@ const PayoutSlip: React.FC<{ payout: MyPayoutDto }> = ({ payout }) => {
           <p className={`text-lg font-bold tabular-nums lg:text-right ${payout.status === 'Success' ? 'text-emerald-300' : 'text-white'}`}>{formatVND(payout.amount)}</p>
         </div>
       </div>
+      <DisputeActions listings={disputes} onViewDispute={onViewDispute} />
       <details className="mt-3 text-[11px] text-zinc-500">
         <summary className="w-fit cursor-pointer rounded py-1 text-zinc-400 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5A36]">Transfer details</summary>
         <dl className="mt-2 grid gap-3 rounded-xl border border-white/[0.06] bg-[#05070A] p-3 sm:grid-cols-2 xl:grid-cols-4">

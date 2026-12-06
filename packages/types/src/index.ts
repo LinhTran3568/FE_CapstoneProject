@@ -211,6 +211,10 @@ export interface SellerListingDto {
   sellerFee?: number | null;
   buyerFee?: number | null;
   totalBuyerPaid?: number | null;
+  /** Money already refunded to the buyer for this ticket; excludes queued refunds. */
+  buyerRefundAmount?: number | null;
+  /** Seller's net proceeds returned in completed refunds, excluding platform fees. */
+  sellerRefundAmount?: number | null;
   unlockAt?: string | null;
   inSettlementBuffer?: boolean;
   payoutStatus?: string | null;
