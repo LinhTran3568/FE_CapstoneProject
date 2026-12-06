@@ -297,7 +297,7 @@ export const SellerBankAccountModal: React.FC<SellerBankAccountModalProps> = ({
                       );
                     })}
                     {filteredBanks.length === 0 && (
-                      <p className="px-3 py-4 text-center text-xs text-[#8B929C]">Không tìm thấy ngân hàng phù hợp.</p>
+                      <p className="px-3 py-4 text-center text-xs text-[#8B929C]">No matching bank found.</p>
                     )}
                     </div>
                   </div>

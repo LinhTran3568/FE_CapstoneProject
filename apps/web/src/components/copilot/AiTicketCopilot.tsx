@@ -302,7 +302,7 @@ export const AiTicketCopilot: React.FC = () => {
                       setTimeout(() => setTickyState('hello'), 5000);
                     }}
                     className="px-2 py-0.5 rounded-md bg-[#FF5A36]/15 hover:bg-[#FF5A36]/25 border border-[#FF5A36]/30 text-[10px] font-mono text-[#FF5A36] transition-colors cursor-pointer mr-1"
-                    title="Kích hoạt animation Ticky suy nghĩ trong 5 giây để kiểm tra"
+                    title="Trigger 5-second Ticky thinking animation for testing"
                   >
                     Test Think (5s)
                   </button>

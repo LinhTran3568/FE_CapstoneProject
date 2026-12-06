@@ -551,7 +551,7 @@ export const OrganizerPortalPage: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-[#080c14] border border-white/5 rounded-xl">
                   <div className="flex items-center gap-3">
                     <span className="text-xs font-medium text-slate-300 whitespace-nowrap">
-                      Dung sai lệch thời gian (Clock Skew):
+                      Clock Skew Tolerance:
                     </span>
                     <div className="flex items-center gap-2">
                       <input
@@ -569,7 +569,7 @@ export const OrganizerPortalPage: React.FC = () => {
                     </div>
                   </div>
                   <span className="text-[11px] text-slate-400">
-                    Khoảng dung sai an toàn: 5s - 30s (Khuyến nghị 15s cho mạng di động & giải Captcha)
+                    Safe tolerance range: 5s – 30s (Recommended: 15s for mobile networks & CAPTCHA)
                   </span>
                 </div>
 

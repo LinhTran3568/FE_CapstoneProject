@@ -88,10 +88,10 @@ export const AdminConfigPage: React.FC = () => {
           onClick={fetchSummary}
           disabled={isRefreshing}
           className="px-3 py-1.5 rounded-lg border border-[#E5EAF0] bg-white text-xs font-medium text-[#475467] hover:text-[#101722] hover:bg-slate-50 transition-colors flex items-center gap-1.5 shadow-2xs cursor-pointer self-start sm:self-auto"
-          title="Làm mới trạng thái chính sách"
+          title="Refresh policy status"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[#F45135]' : ''}`} />
-          <span>Làm mới</span>
+          <span>Refresh</span>
         </button>
       </div>
 

@@ -251,7 +251,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       if (err && typeof err === 'object' && ('status' in err && (err as { status: number }).status === 503)) {
         forceRefreshRef.current = false;
         const retrySec = (err as { retryAfterSeconds?: number }).retryAfterSeconds || 3;
-        setApiError(`Hệ thống đang tạm thời bận. Vui lòng bấm thử lại sau ${retrySec} giây.`);
+        setApiError(`The system is temporarily busy. Please try again in ${retrySec} seconds.`);
         return;
       }
 
@@ -504,7 +504,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   ) : blockCooldownSeconds > 0 ? (
                     <>
                       <span className="material-symbols-outlined text-[18px] animate-pulse">timer</span>
-                      <span>Tạm khóa thử lại ({blockCooldownSeconds}s)</span>
+                      <span>Retry locked ({blockCooldownSeconds}s)</span>
                     </>
                   ) : (
                     <>

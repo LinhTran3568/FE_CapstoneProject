@@ -108,7 +108,7 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
     const cloudflare = activeProvider === 'turnstile';
     const siteKey = cloudflare ? TURNSTILE_SITE_KEY : RECAPTCHA_SITE_KEY;
     if (!siteKey) {
-      setWidgetError('Dịch vụ xác thực chưa được cấu hình. Vui lòng liên hệ hỗ trợ.');
+      setWidgetError('Verification service is not configured. Please contact support.');
       return;
     }
     const container = cloudflare ? turnstileContainerRef.current : recaptchaContainerRef.current;
@@ -122,7 +122,7 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
     setWidgetError(null);
     const onError = () => {
       if (!disposed) {
-        handleFailChallenge('Không thể tải mã xác thực. Vui lòng thử lại sau.');
+        handleFailChallenge('Unable to load verification challenge. Please try again later.');
       }
     };
     const answer = (token: string) => {
@@ -195,7 +195,7 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
 
     if (nextFails >= 5) {
       setCooldownSeconds(900);
-      setWidgetError('Bạn đã giải sai 5 lần liên tiếp. Phiên mua vé bị hủy để nhả vé về kho chung (Khóa 15 phút).');
+      setWidgetError('You failed verification 5 times in a row. Your checkout session has been cancelled to release tickets back to inventory (Locked for 15 minutes).');
       setTimeout(() => {
         onClose();
       }, 3500);
@@ -204,7 +204,7 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
 
     const cd = getCooldownSeconds(nextFails);
     setCooldownSeconds(cd);
-    setWidgetError(customMsg || `Xác thực chưa đúng (Lần ${nextFails}/5). Vui lòng chờ ${cd}s trước khi thử lại.`);
+    setWidgetError(customMsg || `Verification failed (Attempt ${nextFails}/5). Please wait ${cd}s before trying again.`);
   };
 
   const handleSimulatePass = () => {
@@ -230,11 +230,11 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-display font-bold text-base text-white">Xác thực thao tác</h3>
+              <h3 className="font-display font-bold text-base text-white">Action Verification</h3>
               {tierName && <p className="text-xs text-slate-300">{tierName}</p>}
               {isSequential && (
                 <div className="text-[11px] font-mono text-cyan-400 mt-0.5">
-                  Bước {currentStep}/2: {currentStep === 1 ? 'Kiểm tra an ninh' : 'Thử thách hình ảnh'}
+                  Step {currentStep}/2: {currentStep === 1 ? 'Security Check' : 'Visual Challenge'}
                 </div>
               )}
             </div>
@@ -265,10 +265,10 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
               </div>
               <div>
                 <p className="text-xs font-bold text-amber-300">
-                  Tạm thời khóa thử lại ({internalFailCount} lần chưa đúng)
+                  Temporarily locked ({internalFailCount} failed {internalFailCount === 1 ? 'attempt' : 'attempts'})
                 </p>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Vui lòng chờ <span className="font-mono font-bold text-amber-400 text-sm">{cooldownSeconds}s</span> trước khi thử lại
+                  Please wait <span className="font-mono font-bold text-amber-400 text-sm">{cooldownSeconds}s</span> before trying again
                 </p>
               </div>
               <div className="w-48 h-1.5 bg-white/10 rounded-full overflow-hidden mt-1">
@@ -301,7 +301,7 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
               {isVerifying && (
                 <div className="flex items-center gap-2 text-xs text-emerald-400 font-mono mt-3">
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  <span>Đang xác nhận kết quả...</span>
+                  <span>Verifying result...</span>
                 </div>
               )}
             </>
@@ -340,7 +340,7 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
               onClick={onClose}
               className="px-4 py-2 bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-medium rounded-xl transition-all cursor-pointer"
             >
-              Hủy
+              Cancel
             </button>
           </div>
         </div>
