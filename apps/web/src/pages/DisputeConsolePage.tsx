@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { DisputeListItemDto, disputesApi } from '@ticketshield/api-client';
+import { DisputeListItemDto } from '@ticketshield/api-client';
+import { useAdminDisputes } from '../hooks/useAdminDisputes';
+import { useDisputeSignalR } from '../hooks/useDisputeSignalR';
 import { SideBySideDossierView } from '../components/dispute/SideBySideDossierView';
 import {
   ShieldAlert,
@@ -15,6 +17,7 @@ import {
 } from 'lucide-react';
 
 const PAGE_SIZE = 50;
+const EMPTY_DISPUTES: DisputeListItemDto[] = [];
 
 interface DisputeStats {
   total: number;
@@ -33,37 +36,19 @@ const isRefunded = (d: DisputeListItemDto) =>
   d.status.toUpperCase() === 'RESOLVED' && d.resolution !== 'ReleaseSeller';
 
 export const DisputeConsolePage: React.FC = () => {
-  const [allDisputes, setAllDisputes] = useState<DisputeListItemDto[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-
+  useDisputeSignalR();
   // Filters & Search
   const [statusFilter, setStatusFilter] = useState<DisputeTabKey>('OPEN');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const { data, isPending: loading, isFetching, error: queryError, refetch } = useAdminDisputes(appliedSearch);
+  const allDisputes = data?.items ?? EMPTY_DISPUTES;
+  const error = queryError instanceof Error ? queryError.message : queryError ? 'Unable to load disputes from the system.' : null;
+  const fetchDisputes = () => { void refetch(); };
 
   // Selected dossier & Pagination
   const [selectedDisputeId, setSelectedDisputeId] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState<number>(1);
-
-  // Fetch all disputes (filtered by searchQuery) so Resolved (Pay Seller) and Refunded are counted & filtered accurately
-  const fetchDisputes = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const overview = await disputesApi.getDisputes('ALL', searchQuery);
-      setAllDisputes(overview?.items || []);
-    } catch (err: any) {
-      console.error('Error fetching disputes:', err);
-      setError(err.response?.data?.message || err.message || 'Unable to load disputes from the system.');
-      setAllDisputes([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchDisputes();
-  }, []);
 
   const stats: DisputeStats = useMemo(() => {
     let open = 0;
@@ -105,7 +90,9 @@ export const DisputeConsolePage: React.FC = () => {
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setCurrentPage(1);
-    fetchDisputes();
+    const keyword = searchQuery.trim();
+    if (keyword === appliedSearch) fetchDisputes();
+    else setAppliedSearch(keyword);
   };
 
   // Paginated list calculation
@@ -245,7 +232,7 @@ export const DisputeConsolePage: React.FC = () => {
             className="p-1.5 rounded-lg border border-[#E5EAF0] text-[#667085] hover:text-[#101722] hover:bg-slate-50 transition-colors shrink-0"
             title="Refresh"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-[#F45135]' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#F45135]' : ''}`} />
           </button>
         </div>
       </div>
