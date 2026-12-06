@@ -507,6 +507,7 @@ const OfficialTicketPassCard: React.FC<OfficialTicketPassCardProps> = ({ ticket,
   const isCancelled = normalizedStatus === 'CANCELLED';
   const isExpired = normalizedStatus === 'EXPIRED';
   const isListedForResale = normalizedStatus === 'LOCKED_FOR_RESALE';
+  const isDisputed = normalizedStatus === 'DISPUTED';
   const isInactive = isTransferred || isCancelled || isExpired || isRefunded || isRefundQueued || isUsed;
   const hasDispute = Boolean(ticket.disputeId);
   const code = entryPasses[0]?.ticketCode || '';
@@ -719,7 +720,7 @@ const OfficialTicketPassCard: React.FC<OfficialTicketPassCardProps> = ({ ticket,
             className="px-1.5 py-0.5 rounded bg-slate-300/80 border border-slate-400/50 flex items-center gap-1 cursor-pointer hover:bg-slate-300 transition-colors min-w-0 shrink"
           >
             <span className="font-mono text-[9.5px] sm:text-[10.5px] font-bold tracking-tight text-slate-800 truncate max-w-[130px] sm:max-w-[150px]">
-              {code || (isInactive || isUsed ? unavailableCodeLabel : 'ISSUING...')}
+              {code || (isInactive || isUsed ? unavailableCodeLabel : isDisputed ? 'IN DISPUTE' : 'ISSUING...')}
             </span>
             {code ? (
               copied ? (
@@ -780,6 +781,11 @@ const OfficialTicketPassCard: React.FC<OfficialTicketPassCardProps> = ({ ticket,
             >
               <Check className="w-3.5 h-3.5 shrink-0" />
               <span>Checked In</span>
+            </div>
+          ) : isDisputed && !hasQr ? (
+            <div className="w-full min-h-9 py-2 px-1 bg-amber-100 border border-amber-400/60 text-amber-900 rounded-xl font-bold text-[9px] sm:text-[10px] tracking-wide uppercase flex items-center justify-center gap-1 text-center select-none">
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+              <span>IN DISPUTE</span>
             </div>
           ) : hasQr ? (
             <button
