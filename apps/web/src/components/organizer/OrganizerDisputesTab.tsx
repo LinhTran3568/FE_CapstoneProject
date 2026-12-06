@@ -3,12 +3,15 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Image as ImageIcon,
   Loader2,
+  Maximize2,
   RefreshCw,
   ScanLine,
   Send,
   ShieldAlert,
   Ticket,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -77,6 +80,7 @@ export const OrganizerDisputesTab: React.FC<{
   const [decision, setDecision] = useState<OrganizerDisputeDecision>('RESOLVED');
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
 
   const loadQueue = useCallback(async () => {
     setLoading(true);
@@ -305,6 +309,41 @@ export const OrganizerDisputesTab: React.FC<{
                 </div>
               </div>
 
+              {/* Buyer Evidence Photos */}
+              <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2.5">
+                <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                  <ImageIcon className="w-3.5 h-3.5 text-[#FF5A36]" />
+                  <span>Buyer Evidence Photos ({selected.evidences?.length ?? 0})</span>
+                </p>
+                {selected.evidences && selected.evidences.length > 0 ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-[220px] overflow-y-auto pr-1 [scrollbar-width:thin]">
+                    {selected.evidences.map((ev) => {
+                      const imgUrl = disputesApi.getOrganizerEvidenceUrl(selected.disputeId, ev.evidenceId);
+                      return (
+                        <button
+                          key={ev.evidenceId}
+                          type="button"
+                          onClick={() => setPreviewImageUrl(imgUrl)}
+                          className="group relative h-24 rounded-xl overflow-hidden border border-white/10 hover:border-[#FF5A36] bg-black/40 cursor-pointer transition-colors"
+                        >
+                          <img
+                            src={imgUrl}
+                            alt="Buyer dispute evidence"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                          />
+                          <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1 text-[11px] font-semibold text-white">
+                            <Maximize2 className="w-3.5 h-3.5 text-[#FF5A36]" />
+                            <span>View</span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500 italic">No evidence photos attached by buyer.</p>
+                )}
+              </div>
+
               {/* Gate Scan Snapshot */}
               <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
                 <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
@@ -416,6 +455,32 @@ export const OrganizerDisputesTab: React.FC<{
           )}
         </div>
       </div>
+      {/* Full-size Evidence Image Preview Lightbox */}
+      {previewImageUrl && (
+        <div
+          onClick={() => setPreviewImageUrl(null)}
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 cursor-pointer"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-4xl max-h-[90vh] rounded-2xl overflow-hidden border border-white/20 bg-[#0d131d] shadow-2xl"
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewImageUrl(null)}
+              aria-label="Close image preview"
+              className="absolute top-3 right-3 p-1.5 rounded-full bg-black/70 text-white hover:bg-black transition-colors z-10 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <img
+              src={previewImageUrl}
+              alt="Full buyer evidence"
+              className="max-w-full max-h-[85vh] object-contain"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -125,6 +125,7 @@ export interface OrganizerDisputeItemDto {
   organizerResponseNote?: string | null;
   adminNotes?: string | null;
   scans: GateScanDto[];
+  evidences?: DisputeEvidenceDto[];
 }
 
 export interface ResolveDisputeResponse {
@@ -300,5 +301,12 @@ export const disputesApi = {
       responseType: 'blob',
     });
     return response.data;
+  },
+
+  /**
+   * Public URL for Organizer Portal to view buyer evidence images on forwarded disputes
+   */
+  getOrganizerEvidenceUrl: (disputeId: string, evidenceId: string): string => {
+    return `${API_CONFIG.baseURL}/disputes/organizer-queue/${disputeId}/evidence/${evidenceId}`;
   },
 };

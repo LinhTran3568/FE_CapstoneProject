@@ -547,14 +547,14 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
                 <span>Loading photos...</span>
               </div>
             ) : dossier.evidences && dossier.evidences.length > 0 ? (
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-[240px] overflow-y-auto pr-1 [scrollbar-width:thin]">
                 {dossier.evidences.map((ev) => {
                   const imgSrc = evidenceBlobs[ev.evidenceId] || ev.fileUrl;
                   return (
                     <div
                       key={ev.evidenceId}
                       onClick={() => setSelectedImage(imgSrc)}
-                      className="group relative h-36 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer hover:border-[#FF5A36] transition-all shadow-xs"
+                      className="group relative h-28 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer hover:border-[#FF5A36] transition-all shadow-xs"
                     >
                       <img
                         src={imgSrc}

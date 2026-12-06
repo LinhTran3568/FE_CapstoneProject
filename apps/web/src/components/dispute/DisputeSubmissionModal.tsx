@@ -80,6 +80,7 @@ export const DisputeSubmissionModal: React.FC<DisputeSubmissionModalProps> = ({
   };
   const [description, setDescription] = useState('');
   const [evidenceFiles, setEvidenceFiles] = useState<EvidenceFileItem[]>([]);
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [createdDispute, setCreatedDispute] = useState<{ id: string; code: string } | null>(null);
@@ -474,16 +475,26 @@ export const DisputeSubmissionModal: React.FC<DisputeSubmissionModalProps> = ({
               <span className="text-[9.5px] text-[#94A3B8]">Up to 3 images (&le; 5MB/image)</span>
             </div>
 
-            {/* Thumbnail Previews */}
+            {/* Thumbnail Previews — Click to open full-size preview */}
             {evidenceFiles.length > 0 && (
               <div className="grid grid-cols-3 gap-2 my-1">
                 {evidenceFiles.map((item) => (
-                  <div key={item.id} className="relative group rounded-lg overflow-hidden border border-white/20 aspect-square bg-black">
-                    <img src={item.previewUrl} alt="Evidence preview" className="w-full h-full object-cover" />
+                  <div
+                    key={item.id}
+                    onClick={() => setPreviewImageUrl(item.previewUrl)}
+                    className="relative group rounded-lg overflow-hidden border border-white/20 hover:border-rose-400 aspect-square bg-black cursor-pointer transition-colors"
+                  >
+                    <img src={item.previewUrl} alt="Evidence preview" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200" />
+                    <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
+                      <span className="text-[10px] font-semibold text-white px-2 py-0.5 rounded-full bg-black/60">View</span>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => handleRemoveFile(item.id)}
-                      className="absolute top-1 right-1 p-0.5 bg-black/70 text-rose-400 hover:text-rose-200 rounded backdrop-blur-md transition-colors"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveFile(item.id);
+                      }}
+                      className="absolute top-1 right-1 p-0.5 bg-black/70 text-rose-400 hover:text-rose-200 rounded backdrop-blur-md transition-colors z-10"
                       title="Remove image"
                     >
                       <Trash2 className="w-3 h-3" />
@@ -551,6 +562,33 @@ export const DisputeSubmissionModal: React.FC<DisputeSubmissionModalProps> = ({
           </div>
         </form>
       </motion.div>
+
+      {/* Full-size Evidence Image Preview Lightbox */}
+      {previewImageUrl && (
+        <div
+          onClick={() => setPreviewImageUrl(null)}
+          className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 cursor-pointer"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-3xl max-h-[90vh] rounded-2xl overflow-hidden border border-white/20 bg-[#0B0E17] shadow-2xl"
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewImageUrl(null)}
+              aria-label="Close image preview"
+              className="absolute top-3 right-3 p-1.5 rounded-full bg-black/70 text-white hover:bg-black transition-colors z-10 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <img
+              src={previewImageUrl}
+              alt="Full evidence preview"
+              className="max-w-full max-h-[85vh] object-contain"
+            />
+          </div>
+        </div>
+      )}
 
       {/* Seller Bank Account Linking Modal */}
       <SellerBankAccountModal
