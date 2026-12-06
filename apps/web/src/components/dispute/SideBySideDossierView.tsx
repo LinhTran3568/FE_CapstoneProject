@@ -400,9 +400,11 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
                 )}
               </div>
 
-              <div className={`text-xs font-semibold ${organizerVerdictMeta.hintClass}`}>
-                {organizerVerdictMeta.actionHint}
-              </div>
+              {!isResolved && (
+                <div className={`text-xs font-semibold ${organizerVerdictMeta.hintClass}`}>
+                  {organizerVerdictMeta.actionHint}
+                </div>
+              )}
 
               {dossier.organizerResponseNote && (
                 <div className="bg-white/90 border border-slate-200/80 rounded-lg px-3.5 py-2.5 text-xs text-slate-700 leading-relaxed">
@@ -452,9 +454,13 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
                         : 'Dispute Rejected · Escrow Released to Seller'}
                     </span>
                   </div>
-                  {dossier.adminNotes && (
-                    <p className="text-xs text-slate-600 italic">"{dossier.adminNotes}"</p>
-                  )}
+                  {dossier.adminNotes &&
+                    (!dossier.organizerResponseNote ||
+                      !dossier.adminNotes
+                        .toLowerCase()
+                        .includes(dossier.organizerResponseNote.trim().toLowerCase())) && (
+                      <p className="text-xs text-slate-600 italic">"{dossier.adminNotes}"</p>
+                    )}
                 </div>
               </div>
 
