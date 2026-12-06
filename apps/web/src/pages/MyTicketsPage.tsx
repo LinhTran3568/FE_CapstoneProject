@@ -979,7 +979,7 @@ const EntryQrModal: React.FC<EntryQrModalProps> = ({ ticket, onClose }) => {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="bg-[#10141D] border border-white/20 rounded-3xl max-w-md w-full p-6 sm:p-7 space-y-4 shadow-2xl relative text-center"
+        className="bg-[#10141D] border border-white/20 rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 sm:p-7 space-y-4 shadow-2xl relative text-center [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.2)_transparent]"
         onClick={(event) => event.stopPropagation()}
       >
         {/* Close Button */}
@@ -1014,23 +1014,41 @@ const EntryQrModal: React.FC<EntryQrModalProps> = ({ ticket, onClose }) => {
 
         {/* Combo Multi-ticket Tabs */}
         {isCombo && items.length > 1 && (
-          <div className="flex justify-center w-full">
-            <div className="inline-flex items-center gap-1.5 p-1 bg-[#080B10] rounded-xl border border-white/10 text-xs font-mono max-w-full overflow-x-auto scrollbar-none">
-              {items.map((item, idx) => (
-                <button
-                  key={item.listingId}
-                  type="button"
-                  onClick={() => setSelectedTicketIndex(idx)}
-                  className={`px-3.5 py-1.5 rounded-lg font-bold transition-all cursor-pointer shrink-0 ${
-                    selectedTicketIndex === idx
-                      ? 'bg-[#FF573D] text-white shadow-md shadow-[#FF573D]/30'
-                      : 'text-[#94A3B8] hover:text-white hover:bg-white/5'
-                  }`}
-                >
-                  Ticket #{item.position}
-                  {blockedPassLabel(item.status) && <span className="font-normal opacity-80"> · {blockedPassLabel(item.status)}</span>}
-                </button>
-              ))}
+          <div className="w-full overflow-x-auto pb-1.5 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.25)_transparent]">
+            <div className="inline-flex items-center gap-1.5 p-1 bg-[#080B10] rounded-xl border border-white/10 text-xs font-mono min-w-min mx-auto">
+              {items.map((item, idx) => {
+                const itemBlocked = blockedPassLabel(item.status);
+                const isCheckedIn = itemBlocked?.toLowerCase() === 'checked in';
+                const isSelected = selectedTicketIndex === idx;
+                return (
+                  <button
+                    key={item.listingId}
+                    type="button"
+                    title={itemBlocked ? `Ticket #${item.position} · ${itemBlocked}` : `Ticket #${item.position}`}
+                    onClick={() => setSelectedTicketIndex(idx)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                      isSelected
+                        ? isCheckedIn
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+                          : itemBlocked
+                            ? 'bg-slate-600/30 text-slate-200 border border-slate-500/40'
+                            : 'bg-[#FF573D] text-white shadow-md shadow-[#FF573D]/30'
+                        : isCheckedIn
+                          ? 'text-emerald-400/75 hover:text-emerald-300 hover:bg-emerald-500/10'
+                          : itemBlocked
+                            ? 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+                            : 'text-[#94A3B8] hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    <span>Ticket #{item.position}</span>
+                    {isCheckedIn ? (
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                    ) : itemBlocked ? (
+                      <span className="w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0" />
+                    ) : null}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
