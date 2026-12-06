@@ -201,11 +201,10 @@ export const OrderHistoryTab: React.FC<OrderHistoryTabProps> = ({ ticketStatusBy
 
       {/* Ô tổng do BE tính trên mọi đơn, không theo bộ lọc. */}
       <div>
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
           <SummaryCard label="Orders" value={summary ? summary.totalOrderEntries ?? summary.totalOrders : '—'} />
           <SummaryCard label="Spent" value={summary ? formatVND(summary.totalSpent) : '—'} />
-          <SummaryCard label="Refunded" value={summary ? formatVND(summary.totalRefunded) : '—'} />
-          <SummaryCard label="Refund pending" value={summary ? formatVND(summary.totalRefundPending ?? 0) : '—'} />
+          <SummaryCard label="Refunds" value={summary ? formatVND(summary.totalRefunded) : '—'} />
           <SummaryCard label="In escrow" value={summary ? summary.inEscrowOrdersCount : '—'} />
           <SummaryCard label="Dispute" value={summary?.disputeOrdersCount ?? '—'} />
         </div>

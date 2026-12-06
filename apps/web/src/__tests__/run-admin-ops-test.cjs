@@ -28,6 +28,33 @@ test('so tai khoan nhan tien: chi nhan 6-19 chu so', () => {
 });
 
 // ---------- Trang doanh thu nguoi ban (C4) ----------
+test('revenue totals use actual successful transfers and net escrow shares without counting refunds as earnings', () => {
+  const { sellerRevenueSummary } = require('../utils/sellerPayout');
+  const listings = [
+    { escrowStatus: 'Locked', netSellerPayout: 9000, bundleId: 'combo' },
+    { escrowStatus: 'Locked', netSellerPayout: 9000, bundleId: 'combo' },
+    { escrowStatus: 'Disputed', netSellerPayout: 4500 },
+    { escrowStatus: 'RefundQueued', netSellerPayout: 9000 },
+    { escrowStatus: 'Refunded', netSellerPayout: 9000 },
+    { escrowStatus: 'Pending', netSellerPayout: 9000 },
+    { escrowStatus: 'Released', payoutAmount: 18000, netSellerPayout: 20000 },
+  ];
+  const payouts = [
+    { payoutId: 'combo-transfer', status: 'Success', amount: 18000 },
+    { payoutId: 'failed-transfer', status: 'Failed', amount: 10000 },
+    { payoutId: 'pending-transfer', status: 'Processing', amount: 5000 },
+  ];
+  assert.deepEqual(sellerRevenueSummary(listings, payouts), {
+    paidOut: 18000, successfulPayouts: 1, inEscrow: 22500, inDispute: 4500,
+    escrowTickets: 3, disputedTickets: 1,
+  });
+  assert.equal(sellerRevenueSummary([{ escrowStatus: 'Locked', netSellerPayout: null }], []).inEscrow, null);
+  assert.deepEqual(sellerRevenueSummary([], []), {
+    paidOut: 0, successfulPayouts: 0, inEscrow: 0, inDispute: 0,
+    escrowTickets: 0, disputedTickets: 0,
+  });
+});
+
 test("tien dang giu cua nguoi ban: dung danh sach trang thai cua OrderMoney", () => {
   const { selectHoldingListings } = require("../utils/sellerPayout");
   const rows = [

@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Calendar, Check, Clock, MapPin, RefreshCw } from 'lucide-react';
+import { AlertTriangle, ArrowDownLeft, Calendar, Check, ChevronLeft, ChevronRight, Clock, MapPin, RefreshCw, Search, ShieldCheck, Wallet } from 'lucide-react';
 import type { MyPayoutDto, SellerListingDto } from '@ticketshield/types';
 import { listingsFailedBeforeAnyData, useMyListings } from '../../hooks/useMyListings';
 import { useMyPayouts } from '../../hooks/useMyPayouts';
 import { formatEventDateTime, formatVND } from '../../utils/formatters';
 import { ESCROW_STATUS_LABEL, PAYOUT_STATUS_LABEL, labelOf } from '../../utils/moneyStatus';
-import { expectedPayout, holdState, selectHoldingListings } from '../../utils/sellerPayout';
+import { expectedPayout, holdState, selectHoldingListings, sellerRevenueSummary } from '../../utils/sellerPayout';
 import { settleWaitText } from '../../utils/settlePolling';
 import { useBackoffRefresh } from '../../hooks/useBackoffRefresh';
 
@@ -82,6 +82,22 @@ export const RevenueTab: React.FC<{
   const listingsError = !preview && listingsFailedBeforeAnyData(listingsQuery.data, listingsQuery.isError);
   const payoutsPending = !preview && payoutsQuery.isPending;
   const payoutsError = !preview && payoutsQuery.isError;
+  const summary = sellerRevenueSummary(preview?.listings ?? listingsQuery.data ?? [], payouts);
+  const [keyword, setKeyword] = useState('');
+  const [status, setStatus] = useState('all');
+  const [page, setPage] = useState(1);
+  const filteredPayouts = useMemo(() => payouts.filter((payout) => {
+    const matchesStatus = status === 'all' || payout.status === status ||
+      (status === 'Pending' && payout.status === 'Processing');
+    const text = [payout.eventName, payout.originalTicketCode, ...(payout.ticketCodes ?? []),
+      payout.payoutCode, payout.bankReferenceCode, payout.recipientBankCode].join(' ').toLowerCase();
+    return matchesStatus && text.includes(keyword.trim().toLowerCase());
+  }).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)), [payouts, status, keyword]);
+  const totalPages = Math.max(1, Math.ceil(filteredPayouts.length / 5));
+  const currentPage = Math.min(page, totalPages);
+  const payoutRows = filteredPayouts.slice((currentPage - 1) * 5, currentPage * 5);
+  const refreshing = !preview && (listingsQuery.isFetching || payoutsQuery.isFetching);
+  const moneyValue = (amount: number | null, unavailable: boolean) => unavailable || amount == null ? '—' : formatVND(amount);
 
   // When any hold reaches 00:00, aggressively refresh both queries until settled
   const hasExpiredHold = useMemo(() => {
@@ -99,9 +115,30 @@ export const RevenueTab: React.FC<{
   });
 
   return (
-    <div className="space-y-12">
-      <section className="space-y-4" aria-labelledby="revenue-holding-heading">
-        <SectionTitle id="revenue-holding-heading" kicker="Escrow" title="On hold" />
+    <div className="space-y-6">
+      <section aria-label="Revenue overview" className="rounded-3xl border border-white/10 bg-[#0B0E12]/95 p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#FF7252]">Your earnings</p>
+            <h2 className="mt-1 text-xl font-bold text-white">Revenue overview</h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#8B929C]">All-time amounts after seller fees. Track your earnings from escrow to your bank.</p>
+          </div>
+          <button type="button" disabled={refreshing || Boolean(preview)} onClick={() => {
+            void listingsQuery.refetch(); void payoutsQuery.refetch();
+          }} className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-zinc-300 hover:bg-white/10 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5A36]">
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />Refresh
+          </button>
+        </div>
+        <div className="mt-5 grid gap-3 sm:grid-cols-3">
+          <RevenueMetric label="Paid out" value={moneyValue(summary.paidOut, payoutsPending || payoutsError)} detail="Successfully sent to your bank" icon={<ArrowDownLeft className="h-4 w-4" />} tone="green" />
+          <RevenueMetric label="In escrow" value={moneyValue(summary.inEscrow, listingsPending || listingsError)} detail={`${summary.escrowTickets} ticket${summary.escrowTickets === 1 ? '' : 's'} · estimated net proceeds`} icon={<Wallet className="h-4 w-4" />} tone="orange" />
+          <RevenueMetric label="In dispute" value={moneyValue(summary.inDispute, listingsPending || listingsError)} detail="Included in escrow · awaiting a decision" icon={<ShieldCheck className="h-4 w-4" />} tone="amber" />
+        </div>
+      </section>
+
+      <section className="space-y-3" aria-labelledby="revenue-holding-heading">
+        <SectionTitle id="revenue-holding-heading" kicker="Awaiting settlement" title="In escrow" count={holding.length} />
+        <p className="text-xs text-[#8B929C]">Buyer payments held by TicketShield. Disputes and refunds can change the amount you receive.</p>
 
         <div className="space-y-4">
           {listingsPending && <HoldingSkeleton />}
@@ -114,7 +151,7 @@ export const RevenueTab: React.FC<{
             />
           )}
           {!listingsPending && !listingsError && holding.length === 0 && (
-            <EmptyLine text="No money is on hold for you." />
+            <EmptyLine text="You're all settled. No buyer payments are currently in escrow." />
           )}
           {!listingsPending && !listingsError && holding.length > 0 &&
             holding.map((listing) => (
@@ -123,10 +160,24 @@ export const RevenueTab: React.FC<{
         </div>
       </section>
 
-      <section className="space-y-4" aria-labelledby="revenue-history-heading">
-        <SectionTitle id="revenue-history-heading" kicker="History" title="Payouts" />
+      <section className="overflow-hidden rounded-3xl border border-white/10 bg-[#0B0E12]/95" aria-labelledby="revenue-history-heading">
+        <div className="space-y-4 border-b border-white/[0.08] p-5 sm:p-6">
+          <SectionTitle id="revenue-history-heading" kicker="Bank transfers" title="Payout history" count={payouts.length} />
+          <div className="flex flex-col justify-between gap-3 lg:flex-row">
+            <label className="relative block lg:w-80">
+              <span className="sr-only">Search payout history</span>
+              <Search className="absolute left-3 top-3 h-4 w-4 text-zinc-500" />
+              <input value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage(1); }} placeholder="Event, ticket or bank reference" className="w-full rounded-xl border border-white/10 bg-[#05070A] py-2.5 pl-9 pr-3 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-[#FF5A36]/60" />
+            </label>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Payout status">
+              {[['all', 'All'], ['Success', 'Sent'], ['Pending', 'Pending'], ['Failed', 'Failed']].map(([key, label]) => (
+                <button type="button" key={key} aria-pressed={status === key} onClick={() => { setStatus(key); setPage(1); }} className={`rounded-full border px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5A36] ${status === key ? 'border-[#FF5A36]/50 bg-[#FF5A36]/10 text-[#FF997E]' : 'border-white/10 text-zinc-400 hover:bg-white/5 hover:text-white'}`}>{label}</button>
+              ))}
+            </div>
+          </div>
+        </div>
 
-        <div className="max-w-[34rem] space-y-3">
+        <div>
           {payoutsPending && <HistorySkeleton />}
           {payoutsError && (
             <Notice
@@ -136,24 +187,46 @@ export const RevenueTab: React.FC<{
               busy={payoutsQuery.isFetching}
             />
           )}
-          {!payoutsPending && !payoutsError && payouts.length === 0 && (
-            <EmptyLine text="No payouts yet." />
+          {!payoutsPending && !payoutsError && filteredPayouts.length === 0 && (
+            <EmptyLine text={payouts.length === 0 ? 'Your bank transfers will appear here once your first payout is sent.' : 'No payouts match this search or status.'} />
           )}
-          {!payoutsPending && !payoutsError && payouts.length > 0 &&
-            payouts.map((payout) => (
+          {!payoutsPending && !payoutsError && filteredPayouts.length > 0 && <>
+            <div aria-hidden="true" className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-5 bg-white/[0.02] px-6 py-3 text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500 lg:grid">
+              <span>Event / ticket</span><span>Receiving account</span><span>Status</span><span className="text-right">Net amount</span>
+            </div>
+            {payoutRows.map((payout) => (
               <PayoutSlip key={payout.payoutId} payout={payout} />
             ))}
+          </>}
         </div>
+        {!payoutsPending && !payoutsError && filteredPayouts.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 px-5 py-4 text-xs text-zinc-400 sm:px-6">
+          <span>Showing {(currentPage - 1) * 5 + 1}–{Math.min(currentPage * 5, filteredPayouts.length)} of {filteredPayouts.length} transfers</span>
+          <div className="flex items-center gap-3">
+            <button type="button" aria-label="Previous payout page" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)} className="rounded-lg border border-white/10 p-2 hover:bg-white/5 disabled:opacity-30"><ChevronLeft className="h-4 w-4" /></button>
+            <span>{currentPage} / {totalPages}</span>
+            <button type="button" aria-label="Next payout page" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)} className="rounded-lg border border-white/10 p-2 hover:bg-white/5 disabled:opacity-30"><ChevronRight className="h-4 w-4" /></button>
+          </div>
+        </div>}
       </section>
     </div>
   );
 };
 
-const SectionTitle: React.FC<{ id: string; kicker: string; title: string }> = ({ id, kicker, title }) => (
+const RevenueMetric: React.FC<{ label: string; value: string; detail: string; icon: React.ReactNode; tone: 'green' | 'orange' | 'amber' | 'neutral' }> = ({ label, value, detail, icon, tone }) => {
+  const colors = { green: 'text-emerald-300 bg-emerald-400/10', orange: 'text-[#FF997E] bg-[#FF5A36]/10', amber: 'text-amber-300 bg-amber-400/10', neutral: 'text-zinc-300 bg-white/5' };
+  return <div className="min-w-0 rounded-2xl border border-white/[0.08] bg-[#05070A] p-3 sm:p-5">
+    <div className="flex items-center justify-between gap-2"><p className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-400">{label}</p><span className={`rounded-lg p-2 ${colors[tone]}`}>{icon}</span></div>
+    <p className={`mt-3 break-words text-lg font-bold tabular-nums tracking-tight sm:text-2xl ${tone === 'green' ? 'text-emerald-300' : 'text-white'}`}>{value}</p>
+    <p className="mt-2 text-[11px] leading-relaxed text-zinc-500">{detail}</p>
+  </div>;
+};
+
+const SectionTitle: React.FC<{ id: string; kicker: string; title: string; count?: number }> = ({ id, kicker, title, count }) => (
   <div>
     <p className="text-[11px] font-mono font-medium uppercase tracking-[0.18em] text-[#FF5A36]">{kicker}</p>
-    <h2 id={id} className="mt-1 font-display text-2xl font-semibold tracking-tight text-[#F5F5F5]">
+    <h2 id={id} className="mt-1 flex items-center gap-2.5 font-display text-lg font-semibold tracking-tight text-[#F5F5F5]">
       {title}
+      {count !== undefined && <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[10px] text-zinc-400">{count}</span>}
     </h2>
   </div>
 );
@@ -168,9 +241,9 @@ const HoldingTicket: React.FC<{ listing: SellerListingDto; now: number; payoutCh
   const state = holdState(listing);
 
   return (
-    <article className="group relative flex flex-col items-start justify-between gap-6 rounded-2xl border border-white/[0.08] bg-[#0B0E12] p-5 shadow-lg transition-all duration-200 hover:-translate-y-0.5 hover:border-[#FF5A36]/40 motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:p-6 lg:flex-row lg:items-center">
+    <article className="group relative flex flex-col items-start justify-between gap-4 rounded-2xl border border-white/[0.08] bg-[#0B0E12] p-4 transition-colors hover:border-[#FF5A36]/30 lg:flex-row lg:items-center">
       <div className="flex w-full min-w-0 flex-col items-start gap-4 sm:flex-row sm:gap-5 lg:w-auto">
-        <div className="relative h-32 w-full shrink-0 overflow-hidden rounded-xl border border-white/[0.08] bg-[#11151B] sm:h-28 sm:w-36 md:h-32 md:w-44">
+        <div className="relative hidden h-20 w-24 shrink-0 overflow-hidden rounded-xl border border-white/[0.08] bg-[#11151B] sm:block">
           <img
             src={eventThumbnail(listing.listingId)}
             alt=""
@@ -203,7 +276,7 @@ const HoldingTicket: React.FC<{ listing: SellerListingDto; now: number; payoutCh
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-black/75 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-white shadow-sm backdrop-blur-md">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400 motion-reduce:animate-none" aria-hidden="true" />
-              <span>ON HOLD</span>
+              <span>IN ESCROW</span>
             </span>
             {Boolean(listing.bundleId || (listing.bundleTotalTickets && listing.bundleTotalTickets >= 2)) && (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider bg-purple-500/15 border border-purple-500/40 text-purple-300">
@@ -281,60 +354,44 @@ const ClockColon: React.FC = () => (
 );
 
 const PayoutSlip: React.FC<{ payout: MyPayoutDto }> = ({ payout }) => {
-  const payoutLabel = labelOf(PAYOUT_STATUS_LABEL, payout.status);
-  const escrowLabel = labelOf(ESCROW_STATUS_LABEL, payout.escrowStatus);
-  const receipt = payout.bankReferenceCode ?? 'No receipt yet';
   const mark = payoutMark(payout.status);
   const MarkIcon = mark.icon;
-
   return (
-    <article className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0B0E12] shadow-lg">
-      <div className="px-4 py-4 sm:px-5">
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h3 className="truncate text-sm font-extrabold uppercase leading-snug tracking-tight text-[#F5F5F5]">
-              {payout.eventName}
-            </h3>
-            <p className="mt-0.5 font-mono text-xs font-semibold tracking-wider text-[#FF5A36]">
-              {payout.ticketCodes && payout.ticketCodes.length > 0 ? payout.ticketCodes.join(' · ') : payout.originalTicketCode}
-            </p>
-          </div>
-          <p className="shrink-0 font-display text-xl font-extrabold tabular-nums tracking-tight text-[#F5F5F5]">
-            {formatVND(payout.amount)}
+    <article className="border-t border-white/[0.06] px-5 py-4 transition-colors hover:bg-white/[0.02] sm:px-6">
+      <div className="grid items-center gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] lg:gap-5">
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold leading-snug text-[#F5F5F5]">{payout.eventName}</h3>
+          <p className="mt-1 break-words font-mono text-[11px] text-[#FF997E]">
+            {payout.ticketCodes?.length ? payout.ticketCodes.join(' · ') : payout.originalTicketCode}
           </p>
+          <p className="mt-1 text-[11px] text-zinc-500">{formatWhen(payout.processedAt ?? payout.createdAt)}</p>
         </div>
-
-        <dl className="mt-4 grid grid-cols-[5.5rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5">
-          <dt className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#8B929C]">Paid to</dt>
-          <dd className="truncate text-sm text-[#F5F5F5]">
-            {payout.recipientBankCode}
-            <span className="px-1.5 text-white/25" aria-hidden="true">/</span>
-            <span className="font-mono">{payout.recipientAccountNumber}</span>
-          </dd>
-          <dt className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#8B929C]">Name</dt>
-          <dd className="truncate text-sm tracking-wide text-[#F5F5F5]">{payout.recipientAccountName || '—'}</dd>
-          <dt className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#8B929C]">Status</dt>
-          <dd className={`inline-flex min-w-0 items-center gap-1.5 text-sm ${mark.className}`}>
-            <MarkIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">
-              {payoutLabel}
-              <span className="text-[#8B929C]"> · {escrowLabel}</span>
+        <div className="min-w-0">
+          <p className="text-xs text-zinc-200">{payout.recipientBankCode || '—'} <span className="font-mono text-zinc-400">···· {payout.recipientAccountNumber.slice(-4)}</span></p>
+          <p className="mt-1 truncate text-[10px] text-zinc-500">{payout.recipientAccountName || '—'}</p>
+        </div>
+        <div className="flex items-center justify-between gap-3 lg:contents">
+          <div>
+            <span className={`inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-semibold ${mark.className}`}>
+              <MarkIcon className="h-3 w-3" aria-hidden="true" />{labelOf(PAYOUT_STATUS_LABEL, payout.status)}
             </span>
-          </dd>
+            {payout.status === 'Failed' && <p className="mt-1 text-[10px] text-rose-300">Check receiving account</p>}
+          </div>
+          <p className={`text-lg font-bold tabular-nums lg:text-right ${payout.status === 'Success' ? 'text-emerald-300' : 'text-white'}`}>{formatVND(payout.amount)}</p>
+        </div>
+      </div>
+      <details className="mt-3 text-[11px] text-zinc-500">
+        <summary className="w-fit cursor-pointer rounded py-1 text-zinc-400 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5A36]">Transfer details</summary>
+        <dl className="mt-2 grid gap-3 rounded-xl border border-white/[0.06] bg-[#05070A] p-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div><dt>Receipt</dt><dd className="mt-1 break-all font-mono text-zinc-200">{payout.bankReferenceCode || 'No receipt yet'}</dd></div>
+          <div><dt>Payout reference</dt><dd className="mt-1 break-all font-mono text-zinc-200">{payout.payoutCode || payout.payoutId}</dd></div>
+          <div><dt>Receiving account</dt><dd className="mt-1 break-all font-mono text-zinc-200">{payout.recipientBankCode} / {payout.recipientAccountNumber}</dd></div>
+          <div><dt>Settlement</dt><dd className="mt-1 text-zinc-200">{labelOf(ESCROW_STATUS_LABEL, payout.escrowStatus)}</dd></div>
         </dl>
-        {payout.status === 'Failed' && (
-          <p className="mt-3 text-xs leading-relaxed text-rose-200">Check the receiving account.</p>
-        )}
-      </div>
-
-      <div className="flex items-center justify-between gap-3 border-t border-dashed border-white/15 bg-[#05070A] px-4 py-2.5 font-mono text-[11px] text-[#8B929C] sm:px-5">
-        <span className="truncate">Receipt {receipt}</span>
-        <span className="shrink-0">{formatWhen(payout.createdAt)}</span>
-      </div>
+      </details>
     </article>
   );
 };
-
 const EmptyLine: React.FC<{ text: string }> = ({ text }) => (
   <div className="py-8 px-6 bg-[#0B0E12] border border-white/[0.08] rounded-2xl text-center">
     <p className="text-sm text-[#8B929C]">{text}</p>
@@ -364,7 +421,7 @@ const Notice: React.FC<{ title: string; detail: string; onRetry: () => void; bus
 );
 
 const HoldingSkeleton: React.FC = () => (
-  <div className="space-y-4" aria-busy="true" aria-label="Loading payouts on hold">
+  <div className="space-y-4" aria-busy="true" aria-label="Loading payments in escrow">
     {[0, 1].map((row) => (
       <div key={row} className="flex animate-pulse flex-col gap-5 rounded-2xl border border-white/[0.08] bg-[#0B0E12] p-6 lg:flex-row lg:items-center">
         <div className="flex gap-4">

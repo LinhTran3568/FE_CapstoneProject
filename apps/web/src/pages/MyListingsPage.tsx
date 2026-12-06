@@ -38,7 +38,7 @@ import { useSellerPayoutSignalR, SignalRPayoutPayload } from '../hooks/usePaymen
 import { SellerBankAccountModal } from '../components/profile/SellerBankAccountModal';
 import { PayoutSuccessModal } from '../components/seller/PayoutSuccessModal';
 import { RevenueTab } from '../components/seller/RevenueTab';
-import { paidOutAmount } from '../utils/sellerPayout';
+import { isMoneyOnHold, paidOutAmount } from '../utils/sellerPayout';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import {
   DisputeProgressDrawer,
@@ -47,7 +47,7 @@ import {
 import { formatEventDateTime, formatVND } from '../utils/formatters';
 import { buildPrivateShareLink, copyToClipboard } from '../utils/shareLink';
 
-type StatusFilter = 'all' | 'Verified' | 'Transacting' | 'Sold' | 'Cancelled' | 'Expired';
+type StatusFilter = 'all' | 'Verified' | 'OnHold' | 'Sold' | 'Dispute' | 'Cancelled' | 'Expired';
 
 const ITEMS_PER_PAGE = 5;
 
@@ -64,8 +64,9 @@ const SELLER_SECTION_TABS = [
 const FILTER_TABS: FilterTabOption[] = [
   { key: 'all', label: 'ALL' },
   { key: 'Verified', label: 'ON SALE' },
-  { key: 'Transacting', label: 'PROCESSING' },
+  { key: 'OnHold', label: 'IN ESCROW' },
   { key: 'Sold', label: 'SOLD' },
+  { key: 'Dispute', label: 'DISPUTE' },
   { key: 'Cancelled', label: 'CANCELLED' },
   { key: 'Expired', label: 'EXPIRED' },
 ];
@@ -308,12 +309,15 @@ export const MyListingsPage: React.FC = () => {
     const result: Record<StatusFilter, number> = {
       all: listings.length,
       Verified: 0,
-      Transacting: 0,
+      OnHold: 0,
       Sold: 0,
+      Dispute: 0,
       Cancelled: 0,
       Expired: 0,
     };
     listings.forEach((listing) => {
+      if (isMoneyOnHold(listing)) result.OnHold += 1;
+      if (listing.disputeId) result.Dispute += 1;
       if (listing.listingStatus in result) {
         result[listing.listingStatus as StatusFilter] += 1;
       }
@@ -323,6 +327,8 @@ export const MyListingsPage: React.FC = () => {
 
   const visibleListings = useMemo(() => {
     if (filter === 'all') return listings;
+    if (filter === 'OnHold') return listings.filter(isMoneyOnHold);
+    if (filter === 'Dispute') return listings.filter((listing) => Boolean(listing.disputeId));
     return listings.filter((l) => l.listingStatus === filter);
   }, [filter, listings]);
 
@@ -1223,14 +1229,19 @@ const EmptyState: React.FC<{ filter: StatusFilter; onReset: () => void }> = ({ f
       desc: 'Your active ticket listings open for marketplace buyers will appear here.',
       showCta: true,
     },
-    Transacting: {
-      title: 'No listings currently under protection',
-      desc: 'Tickets currently in checkout or escrow will appear here.',
+    OnHold: {
+      title: 'No payments currently in escrow',
+      desc: 'Tickets paid for by buyers whose funds are still held in escrow will appear here.',
       showCta: false,
     },
     Sold: {
       title: 'No sold tickets yet',
       desc: 'Completed ticket sales and payout history will be tracked here.',
+      showCta: false,
+    },
+    Dispute: {
+      title: 'No disputes yet',
+      desc: 'Listings with ongoing or resolved disputes will appear here. Select View Progress to see the case details.',
       showCta: false,
     },
     Cancelled: {

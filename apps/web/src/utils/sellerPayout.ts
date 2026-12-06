@@ -1,4 +1,21 @@
-import type { SellerListingDto } from '@ticketshield/types';
+import type { MyPayoutDto, SellerListingDto } from '@ticketshield/types';
+
+/** Successful bank transfers are counted once per payout, including combo transfers. */
+export function sellerRevenueSummary(listings: SellerListingDto[], payouts: MyPayoutDto[]) {
+  const successful = payouts.filter((payout) => payout.status === 'Success');
+  const holding = listings.filter((listing) => isMoneyOnHold(listing) && listing.escrowStatus !== 'RefundQueued');
+  const sumExpected = (rows: SellerListingDto[]) => rows.some((row) => row.netSellerPayout == null)
+    ? null
+    : rows.reduce((sum, row) => sum + (row.netSellerPayout ?? 0), 0);
+  return {
+    paidOut: successful.reduce((sum, payout) => sum + payout.amount, 0),
+    successfulPayouts: successful.length,
+    inEscrow: sumExpected(holding),
+    inDispute: sumExpected(holding.filter((listing) => listing.escrowStatus === 'Disputed')),
+    escrowTickets: holding.length,
+    disputedTickets: holding.filter((listing) => listing.escrowStatus === 'Disputed').length,
+  };
+}
 
 /**
  * Orders whose buyer money is on the platform and not settled yet. Same list as the backend
