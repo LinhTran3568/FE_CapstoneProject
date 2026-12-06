@@ -480,14 +480,14 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
       <div className="grid grid-cols-1 lg:grid-cols-2 flex-1 overflow-y-auto divide-y lg:divide-y-0 lg:divide-x divide-slate-200 bg-white">
         {/* LEFT PANE: Buyer Dossier & Evidence Images */}
         <div className="p-5 flex flex-col gap-5 bg-white">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="flex flex-col gap-1 border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2">
-              <FileText className="w-4 h-4 text-[#FF5A36]" />
+              <FileText className="w-4 h-4 text-[#FF5A36] shrink-0" />
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                1. Buyer Evidence Dossier
+                1. Buyer Evidence
               </h3>
             </div>
-            <span className="text-[11px] text-slate-500 font-mono">
+            <span className="text-[11px] text-slate-500 font-mono pl-6">
               Filed: {formatTimestamp(dossier.createdAt)}
             </span>
           </div>
@@ -574,14 +574,14 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
 
         {/* RIGHT PANE: Automated BTC Gate Access Log & System Signal */}
         <div className="p-5 flex flex-col gap-4 bg-slate-50/40">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="flex flex-col gap-1 border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2">
-              <ScanLine className="w-4 h-4 text-emerald-600" />
+              <ScanLine className="w-4 h-4 text-emerald-600 shrink-0" />
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
                 2. Gate Check-in Logs
               </h3>
             </div>
-            <span className="text-[11px] text-slate-500 font-mono">
+            <span className="text-[11px] text-slate-500 font-mono pl-6">
               Transferred: {formatTimestamp(dossier.transferredAt) ?? 'N/A'}
             </span>
           </div>
