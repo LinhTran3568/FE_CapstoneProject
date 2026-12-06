@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Image as ImageIcon,
   Loader2,
@@ -76,6 +78,8 @@ export const OrganizerDisputesTab: React.FC<{
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<'PENDING' | 'RESPONDED' | 'ALL'>('PENDING');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 8;
 
   const [decision, setDecision] = useState<OrganizerDisputeDecision>('RESOLVED');
   const [note, setNote] = useState('');
@@ -111,9 +115,20 @@ export const OrganizerDisputesTab: React.FC<{
     });
   }, [items, filter]);
 
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedItems = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filtered.slice(start, start + PAGE_SIZE);
+  }, [filtered, safePage]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filter]);
+
   const selected = useMemo(
-    () => filtered.find((d) => d.disputeId === selectedId) ?? filtered[0] ?? null,
-    [filtered, selectedId]
+    () => filtered.find((d) => d.disputeId === selectedId) ?? paginatedItems[0] ?? filtered[0] ?? null,
+    [filtered, paginatedItems, selectedId]
   );
 
   useEffect(() => {
@@ -201,8 +216,13 @@ export const OrganizerDisputesTab: React.FC<{
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left List */}
         <div className="lg:col-span-4 bg-[#0d131d] border border-white/10 rounded-2xl overflow-hidden">
-          <div className="px-4 py-3 border-b border-white/10 text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400">
-            Forwarded Disputes
+          <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400">
+            <span>Forwarded Disputes ({filtered.length})</span>
+            {totalPages > 1 && (
+              <span className="text-[10px] text-slate-500">
+                Page {safePage}/{totalPages}
+              </span>
+            )}
           </div>
           {loading ? (
             <div className="py-12 flex flex-col items-center gap-2 text-xs text-slate-400">
@@ -216,34 +236,61 @@ export const OrganizerDisputesTab: React.FC<{
               <p className="mt-1 text-[11px]">Disputes forwarded by TicketShield Admin / Moderator will appear here.</p>
             </div>
           ) : (
-            <ul className="divide-y divide-white/10 max-h-[540px] overflow-y-auto">
-              {filtered.map((item) => {
-                const badge = reviewBadge(item.organizerReviewStatus);
-                const active = selected?.disputeId === item.disputeId;
-                return (
-                  <li key={item.disputeId}>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedId(item.disputeId)}
-                      className={`w-full text-left px-4 py-3.5 transition-colors cursor-pointer ${
-                        active ? 'bg-white/10 border-l-2 border-[#FF5A36]' : 'hover:bg-white/5'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[11px] font-bold text-white">#{item.disputeCode}</span>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${badge.cls}`}>
-                          {badge.label}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-xs font-semibold text-slate-100 truncate">{item.eventTitle}</p>
-                      <p className="mt-0.5 text-[11px] font-mono text-slate-400 truncate">
-                        Ticket: {item.ticketCode} · {item.buyerName}
-                      </p>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            <>
+              <ul className="divide-y divide-white/10 max-h-[540px] overflow-y-auto [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.2)_transparent]">
+                {paginatedItems.map((item) => {
+                  const badge = reviewBadge(item.organizerReviewStatus);
+                  const active = selected?.disputeId === item.disputeId;
+                  return (
+                    <li key={item.disputeId}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedId(item.disputeId)}
+                        className={`w-full text-left px-4 py-3.5 transition-colors cursor-pointer ${
+                          active ? 'bg-white/10 border-l-2 border-[#FF5A36]' : 'hover:bg-white/5'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[11px] font-bold text-white">#{item.disputeCode}</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${badge.cls}`}>
+                            {badge.label}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs font-semibold text-slate-100 truncate">{item.eventTitle}</p>
+                        <p className="mt-0.5 text-[11px] font-mono text-slate-400 truncate">
+                          Ticket: {item.ticketCode} · {item.buyerName}
+                        </p>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {totalPages > 1 && (
+                <div className="px-3 py-2.5 border-t border-white/10 flex items-center justify-between text-xs text-slate-400">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-200 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Prev</span>
+                  </button>
+                  <span className="font-mono text-[11px]">
+                    {safePage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-200 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
 
