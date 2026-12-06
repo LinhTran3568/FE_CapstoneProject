@@ -70,6 +70,10 @@ export interface BuyerOrderDto {
  * combo được gộp vào đơn gốc. Spent gồm cả đơn đã/đang hoàn, phần hoàn ghi riêng ở 2 ô.
  */
 export interface BuyerOrderSummaryDto {
+  /** All history entries, including split combo parts and unpaid orders. */
+  totalOrderEntries?: number;
+  /** Order entries with an open or closed dispute, across the entire history. */
+  disputeOrdersCount?: number;
   totalOrders: number;
   totalSpent: number;
   /** Đã hoàn xong. */
@@ -85,6 +89,7 @@ export interface BuyerOrderHistoryResponse {
 }
 
 export interface MyOrdersParams {
+  hasDispute?: boolean;
   page?: number;
   size?: number;
   status?: BuyerOrderStatus;

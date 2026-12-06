@@ -228,12 +228,12 @@ export const normalizeOrderKeyword = (value: string): string =>
 
 export type OrderFilter = 'all' | 'escrow' | 'completed' | 'dispute' | 'refunded';
 
-/** BE chỉ nhận một `status`. `Completed` lọc theo `Released`; đơn `Releasing` chỉ thoáng qua và vẫn có ở `All`. */
+/** Dispute history includes resolved cases even after escrow funds have been released or refunded. */
 export const ORDER_FILTERS: Array<{ value: OrderFilter; label: string; status?: BuyerOrderStatus }> = [
   { value: 'all', label: 'All' },
   { value: 'escrow', label: 'Held in escrow', status: 'Locked' },
   { value: 'completed', label: 'Completed', status: 'Released' },
-  { value: 'dispute', label: 'In dispute', status: 'Disputed' },
+  { value: 'dispute', label: 'Dispute' },
   { value: 'refunded', label: 'Refunded', status: 'Refunded' },
 ];
 
@@ -249,6 +249,7 @@ export const toOrderParams = (state: OrderListState): MyOrdersParams => {
   const params: MyOrdersParams = { page: state.page, size: ORDERS_PAGE_SIZE };
   const status = ORDER_FILTERS.find((f) => f.value === state.filter)?.status;
   if (status) params.status = status;
+  if (state.filter === 'dispute') params.hasDispute = true;
   const keyword = normalizeOrderKeyword(state.keyword);
   if (keyword) params.keyword = keyword;
   return params;

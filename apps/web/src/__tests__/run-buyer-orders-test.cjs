@@ -296,7 +296,7 @@ test('bo tien to ORD- khoi tu khoa', () => {
 });
 
 test('5 nut loc ra dung status cua BE', () => {
-  const want = { all: undefined, escrow: 'Locked', completed: 'Released', dispute: 'Disputed', refunded: 'Refunded' };
+  const want = { all: undefined, escrow: 'Locked', completed: 'Released', dispute: undefined, refunded: 'Refunded' };
   for (const [filter, status] of Object.entries(want)) {
     const params = lib().toOrderParams({ page: 1, keyword: '', filter });
     assert.equal(params.status, status, filter);
@@ -304,8 +304,11 @@ test('5 nut loc ra dung status cua BE', () => {
   }
   assert.deepEqual(
     lib().ORDER_FILTERS.map((f) => f.label),
-    ['All', 'Held in escrow', 'Completed', 'In dispute', 'Refunded']
+    ['All', 'Held in escrow', 'Completed', 'Dispute', 'Refunded']
   );
+  assert.deepEqual(lib().toOrderParams({ page: 1, keyword: '', filter: 'dispute' }), {
+    page: 1, size: 10, hasDispute: true,
+  });
 });
 
 test('size luon 10, tu khoa rong khong gui', () => {

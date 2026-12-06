@@ -122,6 +122,11 @@ const OrderCard: React.FC<{ order: BuyerOrderDto; ownershipStatus?: string; onOp
         </div>
         <div className="flex flex-wrap justify-end gap-1.5">
           <OrderStatusPill status={order.status} />
+          {order.disputeId && order.status !== 'Disputed' && (
+            <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-mono font-bold text-amber-200">
+              Dispute: {order.disputeStatus || 'Recorded'}
+            </span>
+          )}
           {wasResold && (
             <span className="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-[10px] font-mono font-bold uppercase text-cyan-300">
               Ticket resold
@@ -196,12 +201,13 @@ export const OrderHistoryTab: React.FC<OrderHistoryTabProps> = ({ ticketStatusBy
 
       {/* Ô tổng do BE tính trên mọi đơn, không theo bộ lọc. */}
       <div>
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-          <SummaryCard label="Orders" value={summary ? summary.totalOrders : '—'} />
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+          <SummaryCard label="Orders" value={summary ? summary.totalOrderEntries ?? summary.totalOrders : '—'} />
           <SummaryCard label="Spent" value={summary ? formatVND(summary.totalSpent) : '—'} />
           <SummaryCard label="Refunded" value={summary ? formatVND(summary.totalRefunded) : '—'} />
           <SummaryCard label="Refund pending" value={summary ? formatVND(summary.totalRefundPending ?? 0) : '—'} />
           <SummaryCard label="In escrow" value={summary ? summary.inEscrowOrdersCount : '—'} />
+          <SummaryCard label="Dispute" value={summary?.disputeOrdersCount ?? '—'} />
         </div>
       </div>
 
