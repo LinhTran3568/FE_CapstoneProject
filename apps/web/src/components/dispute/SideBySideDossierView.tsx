@@ -10,20 +10,19 @@ import {
   ShieldAlert,
   Clock,
   CheckCircle2,
-  XCircle,
   AlertTriangle,
   FileText,
   ScanLine,
   User,
-  Ticket,
   Maximize2,
   X,
   Loader2,
-  ArrowRight,
   Lock,
   Coins,
   Send,
-  Building2
+  Building2,
+  RotateCcw,
+  XCircle
 } from 'lucide-react';
 import { disputeSlaNote, payoutStatusText } from '../../utils/disputeSla';
 
@@ -72,7 +71,6 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
           blobUrls.push(objUrl);
           urlMap[ev.evidenceId] = objUrl;
         } catch {
-          // If blob API is unavailable or fallback URL exists
           urlMap[ev.evidenceId] = ev.fileUrl;
         }
       }
@@ -91,7 +89,6 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
     };
   }, [dossier.disputeId, dossier.evidences]);
 
-  // Handle verdict confirmation click
   const handleOpenVerdictModal = (decision: 'Approve' | 'ResolveReleaseSeller' | 'Reject') => {
     setVerdictError(null);
     const orgNote = dossier.organizerResponseNote?.trim();
@@ -164,7 +161,6 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
     }
   };
 
-  // Reason Code label mapping
   const getReasonLabel = (code: DisputeReasonCode | number) => {
     switch (Number(code)) {
       case DisputeReasonCode.TicketInvalid:
@@ -178,8 +174,17 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
     }
   };
 
+  const formatTimestamp = (iso?: string | null) =>
+    iso
+      ? new Date(iso).toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : null;
+
   const isResolved = dossier.status.toUpperCase() === 'RESOLVED' || dossier.status.toUpperCase() === 'REJECTED';
-  // BR-D06: 48-hour warning, 72-hour automatic decision. D10: a payout amount always comes with its status.
   const slaNote = disputeSlaNote(dossier, new Date());
   const sellerPayoutState = payoutStatusText(dossier.sellerPayoutStatus);
   const canApprove = typeof dossier.buyerRefundAmount === 'number' && typeof dossier.sellerPayoutAmount === 'number';
@@ -187,43 +192,100 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
     dossier.organizerReviewStatus === 'RESOLVED' ||
     dossier.organizerReviewStatus === 'REFUND_RECOMMENDED' ||
     dossier.organizerReviewStatus === 'REJECTED';
-  const formatAmount = (amount: number | null) => amount == null ? 'Unavailable' : `${amount.toLocaleString('vi-VN')} VNĐ`;
+  const formatAmount = (amount: number | null) =>
+    amount == null ? 'Unavailable' : `${amount.toLocaleString('vi-VN')} VNĐ`;
+
+  const organizerVerdictMeta = (() => {
+    switch (dossier.organizerReviewStatus) {
+      case 'RESOLVED':
+        return {
+          cardClass: 'bg-emerald-50/70 border-emerald-200',
+          badgeClass: 'bg-emerald-600 text-white',
+          icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+          choiceLabel: 'RESOLVED AT GATE',
+          actionHint: 'Recommended action: Resolved · Pay Seller',
+          hintClass: 'text-emerald-800',
+        };
+      case 'REFUND_RECOMMENDED':
+        return {
+          cardClass: 'bg-amber-50/80 border-amber-200',
+          badgeClass: 'bg-amber-600 text-white',
+          icon: <RotateCcw className="w-3.5 h-3.5" />,
+          choiceLabel: 'REFUND RECOMMENDED',
+          actionHint: 'Recommended action: Approve Refund to Buyer',
+          hintClass: 'text-amber-900',
+        };
+      case 'REJECTED':
+        return {
+          cardClass: 'bg-rose-50/70 border-rose-200',
+          badgeClass: 'bg-rose-600 text-white',
+          icon: <XCircle className="w-3.5 h-3.5" />,
+          choiceLabel: 'REJECT CLAIM (VALID / USED)',
+          actionHint: 'Recommended action: Reject Dispute & Pay Seller',
+          hintClass: 'text-rose-800',
+        };
+      case 'PENDING':
+        return {
+          cardClass: 'bg-sky-50/70 border-sky-200',
+          badgeClass: 'bg-sky-600 text-white',
+          icon: <Clock className="w-3.5 h-3.5" />,
+          choiceLabel: 'AWAITING ORGANIZER RESPONSE',
+          actionHint: 'Final verdict buttons unlock once Organizer submits conclusion',
+          hintClass: 'text-sky-800',
+        };
+      default:
+        return null;
+    }
+  })();
 
   return (
-    <div className="flex flex-col h-full bg-[#0A0D14] border border-slate-800 rounded-xl overflow-hidden text-slate-100 shadow-2xl">
+    <div className="flex flex-col h-full bg-white border border-slate-200 rounded-2xl overflow-hidden text-slate-900 shadow-sm">
       {/* Dossier Header Bar */}
-      <div className="p-4 sm:p-5 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-[#FF5A36]/10 border border-[#FF5A36]/30 flex items-center justify-center text-[#FF5A36] font-mono font-bold text-sm">
+      <div className="p-4 sm:p-5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-[#FFF1EE] border border-[#FFD5CC] flex items-center justify-center text-[#FF5A36] font-mono font-bold text-sm shrink-0">
             DP
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-mono font-bold tracking-tight text-white">{dossier.disputeCode}</h2>
-              <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider ${
-                dossier.status.toUpperCase() === 'OPEN'
-                  ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30'
-                  : dossier.status.toUpperCase() === 'RESOLVED'
-                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
-                  : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'
-              }`}>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg font-mono font-bold tracking-tight text-slate-900">{dossier.disputeCode}</h2>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider border ${
+                  dossier.status.toUpperCase() === 'OPEN'
+                    ? dossier.organizerReviewStatus === 'PENDING'
+                      ? 'bg-sky-50 text-sky-700 border-sky-200'
+                      : hasOrganizerResponse
+                        ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                        : 'bg-amber-50 text-amber-700 border-amber-200'
+                    : dossier.status.toUpperCase() === 'RESOLVED'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-rose-50 text-rose-700 border-rose-200'
+                }`}
+              >
                 {dossier.status.toUpperCase() === 'OPEN'
                   ? dossier.organizerReviewStatus === 'PENDING'
-                    ? 'AWAITING ORGANIZER'
-                    : dossier.organizerReviewStatus
-                      ? 'ORGANIZER RESPONDED'
-                      : 'PENDING ADJUDICATION'
+                    ? 'Awaiting Organizer'
+                    : hasOrganizerResponse
+                      ? 'Ready for Final Verdict'
+                      : 'Pending Adjudication'
                   : dossier.status.toUpperCase() === 'RESOLVED'
                     ? dossier.resolution === 'ReleaseSeller'
-                      ? 'RESOLVED (ORGANIZER)'
-                      : 'REFUND APPROVED'
-                    : 'REJECTED'}
+                      ? 'Resolved (Pay Seller)'
+                      : 'Refund Approved'
+                    : 'Rejected'}
               </span>
             </div>
-            <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-2 font-sans">
-              <span>Event: <strong className="text-slate-200">{dossier.eventTitle}</strong></span>
-              <span>•</span>
-              <span>Ticket Code: <code className="text-[#FF5A36] bg-[#FF5A36]/10 px-1.5 py-0.5 rounded font-mono text-[11px]">{dossier.ticketCode}</code></span>
+            <p className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>
+                Event: <strong className="text-slate-800">{dossier.eventTitle}</strong>
+              </span>
+              <span className="text-slate-300">•</span>
+              <span>
+                Ticket:{' '}
+                <code className="text-[#D94626] bg-[#FFF1EE] border border-[#FFD5CC] px-1.5 py-0.5 rounded font-mono text-[11px] font-semibold">
+                  {dossier.ticketCode}
+                </code>
+              </span>
             </p>
           </div>
         </div>
@@ -239,17 +301,17 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
                     setForwardNote(dossier.organizerForwardNote || '');
                     setForwardModalOpen(true);
                   }}
-                  className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-sky-400/30 active:scale-95 cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>{dossier.organizerReviewStatus === 'PENDING' ? 'Update / Resend to Organizer' : 'Forward to Organizer'}</span>
                 </button>
-                <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800/80 border border-slate-700 text-[11px] text-slate-400">
-                  <Lock className="w-3.5 h-3.5 text-slate-500" />
+                <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 border border-slate-200 text-[11px] font-medium text-slate-600">
+                  <Lock className="w-3.5 h-3.5 text-slate-400" />
                   <span>
                     {dossier.organizerReviewStatus === 'PENDING'
-                      ? 'Waiting for Organizer response to unlock final verdict'
-                      : 'Forward to Organizer first to unlock final verdict'}
+                      ? 'Waiting for Organizer report'
+                      : 'Forward to Organizer first'}
                   </span>
                 </span>
               </>
@@ -257,45 +319,52 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
               <>
                 <button
                   onClick={() => handleOpenVerdictModal('ResolveReleaseSeller')}
-                  className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-emerald-400/30 active:scale-95 cursor-pointer"
+                  className={`px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer ${
+                    dossier.organizerReviewStatus === 'RESOLVED' ? 'ring-2 ring-emerald-300 ring-offset-1' : ''
+                  }`}
                   title="Close as Resolved (fixed by organizer) and release payout to seller"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-100" />
+                  <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>Resolved · Pay Seller</span>
                 </button>
                 <button
                   onClick={() => handleOpenVerdictModal('Approve')}
-                  className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-amber-400/30 active:scale-95 cursor-pointer"
+                  className={`px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer ${
+                    dossier.organizerReviewStatus === 'REFUND_RECOMMENDED' ? 'ring-2 ring-amber-300 ring-offset-1' : ''
+                  }`}
                 >
-                  <ShieldCheck className="w-3.5 h-3.5 text-amber-100" />
+                  <ShieldCheck className="w-3.5 h-3.5" />
                   <span>Approve Refund</span>
                 </button>
                 <button
                   onClick={() => handleOpenVerdictModal('Reject')}
-                  className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-rose-400/30 active:scale-95 cursor-pointer"
+                  className={`px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer ${
+                    dossier.organizerReviewStatus === 'REJECTED' ? 'ring-2 ring-rose-300 ring-offset-1' : ''
+                  }`}
                 >
-                  <ShieldAlert className="w-3.5 h-3.5 text-rose-100" />
+                  <ShieldAlert className="w-3.5 h-3.5" />
                   <span>Reject</span>
                 </button>
               </>
             )}
           </div>
         ) : (
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 text-xs text-slate-300">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            <span>Adjudication finalized ({dossier.resolvedAt ? new Date(dossier.resolvedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Recorded'})</span>
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <span>Finalized ({formatTimestamp(dossier.resolvedAt) ?? 'Recorded'})</span>
           </div>
         )}
       </div>
 
+      {/* SLA Notice */}
       {slaNote && (
         <div
-          className={`px-4 py-2 border-b text-xs flex items-center gap-2 ${
+          className={`px-5 py-2 border-b text-xs font-medium flex items-center gap-2 ${
             slaNote.tone === 'danger'
-              ? 'bg-rose-950/30 border-rose-800/50 text-rose-200'
+              ? 'bg-rose-50 border-rose-200 text-rose-700'
               : slaNote.tone === 'warning'
-                ? 'bg-amber-950/30 border-amber-800/50 text-amber-200'
-                : 'bg-slate-900/60 border-slate-800 text-slate-300'
+                ? 'bg-amber-50 border-amber-200 text-amber-800'
+                : 'bg-slate-50 border-slate-200 text-slate-600'
           }`}
         >
           <Clock className="w-4 h-4 shrink-0" />
@@ -303,130 +372,173 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
         </div>
       )}
 
-      {/* Organizer Review Banner */}
-      {dossier.organizerReviewStatus && (
-        <div
-          className={`px-4 py-3 border-b text-xs flex items-start gap-3 ${
-            dossier.organizerReviewStatus === 'PENDING'
-              ? 'bg-sky-950/30 border-sky-800/50 text-sky-200'
-              : dossier.organizerReviewStatus === 'RESOLVED'
-                ? 'bg-emerald-950/30 border-emerald-800/50 text-emerald-200'
-                : dossier.organizerReviewStatus === 'REFUND_RECOMMENDED'
-                  ? 'bg-amber-950/30 border-amber-800/50 text-amber-200'
-                  : 'bg-rose-950/30 border-rose-800/50 text-rose-200'
-          }`}
-        >
-          <Building2 className="w-4 h-4 shrink-0 mt-0.5" />
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="font-semibold">
-              {dossier.organizerReviewStatus === 'PENDING'
-                ? 'Forwarded to Event Organizer — awaiting organizer report'
-                : dossier.organizerReviewStatus === 'RESOLVED'
-                  ? 'Organizer Report: Issue Resolved for Buyer (recommend Release to Seller)'
-                  : dossier.organizerReviewStatus === 'REFUND_RECOMMENDED'
-                    ? 'Organizer Report: Unrecoverable Issue (recommend Refund to Buyer)'
-                    : 'Organizer Report: Claim Rejected — Ticket Valid / Already Used'}
-            </div>
-            {dossier.organizerReviewStatus === 'PENDING' && dossier.organizerForwardNote && (
-              <p className="opacity-85">Admin note to organizer: "{dossier.organizerForwardNote}"</p>
-            )}
-            {dossier.organizerResponseNote && (
-              <p className="opacity-95 italic">Organizer note: "{dossier.organizerResponseNote}"</p>
-            )}
-          </div>
-        </div>
-      )}
+      {/* Summary Stack: Organizer Verdict Card + Final Admin Outcome Card */}
+      {(organizerVerdictMeta || isResolved) && (
+        <div className="px-5 py-4 bg-slate-50/80 border-b border-slate-200 space-y-3">
+          {/* Organizer Investigation Conclusion Card */}
+          {organizerVerdictMeta && (
+            <div className={`rounded-xl border p-4 space-y-2.5 ${organizerVerdictMeta.cardClass}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    <Building2 className="w-3.5 h-3.5 text-slate-500" />
+                    Event Organizer Selection
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold tracking-wide shadow-xs ${organizerVerdictMeta.badgeClass}`}
+                  >
+                    {organizerVerdictMeta.icon}
+                    <span>{organizerVerdictMeta.choiceLabel}</span>
+                  </span>
+                </div>
+                {(dossier.organizerRespondedAt || dossier.organizerForwardedAt) && (
+                  <span className="text-[11px] font-mono text-slate-500">
+                    {dossier.organizerRespondedAt
+                      ? `Responded: ${formatTimestamp(dossier.organizerRespondedAt)}`
+                      : `Forwarded: ${formatTimestamp(dossier.organizerForwardedAt)}`}
+                  </span>
+                )}
+              </div>
 
-      {/* Resolution Outcome Banner if already resolved */}
-      {isResolved && (
-        <div className={`p-4 border-b text-xs flex items-start gap-3 ${
-          dossier.status.toUpperCase() === 'RESOLVED'
-            ? 'bg-emerald-950/30 border-emerald-800/50 text-emerald-200'
-            : 'bg-rose-950/30 border-rose-800/50 text-rose-200'
-        }`}>
-          {dossier.status.toUpperCase() === 'RESOLVED' ? (
-            <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-          ) : (
-            <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-          )}
-          <div>
-            <div className="font-semibold text-sm">
-              {dossier.status.toUpperCase() === 'RESOLVED'
-                ? dossier.resolution === 'ReleaseSeller'
-                  ? 'OUTCOME: RESOLVED WITH ORGANIZER & ESCROW RELEASED TO SELLER'
-                  : 'OUTCOME: REFUND GRANTED TO BUYER'
-                : 'OUTCOME: DISPUTE REJECTED & ESCROW RELEASED TO SELLER'}
+              <div className={`text-xs font-semibold ${organizerVerdictMeta.hintClass}`}>
+                {organizerVerdictMeta.actionHint}
+              </div>
+
+              {dossier.organizerResponseNote && (
+                <div className="bg-white/90 border border-slate-200/80 rounded-lg px-3.5 py-2.5 text-xs text-slate-700 leading-relaxed">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5">
+                    Organizer Note
+                  </span>
+                  "{dossier.organizerResponseNote}"
+                </div>
+              )}
+
+              {dossier.organizerReviewStatus === 'PENDING' && dossier.organizerForwardNote && (
+                <div className="bg-white/90 border border-sky-200/80 rounded-lg px-3.5 py-2.5 text-xs text-slate-700 leading-relaxed">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-sky-600 block mb-0.5">
+                    Note Sent to Organizer
+                  </span>
+                  "{dossier.organizerForwardNote}"
+                </div>
+              )}
             </div>
-            {dossier.adminNotes && (
-              <p className="mt-1 opacity-90 italic">Adjudication note: "{dossier.adminNotes}"</p>
-            )}
-            {typeof dossier.sellerPayoutAmount === 'number' && dossier.sellerPayoutAmount > 0 && (
-              <p className="mt-1 opacity-90">
-                Seller payout {formatAmount(dossier.sellerPayoutAmount)}: {sellerPayoutState ?? 'not started yet'}
-              </p>
-            )}
-          </div>
+          )}
+
+          {/* Final Admin/Moderator Outcome Card */}
+          {isResolved && (
+            <div
+              className={`rounded-xl bg-white border border-slate-200 border-l-4 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                dossier.status.toUpperCase() === 'RESOLVED'
+                  ? 'border-l-emerald-500'
+                  : 'border-l-rose-500'
+              }`}
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                {dossier.status.toUpperCase() === 'RESOLVED' ? (
+                  <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                ) : (
+                  <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Final Decision
+                    </span>
+                    <span className="text-xs font-bold text-slate-900">
+                      {dossier.status.toUpperCase() === 'RESOLVED'
+                        ? dossier.resolution === 'ReleaseSeller'
+                          ? 'Resolved with Organizer · Escrow Released to Seller'
+                          : 'Refund Approved for Buyer'
+                        : 'Dispute Rejected · Escrow Released to Seller'}
+                    </span>
+                  </div>
+                  {dossier.adminNotes && (
+                    <p className="text-xs text-slate-600 italic">"{dossier.adminNotes}"</p>
+                  )}
+                </div>
+              </div>
+
+              {typeof dossier.sellerPayoutAmount === 'number' && dossier.sellerPayoutAmount > 0 && (
+                <div className="shrink-0 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Seller Payout
+                  </div>
+                  <div className="font-mono font-bold text-slate-900 mt-0.5">
+                    {formatAmount(dossier.sellerPayoutAmount)}{' '}
+                    <span className="font-sans font-semibold text-emerald-700">
+                      · {sellerPayoutState ?? 'pending'}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
       {/* Side-by-Side Split Dossier Panel */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 flex-1 overflow-y-auto divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
-        
+      <div className="grid grid-cols-1 lg:grid-cols-2 flex-1 overflow-y-auto divide-y lg:divide-y-0 lg:divide-x divide-slate-200 bg-white">
         {/* LEFT PANE: Buyer Dossier & Evidence Images */}
-        <div className="p-5 flex flex-col gap-5 bg-[#090C12]">
-          <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
+        <div className="p-5 flex flex-col gap-5 bg-white">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2">
               <FileText className="w-4 h-4 text-[#FF5A36]" />
-              <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-200">1. Buyer Evidence Dossier</h3>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                1. Buyer Evidence Dossier
+              </h3>
             </div>
-            <span className="text-xs text-slate-400 font-mono">
-              Filed: {new Date(dossier.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+            <span className="text-[11px] text-slate-500 font-mono">
+              Filed: {formatTimestamp(dossier.createdAt)}
             </span>
           </div>
 
           {/* Buyer & Transaction Metadata */}
-          <div className="grid grid-cols-2 gap-3 bg-slate-900/60 p-3.5 rounded-lg border border-slate-800/60 text-xs">
-            <div>
-              <span className="text-slate-400 block mb-0.5">Buyer:</span>
-              <div className="font-medium text-slate-200 flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-slate-400" />
-                <span>{dossier.buyerName}</span>
+          <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200/80 text-xs">
+            <div className="min-w-0">
+              <span className="text-[11px] font-semibold text-slate-500 block mb-1">Buyer</span>
+              <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span className="truncate">{dossier.buyerName}</span>
               </div>
-              <span className="text-[11px] text-slate-400 font-mono block mt-0.5">{dossier.buyerEmail}</span>
+              <span className="text-[11px] text-slate-500 font-mono block mt-0.5 truncate">
+                {dossier.buyerEmail}
+              </span>
             </div>
-            <div>
-              <span className="text-slate-400 block mb-0.5">Frozen Escrow Value:</span>
-              <div className="font-mono font-bold text-emerald-400 text-sm flex items-center gap-1">
-                <Coins className="w-3.5 h-3.5 text-emerald-400" />
-                <span>{dossier.totalBuyerPaid ? dossier.totalBuyerPaid.toLocaleString('en-US') : '0'} VNĐ</span>
+            <div className="min-w-0">
+              <span className="text-[11px] font-semibold text-slate-500 block mb-1">Frozen Escrow Value</span>
+              <div className="font-mono font-bold text-emerald-700 text-sm flex items-center gap-1">
+                <Coins className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>{dossier.totalBuyerPaid ? dossier.totalBuyerPaid.toLocaleString('vi-VN') : '0'} VNĐ</span>
               </div>
-              <span className="text-[11px] text-slate-400 block mt-0.5">Seller: {dossier.sellerName}</span>
+              <span className="text-[11px] text-slate-500 block mt-0.5 truncate">
+                Seller: <strong className="text-slate-700">{dossier.sellerName}</strong>
+              </span>
             </div>
           </div>
 
           {/* Reason & Buyer Statement */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Dispute Reason:</span>
-              <span className="px-2 py-0.5 rounded bg-slate-800 text-[#FF5A36] text-xs font-medium border border-slate-700">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Dispute Reason</span>
+              <span className="px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[11px] font-semibold border border-rose-200">
                 {getReasonLabel(dossier.reasonCode)}
               </span>
             </div>
-            <div className="p-3.5 rounded-lg bg-slate-900/80 border border-slate-800 text-xs text-slate-300 leading-relaxed font-sans">
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed">
               {dossier.description || 'No detailed statement provided by buyer.'}
             </div>
           </div>
 
           {/* Evidence Image Gallery */}
-          <div className="space-y-2.5">
-            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider block">
-              Attached Evidence ({dossier.evidences?.length || 0}):
+          <div className="space-y-2">
+            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+              Evidence Photos ({dossier.evidences?.length || 0})
             </span>
 
             {loadingEvidences ? (
-              <div className="p-6 rounded-lg bg-slate-900/40 border border-slate-800 flex items-center justify-center gap-2 text-xs text-slate-400">
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center gap-2 text-xs text-slate-500">
                 <Loader2 className="w-4 h-4 animate-spin text-[#FF5A36]" />
-                <span>Loading evidence images...</span>
+                <span>Loading photos...</span>
               </div>
             ) : dossier.evidences && dossier.evidences.length > 0 ? (
               <div className="grid grid-cols-2 gap-3">
@@ -436,7 +548,7 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
                     <div
                       key={ev.evidenceId}
                       onClick={() => setSelectedImage(imgSrc)}
-                      className="group relative h-36 rounded-lg overflow-hidden border border-slate-800 bg-black cursor-pointer hover:border-[#FF5A36]/60 transition-all shadow-md"
+                      className="group relative h-36 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer hover:border-[#FF5A36] transition-all shadow-xs"
                     >
                       <img
                         src={imgSrc}
@@ -446,8 +558,8 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
                           (e.target as HTMLElement).style.display = 'none';
                         }}
                       />
-                      <div className="absolute inset-0 bg-slate-950/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5 text-white text-xs font-semibold">
-                        <Maximize2 className="w-4 h-4 text-[#FF5A36]" />
+                      <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5 text-white text-xs font-semibold">
+                        <Maximize2 className="w-4 h-4 text-white" />
                         <span>View</span>
                       </div>
                     </div>
@@ -455,76 +567,52 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
                 })}
               </div>
             ) : (
-              <div className="p-4 rounded-lg bg-slate-900/40 border border-slate-800/80 text-center text-xs text-slate-500 italic">
-                No evidence images attached by buyer.
-              </div>
+              <p className="text-xs text-slate-400 italic">No photos attached by buyer.</p>
             )}
           </div>
         </div>
 
-        {/* RIGHT PANE: Automated BTC Gate Access Log & System Recommendation Tag */}
-        <div className="p-5 flex flex-col gap-5 bg-[#0B0E17]">
-          <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
+        {/* RIGHT PANE: Automated BTC Gate Access Log & System Signal */}
+        <div className="p-5 flex flex-col gap-4 bg-slate-50/40">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2">
-              <ScanLine className="w-4 h-4 text-emerald-400" />
-              <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-200">2. Venue Access Logs & Reconciliation</h3>
+              <ScanLine className="w-4 h-4 text-emerald-600" />
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                2. Gate Check-in Logs
+              </h3>
             </div>
-            <span className="text-xs text-slate-400 font-mono">
-              Transferred: {dossier.transferredAt ? new Date(dossier.transferredAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'N/A'}
+            <span className="text-[11px] text-slate-500 font-mono">
+              Transferred: {formatTimestamp(dossier.transferredAt) ?? 'N/A'}
             </span>
           </div>
 
-          {/* System Recommendation Banner */}
-          <div className="space-y-1">
-            <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">System Recommendation (Automated Analysis):</span>
-            
-            {dossier.recommendation === 'RECOMMEND_REFUND' ? (
-              <div className="p-3.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 flex items-start gap-3 text-xs">
-                <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-                <div>
-                  <div className="font-bold text-sm text-emerald-400 flex items-center gap-2">
-                    <span>RECOMMENDATION: APPROVE REFUND</span>
-                  </div>
-                  <p className="mt-1 text-[11px] text-emerald-200/90 leading-relaxed">
-                    Automated checks detected ticket cancellation/revocation from organizer or no successful gate entry after transfer timestamp.
-                  </p>
-                </div>
-              </div>
-            ) : dossier.recommendation === 'RECOMMEND_REJECT_FRAUD' ? (
-              <div className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 flex items-start gap-3 text-xs">
-                <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-                <div>
-                  <div className="font-bold text-sm text-rose-400 flex items-center gap-2">
-                    <span>RECOMMENDATION: REJECT DISPUTE (POTENTIAL FRAUD)</span>
-                  </div>
-                  <p className="mt-1 text-[11px] text-rose-200/90 leading-relaxed">
-                    Automated venue access logs confirm ticket was successfully scanned at entry gates after transfer timestamp. Claim indicates potential fraud.
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 flex items-start gap-3 text-xs">
-                <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-                <div>
-                  <div className="font-bold text-sm text-amber-400">MANUAL REVIEW REQUIRED</div>
-                  <p className="mt-1 text-[11px] text-slate-400 leading-relaxed">
-                    Insufficient automated access logs from venue or event has not yet taken place. Review buyer evidence manually.
-                  </p>
-                </div>
-              </div>
-            )}
-          </div>
+          {/* Only show Automated System Signal when there is an actual Refund/Fraud signal */}
+          {!isResolved && dossier.recommendation === 'RECOMMEND_REFUND' && (
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center gap-2.5 text-xs">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>
+                <strong className="text-emerald-800">Auto-check:</strong> Ticket revoked/invalid before entry.
+              </span>
+            </div>
+          )}
+          {!isResolved && dossier.recommendation === 'RECOMMEND_REJECT_FRAUD' && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 flex items-center gap-2.5 text-xs">
+              <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>
+                <strong className="text-rose-800">Auto-check:</strong> Ticket was scanned successfully after transfer.
+              </span>
+            </div>
+          )}
 
           {/* Automated BTC Gate Scan Logs Feed */}
-          <div className="flex-1 flex flex-col gap-2.5">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-400 uppercase tracking-wider">
-              <span>Gate Access Logs ({dossier.scans?.length || 0}):</span>
-              <span className="text-[11px] text-slate-500 font-mono">GATE LOGS</span>
-            </div>
+          <div className="flex-1 flex flex-col gap-2">
+            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+              Scan History ({dossier.scans?.length || 0})
+            </span>
 
-            <div className="flex-1 min-h-[220px] rounded-lg bg-slate-950/80 border border-slate-800 p-3 overflow-y-auto space-y-2.5 font-mono text-xs">
-              {dossier.scans && dossier.scans.length > 0 ? (
-                dossier.scans.map((scan, idx) => {
+            {dossier.scans && dossier.scans.length > 0 ? (
+              <div className="rounded-xl bg-white border border-slate-200 p-3 max-h-[320px] overflow-y-auto space-y-2.5 text-xs">
+                {dossier.scans.map((scan, idx) => {
                   const isSuccess = scan.scanResult.toUpperCase() === 'SUCCESS';
                   const scanTime = new Date(scan.scannedAt);
                   const transferTime = dossier.transferredAt ? new Date(dossier.transferredAt) : null;
@@ -533,58 +621,65 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
                   return (
                     <div
                       key={`${scan.ticketCode || ''}-${scan.scannedAt}-${idx}`}
-                      className={`p-3 rounded-lg border flex flex-col gap-1.5 transition-all ${
+                      className={`p-3 rounded-lg border flex flex-col gap-1.5 ${
                         isSuccess && isAfterTransfer
-                          ? 'bg-rose-950/20 border-rose-800/40 text-rose-200'
+                          ? 'bg-rose-50/70 border-rose-200'
                           : isSuccess
-                          ? 'bg-emerald-950/20 border-emerald-800/40 text-emerald-200'
-                          : 'bg-amber-950/20 border-amber-800/40 text-amber-200'
+                            ? 'bg-emerald-50/70 border-emerald-200'
+                            : 'bg-amber-50/70 border-amber-200'
                       }`}
                     >
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <span className={`w-2 h-2 rounded-full ${isSuccess ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-                          <span className="font-bold text-slate-200">{scan.gateName || 'Venue Entry Gate'}</span>
+                          <span className={`w-2 h-2 rounded-full ${isSuccess ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                          <span className="font-bold text-slate-800">{scan.gateName || 'Venue Entry Gate'}</span>
                         </div>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                          isSuccess
-                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                            : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                        }`}>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
+                            isSuccess
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                              : 'bg-rose-100 text-rose-800 border-rose-200'
+                          }`}
+                        >
                           {scan.scanResult}
                         </span>
                       </div>
 
-                      <div className="flex items-center justify-between text-[11px] text-slate-400">
-                        <span>Scanned: {scanTime.toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+                      <div className="flex items-center justify-between text-[11px] text-slate-600">
+                        <span>
+                          {scanTime.toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                        </span>
                         {transferTime && (
-                          <span className={`text-[10px] px-1.5 py-0.5 rounded ${
-                            isAfterTransfer ? 'bg-rose-500/10 text-rose-400 font-semibold' : 'bg-slate-800 text-slate-400'
-                          }`}>
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                              isAfterTransfer ? 'bg-rose-100 text-rose-700' : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
                             {isAfterTransfer ? 'After transfer' : 'Before transfer'}
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-center justify-between text-[10px] text-slate-400 bg-black/40 p-1.5 rounded font-mono">
-                        <span>Ticket: <code className="text-slate-300">{scan.ticketCode || dossier.ticketCode}</code></span>
+                      <div className="flex items-center justify-between text-[10px] text-slate-600 bg-white/90 border border-slate-200/80 p-1.5 rounded font-mono">
+                        <span>
+                          <code className="text-slate-900 font-semibold">{scan.ticketCode || dossier.ticketCode}</code>
+                        </span>
                         {scan.scannerDeviceId && (
-                          <span>Device: <code className="text-slate-300">{scan.scannerDeviceId}</code></span>
+                          <span>
+                            Device: <code className="text-slate-900">{scan.scannerDeviceId}</code>
+                          </span>
                         )}
                       </div>
                     </div>
                   );
-                })
-              ) : (
-                <div className="h-full flex flex-col items-center justify-center p-6 text-center text-slate-500 text-xs">
-                  <Clock className="w-6 h-6 mb-2 opacity-40 text-slate-400" />
-                  <p>No automated gate access logs recorded from organizer.</p>
-                  <p className="text-[11px] text-slate-400 mt-1">
-                    (Please inspect buyer evidence documents or gate scanner photos)
-                  </p>
-                </div>
-              )}
-            </div>
+                })}
+              </div>
+            ) : (
+              <div className="rounded-xl bg-white border border-dashed border-slate-200 px-4 py-6 text-center text-xs text-slate-400">
+                <Clock className="w-5 h-5 mx-auto mb-1.5 text-slate-300" />
+                <p className="font-medium text-slate-500">No gate scans recorded yet.</p>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -593,12 +688,12 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
       {selectedImage && (
         <div
           onClick={() => setSelectedImage(null)}
-          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer"
+          className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4 cursor-pointer"
         >
-          <div className="relative max-w-4xl max-h-[90vh] bg-slate-900 rounded-xl overflow-hidden border border-slate-700">
+          <div className="relative max-w-4xl max-h-[90vh] bg-white rounded-2xl overflow-hidden border border-slate-200 shadow-2xl">
             <button
               onClick={() => setSelectedImage(null)}
-              className="absolute top-3 right-3 p-2 rounded-full bg-black/60 text-white hover:bg-slate-800 transition-colors z-10"
+              className="absolute top-3 right-3 p-2 rounded-full bg-slate-900/70 text-white hover:bg-slate-900 transition-colors z-10"
             >
               <X className="w-5 h-5" />
             </button>
@@ -609,48 +704,48 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
 
       {/* Forward to Organizer Modal */}
       {forwardModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#0D111A] border border-slate-800 rounded-xl max-w-lg w-full p-6 space-y-4 shadow-2xl text-slate-100">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl text-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
-                <Building2 className="w-5 h-5 text-sky-400" />
-                <h3 className="font-bold text-base text-white">Forward to Event Organizer</h3>
+                <Building2 className="w-5 h-5 text-sky-600" />
+                <h3 className="font-bold text-base text-slate-900">Forward to Event Organizer</h3>
               </div>
-              <button onClick={() => setForwardModalOpen(false)} className="text-slate-400 hover:text-white p-1">
+              <button onClick={() => setForwardModalOpen(false)} className="text-slate-400 hover:text-slate-700 p-1">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="space-y-3 text-xs text-slate-300">
+            <div className="space-y-3 text-xs text-slate-600">
               <p>
-                Dispute <strong className="text-white font-mono">{dossier.disputeCode}</strong> will appear in the{' '}
-                <strong className="text-sky-300">Dispute Cases</strong> tab of the Organizer Portal. Funds remain safely frozen in Escrow until you finalize the verdict.
+                Dispute <strong className="text-slate-900 font-mono">{dossier.disputeCode}</strong> will appear in the{' '}
+                <strong className="text-sky-700">Dispute Cases</strong> tab of the Organizer Portal. Funds remain safely frozen in Escrow until you finalize the verdict.
               </p>
               <div>
-                <label className="block text-slate-400 mb-1 font-semibold">Note to Organizer (optional):</label>
+                <label className="block text-slate-700 mb-1.5 font-semibold">Note to Organizer (optional):</label>
                 <textarea
                   value={forwardNote}
                   onChange={(e) => setForwardNote(e.target.value)}
                   rows={3}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-100 focus:outline-none focus:border-sky-400"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-xs text-slate-900 focus:outline-none focus:border-sky-500 focus:bg-white"
                   placeholder="e.g. Please verify gate scan logs for this ticket and assist the buyer if needed..."
                 />
               </div>
               {forwardError && (
-                <div className="p-2.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs">{forwardError}</div>
+                <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">{forwardError}</div>
               )}
             </div>
             <div className="flex items-center justify-end gap-3 pt-2">
               <button
                 disabled={isForwarding}
                 onClick={() => setForwardModalOpen(false)}
-                className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium"
+                className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 disabled={isForwarding}
                 onClick={handleForwardToOrganizer}
-                className="px-5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-bold text-white flex items-center gap-2"
+                className="px-5 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-xs font-bold text-white flex items-center gap-2 cursor-pointer"
               >
                 {isForwarding && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>Forward to Organizer</span>
@@ -662,18 +757,18 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
 
       {/* Verdict Confirmation Modal */}
       {verdictModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#0D111A] border border-slate-800 rounded-xl max-w-lg w-full p-6 space-y-4 shadow-2xl text-slate-100 animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl text-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 {verdictModal.decision === 'ResolveReleaseSeller' ? (
-                  <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600" />
                 ) : verdictModal.decision === 'Approve' ? (
-                  <ShieldCheck className="w-5 h-5 text-amber-400" />
+                  <ShieldCheck className="w-5 h-5 text-amber-600" />
                 ) : (
-                  <ShieldAlert className="w-5 h-5 text-rose-400" />
+                  <ShieldAlert className="w-5 h-5 text-rose-600" />
                 )}
-                <h3 className="font-bold text-base text-white">
+                <h3 className="font-bold text-base text-slate-900">
                   {verdictModal.decision === 'ResolveReleaseSeller'
                     ? 'Confirm Resolved & Release to Seller'
                     : verdictModal.decision === 'Approve'
@@ -681,60 +776,63 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
                       : 'Confirm Rejection & Release to Seller'}
                 </h3>
               </div>
-              <button
-                onClick={() => setVerdictModal(null)}
-                className="text-slate-400 hover:text-white p-1"
-              >
+              <button onClick={() => setVerdictModal(null)} className="text-slate-400 hover:text-slate-700 p-1">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="space-y-3 text-xs text-slate-300">
+            <div className="space-y-3 text-xs text-slate-600">
               <p>
-                Dispute Code: <strong className="text-white font-mono">{dossier.disputeCode}</strong>
+                Dispute Code: <strong className="text-slate-900 font-mono">{dossier.disputeCode}</strong>
               </p>
 
               {verdictModal.decision === 'Approve' ? (
-                <div className="overflow-hidden rounded-lg border border-slate-700 bg-slate-900/70">
+                <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
                   {dossier.disputedTicketCode && (
-                    <div className="flex items-center justify-between gap-4 border-b border-slate-700 px-3 py-2">
-                      <span className="text-slate-400">Ticket</span>
-                      <code className="text-right text-slate-100">{dossier.disputedTicketCode}</code>
+                    <div className="flex items-center justify-between gap-4 border-b border-slate-200 px-3.5 py-2.5">
+                      <span className="text-slate-500">Ticket</span>
+                      <code className="text-right text-slate-900 font-semibold">{dossier.disputedTicketCode}</code>
                     </div>
                   )}
-                  <div className="flex items-center justify-between gap-4 border-b border-slate-700 px-3 py-2">
-                    <span className="text-slate-400">Refund to buyer</span>
-                    <strong className="font-mono text-emerald-300">{formatAmount(dossier.buyerRefundAmount)}</strong>
+                  <div className="flex items-center justify-between gap-4 border-b border-slate-200 px-3.5 py-2.5">
+                    <span className="text-slate-500">Refund to buyer</span>
+                    <strong className="font-mono text-emerald-700">{formatAmount(dossier.buyerRefundAmount)}</strong>
                   </div>
-                  <div className="flex items-center justify-between gap-4 px-3 py-2">
-                    <span className="text-slate-400">Release to seller</span>
-                    <strong className="font-mono text-slate-100">{formatAmount(dossier.sellerPayoutAmount)}</strong>
+                  <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
+                    <span className="text-slate-500">Release to seller</span>
+                    <strong className="font-mono text-slate-900">{formatAmount(dossier.sellerPayoutAmount)}</strong>
                   </div>
-                  {!canApprove && <p className="px-3 pb-2 text-amber-300">Refund amounts could not be verified for this ticket.</p>}
+                  {!canApprove && (
+                    <p className="px-3.5 pb-2.5 text-amber-700 font-medium">
+                      Refund amounts could not be verified for this ticket.
+                    </p>
+                  )}
                 </div>
               ) : verdictModal.decision === 'ResolveReleaseSeller' ? (
-                <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-200">
+                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900">
                   Closes the dispute as <strong>Resolved</strong> (handled by organizer), displays your resolution note to the buyer, and releases Escrow payout to the seller.
                 </div>
               ) : (
-                <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300">
+                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900">
                   This command will reject the buyer claim and trigger Escrow payout release to the seller.
                 </div>
               )}
 
               <div>
-                <label className="block text-slate-400 mb-1 font-semibold">Admin / Moderator Resolution Note (shown to buyer):</label>
+                <label className="block text-slate-700 mb-1.5 font-semibold">
+                  Admin / Moderator Resolution Note (shown to buyer):
+                </label>
                 <textarea
                   value={adminReason}
                   onChange={(e) => setAdminReason(e.target.value)}
                   rows={3}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-100 focus:outline-none focus:border-[#FF5A36]"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-xs text-slate-900 focus:outline-none focus:border-[#FF5A36] focus:bg-white"
                   placeholder="Enter resolution note..."
                 />
               </div>
 
               {verdictError && (
-                <div className="p-2.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs">
+                <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">
                   {verdictError}
                 </div>
               )}
@@ -744,19 +842,19 @@ export const SideBySideDossierView: React.FC<SideBySideDossierViewProps> = ({ do
               <button
                 disabled={isSubmittingVerdict}
                 onClick={() => setVerdictModal(null)}
-                className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium"
+                className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 disabled={isSubmittingVerdict || (verdictModal.decision === 'Approve' && !canApprove)}
                 onClick={handleSubmitVerdict}
-                className={`px-5 py-2 rounded-lg text-xs font-bold text-white flex items-center gap-2 transition-all ${
+                className={`px-5 py-2 rounded-lg text-xs font-bold text-white flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50 ${
                   verdictModal.decision === 'ResolveReleaseSeller'
-                    ? 'bg-emerald-600 hover:bg-emerald-500'
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
                     : verdictModal.decision === 'Approve'
-                      ? 'bg-amber-600 hover:bg-amber-500'
-                      : 'bg-rose-600 hover:bg-rose-500'
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : 'bg-rose-600 hover:bg-rose-700'
                 }`}
               >
                 {isSubmittingVerdict && <Loader2 className="w-4 h-4 animate-spin" />}
