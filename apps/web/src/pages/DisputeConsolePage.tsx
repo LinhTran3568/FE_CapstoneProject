@@ -19,48 +19,43 @@ const PAGE_SIZE = 50;
 interface DisputeStats {
   total: number;
   open: number;
-  resolved: number;
+  resolvedPaySeller: number;
+  refunded: number;
   rejected: number;
 }
 
+type DisputeTabKey = 'OPEN' | 'RESOLVED_PAY_SELLER' | 'REFUNDED' | 'REJECTED' | 'ALL';
+
+const isResolvedPaySeller = (d: DisputeListItemDto) =>
+  d.status.toUpperCase() === 'RESOLVED' && d.resolution === 'ReleaseSeller';
+
+const isRefunded = (d: DisputeListItemDto) =>
+  d.status.toUpperCase() === 'RESOLVED' && d.resolution !== 'ReleaseSeller';
+
 export const DisputeConsolePage: React.FC = () => {
-  const [disputes, setDisputes] = useState<DisputeListItemDto[]>([]);
-  const [stats, setStats] = useState<DisputeStats>({
-    total: 0,
-    open: 0,
-    resolved: 0,
-    rejected: 0,
-  });
+  const [allDisputes, setAllDisputes] = useState<DisputeListItemDto[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
   // Filters & Search
-  const [statusFilter, setStatusFilter] = useState<string>('OPEN');
+  const [statusFilter, setStatusFilter] = useState<DisputeTabKey>('OPEN');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Selected dossier & Pagination
   const [selectedDisputeId, setSelectedDisputeId] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState<number>(1);
 
-  // Fetch disputes list and real-time status counts from backend API
+  // Fetch all disputes (filtered by searchQuery) so Resolved (Pay Seller) and Refunded are counted & filtered accurately
   const fetchDisputes = async () => {
     try {
       setLoading(true);
       setError(null);
-      const overview = await disputesApi.getDisputes(statusFilter, searchQuery);
-      
-      const items = overview?.items || [];
-      setDisputes(items);
-      setStats({
-        total: overview?.totalCount ?? items.length,
-        open: overview?.openCount ?? 0,
-        resolved: overview?.resolvedCount ?? 0,
-        rejected: overview?.rejectedCount ?? 0,
-      });
+      const overview = await disputesApi.getDisputes('ALL', searchQuery);
+      setAllDisputes(overview?.items || []);
     } catch (err: any) {
       console.error('Error fetching disputes:', err);
       setError(err.response?.data?.message || err.message || 'Unable to load disputes from the system.');
-      setDisputes([]);
+      setAllDisputes([]);
     } finally {
       setLoading(false);
     }
@@ -68,7 +63,43 @@ export const DisputeConsolePage: React.FC = () => {
 
   useEffect(() => {
     fetchDisputes();
-  }, [statusFilter]);
+  }, []);
+
+  const stats: DisputeStats = useMemo(() => {
+    let open = 0;
+    let resolvedPaySeller = 0;
+    let refunded = 0;
+    let rejected = 0;
+    for (const d of allDisputes) {
+      const st = d.status.toUpperCase();
+      if (st === 'OPEN') open++;
+      else if (isResolvedPaySeller(d)) resolvedPaySeller++;
+      else if (isRefunded(d)) refunded++;
+      else if (st === 'REJECTED') rejected++;
+    }
+    return {
+      total: allDisputes.length,
+      open,
+      resolvedPaySeller,
+      refunded,
+      rejected,
+    };
+  }, [allDisputes]);
+
+  const disputes = useMemo(() => {
+    switch (statusFilter) {
+      case 'OPEN':
+        return allDisputes.filter((d) => d.status.toUpperCase() === 'OPEN');
+      case 'RESOLVED_PAY_SELLER':
+        return allDisputes.filter(isResolvedPaySeller);
+      case 'REFUNDED':
+        return allDisputes.filter(isRefunded);
+      case 'REJECTED':
+        return allDisputes.filter((d) => d.status.toUpperCase() === 'REJECTED');
+      default:
+        return allDisputes;
+    }
+  }, [allDisputes, statusFilter]);
 
   // Reset to page 1 when search or status changes
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -141,14 +172,18 @@ export const DisputeConsolePage: React.FC = () => {
         </div>
 
         {/* Inline Quick Counters */}
-        <div className="flex items-center gap-2 font-mono text-xs">
+        <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
           <div className="px-2.5 py-1 rounded-lg bg-white border border-[#E5EAF0] flex items-center gap-1.5 shadow-2xs">
             <span className="text-[#667085]">Pending:</span>
             <span className="font-bold text-amber-600">{stats.open}</span>
           </div>
           <div className="px-2.5 py-1 rounded-lg bg-white border border-[#E5EAF0] flex items-center gap-1.5 shadow-2xs">
+            <span className="text-[#667085]">Resolved:</span>
+            <span className="font-bold text-emerald-600">{stats.resolvedPaySeller}</span>
+          </div>
+          <div className="px-2.5 py-1 rounded-lg bg-white border border-[#E5EAF0] flex items-center gap-1.5 shadow-2xs">
             <span className="text-[#667085]">Refunded:</span>
-            <span className="font-bold text-emerald-600">{stats.resolved}</span>
+            <span className="font-bold text-sky-600">{stats.refunded}</span>
           </div>
           <div className="px-2.5 py-1 rounded-lg bg-white border border-[#E5EAF0] flex items-center gap-1.5 shadow-2xs">
             <span className="text-[#667085]">Rejected:</span>
@@ -160,13 +195,14 @@ export const DisputeConsolePage: React.FC = () => {
       {/* ── Single Unified Toolbar ── */}
       <div className="bg-white border border-[#E5EAF0] rounded-xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
         {/* Status Filter Tabs */}
-        <div className="flex items-center gap-1 bg-[#F4F6F9] p-1 rounded-lg border border-[#E5EAF0]">
-          {[
+        <div className="flex flex-wrap items-center gap-1 bg-[#F4F6F9] p-1 rounded-lg border border-[#E5EAF0]">
+          {([
             { key: 'OPEN', label: 'Pending', count: stats.open },
-            { key: 'RESOLVED', label: 'Refunded', count: stats.resolved },
+            { key: 'RESOLVED_PAY_SELLER', label: 'Resolved', count: stats.resolvedPaySeller },
+            { key: 'REFUNDED', label: 'Refunded', count: stats.refunded },
             { key: 'REJECTED', label: 'Rejected', count: stats.rejected },
             { key: 'ALL', label: 'All', count: stats.total }
-          ].map((tab) => (
+          ] as { key: DisputeTabKey; label: string; count: number }[]).map((tab) => (
             <button
               key={tab.key}
               type="button"
