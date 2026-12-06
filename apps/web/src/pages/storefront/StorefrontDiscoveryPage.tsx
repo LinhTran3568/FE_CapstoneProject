@@ -96,8 +96,8 @@ export const StorefrontDiscoveryPage: React.FC = () => {
   const dateFilters = [
     { id: 'all', label: 'All' },
     { id: 'weekend', label: 'This Weekend' },
-    { id: 'apr2025', label: 'April 2025' },
-    { id: 'summer2025', label: 'Summer 2025' },
+    { id: 'apr2026', label: 'April 2026' },
+    { id: 'summer2026', label: 'Summer 2026' },
   ];
 
   const normalizeSearch = (str: string): string => {
@@ -157,13 +157,13 @@ export const StorefrontDiscoveryPage: React.FC = () => {
         e.dateDisplay.includes('Chủ Nhật') ||
         e.dateDisplay.includes('Thứ Sáu');
       if (!isWeekend) return false;
-    } else if (selectedDateFilter === 'apr2025') {
-      if (!e.dateDisplay.includes('/04/2025') && !e.dateDisplay.includes('Apr')) return false;
-    } else if (selectedDateFilter === 'summer2025') {
+    } else if (selectedDateFilter === 'apr2026') {
+      if (!e.dateDisplay.includes('/04/2026') && !e.dateDisplay.includes('Apr')) return false;
+    } else if (selectedDateFilter === 'summer2026') {
       const isSummer =
-        e.dateDisplay.includes('/05/2025') ||
-        e.dateDisplay.includes('/06/2025') ||
-        e.dateDisplay.includes('/07/2025') ||
+        e.dateDisplay.includes('/05/2026') ||
+        e.dateDisplay.includes('/06/2026') ||
+        e.dateDisplay.includes('/07/2026') ||
         e.dateDisplay.includes('May') ||
         e.dateDisplay.includes('Jun') ||
         e.dateDisplay.includes('Jul');
@@ -729,7 +729,7 @@ export const StorefrontDiscoveryPage: React.FC = () => {
                   <span className="text-[10px] text-[#4cd7f6] font-semibold">Gate Fast-track 01</span>
                 </div>
                 <h4 className="font-display font-bold text-sm text-white leading-snug">
-                  ANH TRAI SAY HI LIVE CONCERT 2025
+                  ANH TRAI SAY HI LIVE CONCERT 2026
                 </h4>
                 <div className="text-[11px] text-[#aa8984]">
                   Organizer: <strong className="text-white">VieON & Vie Channel</strong>

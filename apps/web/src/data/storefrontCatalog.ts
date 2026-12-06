@@ -68,7 +68,7 @@ export interface UpcomingConcertItem {
 export const STOREFRONT_EVENTS: StorefrontEvent[] = [
   {
     id: 'atsh-2026',
-    title: 'ANH TRAI SAY HI LIVE CONCERT 2025',
+    title: 'ANH TRAI SAY HI LIVE CONCERT 2026',
     tourName: 'THE GRAND ARENA WORLD TOUR',
     genre: 'pop',
     cityKey: 'hcm',
@@ -76,7 +76,7 @@ export const STOREFRONT_EVENTS: StorefrontEvent[] = [
     organizerId: 'e0000000-0000-0000-0000-000000000001',
     organizerName: 'VieON & Vie Channel',
     organizerBadge: 'Official Distributor',
-    dateDisplay: 'Saturday, Apr 19, 2025',
+    dateDisplay: 'Sunday, Apr 19, 2026',
     timeDisplay: '19:30 - 23:00',
     venueName: 'Military Zone 7 Stadium',
     venueAddress: '202 Hoang Van Thu, Ward 9, Phu Nhuan District, Ho Chi Minh City',

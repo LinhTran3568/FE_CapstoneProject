@@ -26,7 +26,7 @@ export const StorefrontEventDetailPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-3 mb-4">
             <div className="flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#ff5945]/20 text-[#ffb4a8] border border-[#ffb4a8]/25 text-xs">
               <span className="w-2 h-2 rounded-full bg-[#ff5945] animate-ping" />
-              <span className="font-bold uppercase tracking-wider">Live Concert 2025</span>
+              <span className="font-bold uppercase tracking-wider">Live Concert 2026</span>
             </div>
             <div className="flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#00a0bb]/20 text-[#4cd7f6] border border-[#4cd7f6]/20 text-xs">
               <span className="material-symbols-outlined text-[16px]">verified</span>

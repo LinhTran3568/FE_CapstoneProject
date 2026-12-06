@@ -242,7 +242,7 @@ export const StorefrontTicketSelectPage: React.FC = () => {
                   </li>
                   <li className="flex items-center gap-2">
                     <span className="material-symbols-outlined text-[16px] text-[#4cd7f6]">check_circle</span>
-                    <span>Limited Merch Box gift set + 2025 Lightstick</span>
+                    <span>Limited Merch Box gift set + 2026 Lightstick</span>
                   </li>
                 </ul>
 
