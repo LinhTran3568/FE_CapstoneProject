@@ -185,7 +185,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         return result.value;
       });
       const [first, ...rest] = lines;
-      const telemetry = await antiBotSdk.collect({ nonce: first.session.nonce });
+      const telemetry = await antiBotSdk.collect({ nonce: first.session.nonce }).catch(() => {
+        throw new OrganizerCheckoutError(400, 'CheckoutContextMissing', 'Couldn’t start checkout. Please try again.');
+      });
       for (const { session } of lines) {
         if (session.nonce) consumedNoncesRef.current.add(session.nonce);
       }

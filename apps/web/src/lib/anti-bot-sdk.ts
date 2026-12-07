@@ -473,7 +473,21 @@ export const antiBotSdk = {
 
   /** Đóng gói telemetry cho một request checkout. Hỗ trợ One-Time Cryptographic Nonce từ Server hoặc tự sinh (US-13.2.3). */
   async collect(options?: { nonce?: string }): Promise<ClientTelemetry> {
-    fingerprintPromise ??= computeFingerprint();
+    fingerprintPromise ??= (async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const fingerprint = await computeFingerprint();
+          if (fingerprint.trim()) return fingerprint;
+        } catch (error) {
+          if (attempt === 1) throw error;
+        }
+      }
+      throw new Error('Device identification unavailable');
+    })().catch(error => {
+      fingerprintPromise = null;
+      throw error;
+    });
+    const fingerprint = await fingerprintPromise;
     const stdDev = computeIntervalStdDev(actionTimestamps);
     const gpu = extractWebGlGpuInfo();
     const proto = inspectWebdriverPrototype();
@@ -504,7 +518,7 @@ export const antiBotSdk = {
       webgl_renderer: gpu.webgl_renderer,
       webgl_vendor: gpu.webgl_vendor,
       ...(stdDev !== undefined && { action_interval_std_dev: stdDev }),
-      device_fingerprint: await fingerprintPromise,
+      device_fingerprint: fingerprint,
       nonce: effectiveNonce,
       client_timestamp: Date.now() + serverClockOffsetMs,
       client_user_agent: clientUserAgent,

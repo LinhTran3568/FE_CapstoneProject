@@ -106,6 +106,32 @@ async function clickText(page, text) {
 }
 const challenge = { status: 403, body: { challengeRequired: true, preferredProvider: 'recaptcha' } };
 try {
+  for (const failures of [1, 2]) {
+    const page = await openStore([{}]);
+    await openForm(page, failures === 2);
+    await page.evaluate(failures => {
+      const digest = crypto.subtle.digest.bind(crypto.subtle);
+      window.fixture.digestCalls = 0;
+      crypto.subtle.digest = (...args) => {
+        if (++window.fixture.digestCalls <= failures) return Promise.reject(new Error('Temporary digest failure'));
+        return digest(...args);
+      };
+    }, failures);
+    await page.click(ui.confirmButton);
+    if (failures === 2) {
+      await page.waitForFunction(() => document.body.innerText.includes('Please try again.'));
+      assert.equal(await page.evaluate(() => window.fixture.posts.length), 0);
+      assert.equal(await page.$eval(ui.emailInput, el => el.value), 'buyer@example.invalid');
+      await new Promise(resolve => setTimeout(resolve, 650));
+      await page.click(ui.confirmButton);
+    }
+    await page.waitForSelector('#btn-goto-marketplace-modal');
+    const posts = await page.evaluate(() => window.fixture.posts);
+    assert.equal(posts.length, 1);
+    assert.match(posts[0].telemetry.device_fingerprint, /^[0-9a-f]{32}$/);
+    await page.close();
+  }
+  console.log('PASS automatic fingerprint recovery and retry in the same cart');
   const cart = await openStore([{}, {}], true);
   await openForm(cart, true);
   await cart.click('[aria-label="Close checkout"]');

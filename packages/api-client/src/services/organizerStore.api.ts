@@ -77,12 +77,12 @@ export const getOrganizerApiBase = (): string => {
     const coreApiBase = getApiBaseUrl();
     if (coreApiBase) {
       const parsed = new URL(coreApiBase);
-      const port = getOrganizerPort();
+      const port = getOrganizerPortFromEnv();
       return `${parsed.protocol}//${parsed.hostname}:${port}${ORGANIZER_API_PATH}`;
     }
   } catch {}
 
-  const port = getOrganizerPort();
+  const port = getOrganizerPortFromEnv();
   return `http://localhost:${port}${ORGANIZER_API_PATH}`;
 };
 
@@ -91,24 +91,24 @@ async function fetchWithOrganizerFallback(
   options?: RequestInit
 ): Promise<Response> {
   const base = getOrganizerApiBase();
-  const url = `${base}${path}`;
+  const gatewayPort = getOrganizerPortFromEnv();
+  const readOnly = !options?.method || options.method.toUpperCase() === 'GET';
+  const address = base + path;
+  if (!readOnly || !/^https?:\/\//i.test(base)) return fetch(address, options);
+  const url = new URL(address);
+  const fallbackPort = getMockOrganizerPort();
+  if (url.port !== String(gatewayPort) || gatewayPort === fallbackPort) return fetch(address, options);
 
+  const firstPort = activePortOverride ?? gatewayPort;
+  url.port = String(firstPort);
   try {
-    return await fetch(url, options);
-  } catch (err: any) {
-    const primaryPort = getOrganizerPortFromEnv();
-    const fallbackPort = getMockOrganizerPort();
-    if (base.includes(`:${primaryPort}`) && primaryPort !== fallbackPort) {
-      const fallbackBase = base.replace(`:${primaryPort}`, `:${fallbackPort}`);
-      console.log(`[organizerStoreApi] Port :${primaryPort} unreachable. Falling back to :${fallbackPort}...`);
-      const response = await fetch(`${fallbackBase}${path}`, options);
-      activePortOverride = fallbackPort;
-      if (customOrganizerApiBase && customOrganizerApiBase.includes(`:${primaryPort}`)) {
-        customOrganizerApiBase = customOrganizerApiBase.replace(`:${primaryPort}`, `:${fallbackPort}`);
-      }
-      return response;
-    }
-    throw err;
+    return await fetch(url.toString(), options);
+  } catch {
+    const nextPort = firstPort === gatewayPort ? fallbackPort : gatewayPort;
+    url.port = String(nextPort);
+    const response = await fetch(url.toString(), options);
+    if (response.ok) activePortOverride = nextPort === gatewayPort ? null : nextPort;
+    return response;
   }
 }
 
@@ -328,6 +328,8 @@ async function readCheckoutError(response: Response): Promise<OrganizerCheckoutE
     const mode = body.preferredProvider ?? body.challengeMode;
     provider = mode === 'turnstile' || mode === 'sequential' ? mode : 'recaptcha';
     message = 'Please complete verification.';
+  } else if (code === 'CheckoutContextMissing') {
+    message = 'Couldn’t start checkout. Please try again.';
   } else if (code === 'RefreshLimitExceeded') {
     message = 'Your checkout session has ended. Start again to continue.';
   } else if (code === 'ChallengeTokenInvalid' || code === 'ChallengeTokenReplayed') {
@@ -407,7 +409,7 @@ export const organizerStoreApi = {
   },
 
   getCheckoutSession: async (tierId: string): Promise<SessionTokenResponse> => {
-    const res = await fetchWithOrganizerFallback(`/orders/session?tierId=${encodeURIComponent(tierId)}`, {
+    const res = await fetch(getOrganizerApiBase() + `/orders/session?tierId=${encodeURIComponent(tierId)}`, {
       cache: 'no-store',
       headers: { Accept: 'application/json' },
     });
@@ -420,7 +422,7 @@ export const organizerStoreApi = {
       return organizerStoreApi.getCheckoutSession(tierId);
     }
     const query = `tierId=${encodeURIComponent(tierId)}&previousToken=${encodeURIComponent(previousToken)}`;
-    const res = await fetchWithOrganizerFallback(`/orders/session/refresh?${query}`, {
+    const res = await fetch(getOrganizerApiBase() + `/orders/session/refresh?${query}`, {
       cache: 'no-store',
       headers: { Accept: 'application/json' },
     });
