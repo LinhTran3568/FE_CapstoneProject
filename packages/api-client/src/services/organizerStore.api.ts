@@ -297,6 +297,55 @@ export interface UpdateEventMediaPayload {
   stageLayoutUrl?: string;
 }
 
+export type CheckoutChallengeProvider = 'turnstile' | 'recaptcha' | 'sequential';
+
+export class OrganizerCheckoutError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+    message: string,
+    public readonly retryAfterSeconds?: number,
+    public readonly challengeProvider?: CheckoutChallengeProvider,
+    public readonly isHardCutoff = false,
+  ) {
+    super(message);
+  }
+}
+
+async function readCheckoutError(response: Response): Promise<OrganizerCheckoutError> {
+  const body = await response.json().catch(() => null);
+  const status = response.status;
+  const code = typeof body?.code === 'string' ? body.code : '';
+  const header = response.headers.get('Retry-After')?.trim();
+  let seconds = Number(body?.retryAfterSeconds ?? body?.cooldownSeconds ?? body?.retryAfter);
+  if (header) {
+    seconds = /^\d+$/.test(header) ? Number(header) : Math.ceil((Date.parse(header) - Date.now()) / 1000);
+  }
+  const wait = Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : undefined;
+  let provider: CheckoutChallengeProvider | undefined;
+  let message = 'Couldn’t complete your order. Please try again.';
+  if (status === 403 && (body?.challengeRequired || body?.decision === 'Challenge')) {
+    const mode = body.preferredProvider ?? body.challengeMode;
+    provider = mode === 'turnstile' || mode === 'sequential' ? mode : 'recaptcha';
+    message = 'Please complete verification.';
+  } else if (code === 'RefreshLimitExceeded') {
+    message = 'Your checkout session has ended. Start again to continue.';
+  } else if (code === 'ChallengeTokenInvalid' || code === 'ChallengeTokenReplayed') {
+    message = 'Verification wasn’t accepted. Please try again.';
+  } else if (code === 'ReplayBlocked' || code === 'REPLAY') {
+    message = 'This request was already submitted. Check your tickets before trying again.';
+  } else if (status === 409 && typeof body?.available === 'number') {
+    message = 'There aren’t enough tickets left. Please update your selection.';
+  } else if (status === 503) {
+    message = 'The service is temporarily unavailable. Please try again.';
+  } else if (status === 403 || status === 429) {
+    message = 'Checkout is temporarily unavailable. Please try again later.';
+  } else if (status === 404) {
+    message = 'Tickets are currently unavailable. Please check your selection.';
+  }
+  return new OrganizerCheckoutError(status, code, message, wait, provider, body?.isHardCutoff === true);
+}
+
 export const organizerStoreApi = {
   createSession: async (tierId: string): Promise<SessionTokenResponse> => {
     return organizerStoreApi.getCheckoutSession(tierId);
@@ -318,6 +367,7 @@ export const organizerStoreApi = {
 
     try {
       const directRes = await fetchWithOrganizerFallback(`/events/${encodeURIComponent(targetSlug)}/tiers`, {
+        cache: 'no-store',
         headers: { Accept: 'application/json' },
       });
       if (directRes.ok) {
@@ -341,6 +391,7 @@ export const organizerStoreApi = {
         if (matched?.externalEventId) {
           dynamicSlugCache.set(key, matched.externalEventId);
           const matchedRes = await fetchWithOrganizerFallback(`/events/${encodeURIComponent(matched.externalEventId)}/tiers`, {
+            cache: 'no-store',
             headers: { Accept: 'application/json' },
           });
           if (matchedRes.ok) {
@@ -357,11 +408,10 @@ export const organizerStoreApi = {
 
   getCheckoutSession: async (tierId: string): Promise<SessionTokenResponse> => {
     const res = await fetchWithOrganizerFallback(`/orders/session?tierId=${encodeURIComponent(tierId)}`, {
+      cache: 'no-store',
       headers: { Accept: 'application/json' },
     });
-    if (!res.ok) {
-      throw new Error(`Unable to obtain checkout session for tier ${tierId} (HTTP ${res.status})`);
-    }
+    if (!res.ok) throw await readCheckoutError(res);
     return res.json();
   },
 
@@ -371,105 +421,23 @@ export const organizerStoreApi = {
     }
     const query = `tierId=${encodeURIComponent(tierId)}&previousToken=${encodeURIComponent(previousToken)}`;
     const res = await fetchWithOrganizerFallback(`/orders/session/refresh?${query}`, {
+      cache: 'no-store',
       headers: { Accept: 'application/json' },
     });
-    if (res.status === 404) {
-      return organizerStoreApi.getCheckoutSession(tierId);
-    }
-    if (!res.ok) {
-      let errMsg = `Unable to refresh checkout session for tier ${tierId} (HTTP ${res.status})`;
-      try {
-        const body = await res.json();
-        if (body?.message) errMsg = body.message;
-      } catch {}
-      const err = new Error(errMsg);
-      Object.assign(err, { status: res.status });
-      throw err;
-    }
+    if (res.status === 404) return organizerStoreApi.getCheckoutSession(tierId);
+    if (!res.ok) throw await readCheckoutError(res);
     return res.json();
   },
 
   checkout: async (request: OrganizerCheckoutRequest): Promise<OrganizerCheckoutResponse> => {
-    const path = request.additionalItems?.length ? "/orders/checkout/cart" : "/orders/checkout";
-    const sendCheckout = request.additionalItems?.length
-      ? (route: string, init: RequestInit) => fetch(getOrganizerApiBase() + route, init)
-      : fetchWithOrganizerFallback;
-    const res = await sendCheckout(path, {
+    const path = request.additionalItems?.length ? '/orders/checkout/cart' : '/orders/checkout';
+    // A lost response can follow a committed order. Send each checkout exactly once.
+    const res = await fetch(getOrganizerApiBase() + path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(request),
     });
-
-    if (!res.ok) {
-      let errMsg = res.status === 404 && request.additionalItems?.length
-        ? "The organizer service needs an update to check out multiple ticket tiers together."
-        : `Organizer checkout failed (HTTP ${res.status})`;
-      let errorJson: Record<string, any> | null = null;
-      try {
-        errorJson = await res.json();
-      } catch {}
-
-      if (errorJson) {
-        if (res.status === 409 && errorJson.code) {
-          if (errorJson.code === 'CLOCK_SKEW') {
-            errMsg = 'Thời gian phiên gửi đơn bị lệch hoặc quá hạn. Hệ thống đã làm mới phiên, vui lòng bấm xác nhận lại.';
-          } else if (errorJson.code === 'REPLAY') {
-            errMsg = 'Mã giao dịch vừa được gửi. Hệ thống đã làm mới mã phiên, vui lòng thử lại.';
-          } else {
-            errMsg = errorJson.message || 'Phiên đặt vé đã hết hạn. Hệ thống đã tự động làm mới, vui lòng thử lại.';
-          }
-          const conflictErr = new Error(errMsg);
-          Object.assign(conflictErr, { code: errorJson.code, status: 409 });
-          throw conflictErr;
-        } else if (res.status === 403 && (errorJson.challengeRequired || errorJson.decision === 'Challenge')) {
-          const challengeErr = new Error('CHALLENGE_REQUIRED');
-          Object.assign(challengeErr, {
-            challengeRequired: true,
-            preferredProvider: errorJson.preferredProvider || errorJson.challengeMode || 'recaptcha',
-            riskScore: errorJson.riskScore,
-          });
-          throw challengeErr;
-        } else if (res.status === 429) {
-          const retryHeader = res.headers.get('Retry-After');
-          const retrySec = retryHeader ? parseInt(retryHeader, 10) : (errorJson.retryAfterSeconds || errorJson.cooldownSeconds || 15);
-          const blockErr = new Error(errorJson.message || `Tạm thời khóa thử lại. Vui lòng chờ ${retrySec}s.`);
-          Object.assign(blockErr, {
-            status: 429,
-            retryAfterSeconds: retrySec,
-            violationScore: errorJson.violationScore,
-            isHardCutoff: errorJson.isHardCutoff,
-          });
-          throw blockErr;
-        } else if (res.status === 503) {
-          const retryHeader = res.headers.get('Retry-After');
-          const retrySec = retryHeader ? parseInt(retryHeader, 10) : (errorJson?.retryAfter || errorJson?.retryAfterSeconds || 3);
-          const serviceErr = new Error(errorJson?.message || `Hệ thống đang tạm thời bận. Vui lòng thử lại sau ${retrySec}s.`);
-          Object.assign(serviceErr, {
-            status: 503,
-            code: errorJson?.code || 'ServiceUnavailable',
-            retryAfterSeconds: retrySec,
-          });
-          throw serviceErr;
-        } else if (errorJson.message) {
-          if (res.status === 409) {
-            errMsg = `Ticket tier is sold out or has insufficient inventory (Remaining: ${errorJson.available ?? 0})`;
-          } else if (res.status === 404) {
-            errMsg = 'Ticket tier not found in organizer inventory.';
-          } else if (res.status === 503) {
-            errMsg = 'Organizer service is temporarily busy. Please retry shortly.';
-          } else {
-            errMsg = errorJson.message;
-          }
-        } else if (errorJson.errors && typeof errorJson.errors === 'object') {
-          const detailMsgs = Object.values(errorJson.errors).flat().join(', ');
-          errMsg = detailMsgs || errorJson.title || errMsg;
-        } else if (errorJson.title) {
-          errMsg = errorJson.title;
-        }
-      }
-      throw new Error(errMsg);
-    }
-
+    if (!res.ok) throw await readCheckoutError(res);
     return res.json();
   },
 

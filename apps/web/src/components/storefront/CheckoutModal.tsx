@@ -18,6 +18,8 @@ export interface SelectedTierItem {
 export interface CheckoutModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onComplete: () => void;
+  onRestartSession: () => void;
   event: StorefrontEvent;
   selectedItems: SelectedTierItem[];
   grandTotal: number;
@@ -38,7 +40,7 @@ interface OrderResultData {
   createdAt: string;
 }
 
-import { organizerStoreApi, SessionTokenResponse } from '@ticketshield/api-client';
+import { organizerStoreApi, OrganizerCheckoutError, type CheckoutChallengeProvider, type SessionTokenResponse } from '@ticketshield/api-client';
 import { antiBotSdk } from '../../lib/anti-bot-sdk';
 import { ChallengeModal } from './ChallengeModal';
 
@@ -54,6 +56,8 @@ const isSessionValid = (session?: SessionTokenResponse): boolean => {
 export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   isOpen,
   onClose,
+  onComplete,
+  onRestartSession,
   event,
   selectedItems,
   grandTotal,
@@ -84,32 +88,24 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   // Track nonces submitted to Backend to eliminate ReplayGuard (409) race conditions (SCRUM-247)
   const consumedNoncesRef = useRef<Set<string>>(new Set());
-  const forceRefreshRef = useRef<boolean>(false);
   const lastSubmitTimeRef = useRef<number>(0);
   const isSubmittingRef = useRef<boolean>(false);
 
-  // Challenge State (Google reCAPTCHA v2 / Cloudflare Turnstile / Sequential)
-  const [challengeOpen, setChallengeOpen] = useState(false);
-  const [preferredChallengeProvider, setPreferredChallengeProvider] = useState<'turnstile' | 'recaptcha' | 'sequential'>('recaptcha');
-  const [challengeFailCount, setChallengeFailCount] = useState<number>(0);
-  const [blockCooldownSeconds, setBlockCooldownSeconds] = useState<number>(0);
-
-  // Cooldown timer tick down (SCRUM-403 Anti-bot BLOCK rate limit)
-  useEffect(() => {
-    if (blockCooldownSeconds <= 0) return;
-    const interval = setInterval(() => {
-      setBlockCooldownSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [blockCooldownSeconds]);
+  const [activeChallenge, setActiveChallenge] = useState<CheckoutChallengeProvider | null>(null);
+  const [restartRequired, setRestartRequired] = useState(false);
+  const [retryAt, setRetryAt] = useState(0);
+  const [now, setNow] = useState(Date.now);
+  const retrySeconds = Math.max(0, Math.ceil((retryAt - now) / 1000));
 
   useEffect(() => {
-    if (!isOpen) {
-      setChallengeOpen(false);
-      setBlockCooldownSeconds(0);
-    }
-  }, [isOpen]);
-
+    if (!retryAt) return;
+    const timer = window.setInterval(() => {
+      const time = Date.now();
+      setNow(time);
+      if (time >= retryAt) setRetryAt(0);
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [retryAt]);
   if (!isOpen) return null;
 
   // Validation logic
@@ -146,8 +142,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   };
 
   // Handle Checkout & Claim Existing Tickets from Event Organizer
-  const performCheckout = async (challengeToken?: string, challengeProvider?: 'turnstile' | 'recaptcha' | 'sequential') => {
-    if (isSubmittingRef.current) return;
+  const performCheckout = async (challengeToken?: string, challengeProvider?: CheckoutChallengeProvider) => {
+    if (isSubmittingRef.current || Date.now() < retryAt || restartRequired) return;
     isSubmittingRef.current = true;
     setApiError(null);
     setIsSubmitting(true);
@@ -161,38 +157,38 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       if (selectedItems.length === 0) throw new Error('Please select a ticket tier.');
 
       // Resolve valid, unconsumed session token for each selected tier (SCRUM-247, US-13.2.3)
-      const shouldForce = forceRefreshRef.current;
-      const lines = await Promise.all(
+      const results = await Promise.allSettled(
         selectedItems.map(async (item) => {
           let session = sessionTokens[item.tier.id];
           const isConsumed = session?.nonce ? consumedNoncesRef.current.has(session.nonce) : false;
           const isStale = !isSessionValid(session);
-          const needsFresh = !session || isConsumed || isStale || Boolean(challengeToken) || shouldForce;
+          const needsFresh = isConsumed || isStale || Boolean(challengeToken);
 
           // Procure or refresh session preserving original SessionStart across Challenge/retry
           if (needsFresh) {
-            if (session?.sessionToken && !isStale && (isConsumed || Boolean(challengeToken) || shouldForce)) {
+            // The gateway preserves SessionStart if the previous token is still valid,
+            // including tokens inside the client's pre-expiry buffer.
+            if (session?.sessionToken) {
               session = await organizerStoreApi.refreshCheckoutSession(item.tier.id, session.sessionToken);
             } else {
               session = await organizerStoreApi.createSession(item.tier.id);
             }
+            if (!isSessionValid(session)) throw new Error('Checkout session unavailable');
             antiBotSdk.setServerClock(session.issuedAtUtc);
             onUpdateSessionToken?.(item.tier.id, session);
           }
           return { tierId: item.tier.id, quantity: item.quantity, session };
         })
       );
-      forceRefreshRef.current = false;
-
-      const [first, ...rest] = lines;
-
-      // Mark all participating nonces as consumed BEFORE sending to eliminate race conditions
-      if (first.session.nonce) consumedNoncesRef.current.add(first.session.nonce);
-      rest.forEach((r) => {
-        if (r.session.nonce) consumedNoncesRef.current.add(r.session.nonce);
+      const lines = results.map(result => {
+        if (result.status === 'rejected') throw result.reason;
+        return result.value;
       });
-
+      const [first, ...rest] = lines;
       const telemetry = await antiBotSdk.collect({ nonce: first.session.nonce });
+      for (const { session } of lines) {
+        if (session.nonce) consumedNoncesRef.current.add(session.nonce);
+      }
 
       const checkoutRes = await organizerStoreApi.checkout({
         tierId: first.tierId,
@@ -236,6 +232,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       if (!checkoutRes.orderId || !issuedTickets.length) {
         throw new Error('Could not retrieve official tickets from the organizer system.');
       }
+      setActiveChallenge(null);
       setOrderResult({
         orderId: checkoutRes.orderId,
         eventName: event.title,
@@ -247,40 +244,27 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         createdAt: timestamp,
       });
     } catch (err: unknown) {
-      // HTTP 503 Infrastructure unavailable: Preserve session & nonce, do not force refresh
-      if (err && typeof err === 'object' && ('status' in err && (err as { status: number }).status === 503)) {
-        forceRefreshRef.current = false;
-        const retrySec = (err as { retryAfterSeconds?: number }).retryAfterSeconds || 3;
-        setApiError(`The system is temporarily busy. Please try again in ${retrySec} seconds.`);
-        return;
-      }
-
-      // Mark sessions for fresh procurement on next attempt to avoid burned nonce 409
-      forceRefreshRef.current = true;
-      // Tier 2: Challenge Required -> Open Google reCAPTCHA / Cloudflare Turnstile modal
-      if (
-        err &&
-        typeof err === 'object' &&
-        ('challengeRequired' in err || (err as Error).message === 'CHALLENGE_REQUIRED')
-      ) {
-        if (challengeToken) {
-          setApiError('The organizer requested verification again. Please retry checkout.');
+      if (err instanceof OrganizerCheckoutError) {
+        if (err.retryAfterSeconds) {
+          const time = Date.now();
+          setNow(time);
+          setRetryAt(time + err.retryAfterSeconds * 1000);
+        }
+        if (err.challengeProvider) {
+          setActiveChallenge(err.challengeProvider);
+          if (challengeToken) setApiError('Please complete verification again.');
           return;
         }
-        const prov = (err as { preferredProvider?: 'turnstile' | 'recaptcha' | 'sequential' }).preferredProvider || 'recaptcha';
-        setPreferredChallengeProvider(prov);
-        setChallengeOpen(true);
-        return;
+        if (err.code === 'RefreshLimitExceeded') setRestartRequired(true);
+        const canRetryVerification = err.code === 'ChallengeTokenInvalid'
+          || err.code === 'ChallengeTokenReplayed' || err.status === 503
+          || (err.status === 429 && err.code !== 'RefreshLimitExceeded' && !!err.retryAfterSeconds);
+        if (err.isHardCutoff || !canRetryVerification) setActiveChallenge(null);
+        setApiError(err.message);
+      } else {
+        setActiveChallenge(null);
+        setApiError('Couldn’t confirm your order. Check your tickets before trying again.');
       }
-
-      if (err && typeof err === 'object' && ('status' in err && (err as { status: number }).status === 429)) {
-        const cd = (err as { retryAfterSeconds?: number }).retryAfterSeconds || 15;
-        setBlockCooldownSeconds(cd);
-      }
-
-      const errMsg = err instanceof Error ? err.message : 'System error during checkout.';
-      setApiError(errMsg);
-      return;
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
@@ -290,21 +274,23 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const handleSubmitCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
     const now = Date.now();
-    if (isSubmittingRef.current || now - lastSubmitTimeRef.current < 600 || isSubmitting || blockCooldownSeconds > 0) {
-      return; // Synchronous mutex + 600ms debounce prevents duplicate Nonce requests
+    if (isSubmittingRef.current || now - lastSubmitTimeRef.current < 600 || isSubmitting || now < retryAt) return;
+    if (restartRequired) {
+      onRestartSession();
+      consumedNoncesRef.current.clear();
+      setRestartRequired(false);
+      setApiError(null);
+      return;
     }
     lastSubmitTimeRef.current = now;
     if (!validateForm()) return;
     await performCheckout();
   };
 
-  const handleChallengeSuccess = async (token: string, provider: 'turnstile' | 'recaptcha' | 'sequential') => {
-    if (isSubmittingRef.current) return;
-    setChallengeOpen(false);
-    setChallengeFailCount(0); // Reset failure count upon challenge pass
-    await performCheckout(token, provider);
+  const closeForm = () => {
+    if (!restartRequired) setApiError(null);
+    onClose();
   };
-
   const handleCopyCode = (code: string) => {
     navigator.clipboard.writeText(code);
     setCopiedCode(code);
@@ -318,10 +304,28 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     setBuyerPhone('');
     setAgreedTerms(false);
     setErrors({});
-    setChallengeFailCount(0);
+    setApiError(null);
+    setCopiedCode(null);
+    setRetryAt(0);
+    lastSubmitTimeRef.current = 0;
     consumedNoncesRef.current.clear();
-    onClose();
+    onComplete();
   };
+
+  if (activeChallenge) {
+    return (
+      <ChallengeModal
+        key={activeChallenge}
+        provider={activeChallenge}
+        isSubmitting={isSubmitting}
+        retrySeconds={retrySeconds}
+        serverError={apiError}
+        onRetry={() => setApiError(null)}
+        onClose={() => { setActiveChallenge(null); setApiError(null); }}
+        onSuccess={performCheckout}
+      />
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
@@ -337,7 +341,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           <button
             type="button"
             disabled={isSubmitting}
-            onClick={orderResult ? handleReset : onClose}
+            aria-label="Close checkout"
+            onClick={orderResult ? handleReset : closeForm}
             className="w-8 h-8 rounded-lg bg-[#282a32] hover:bg-[#33343d] text-[#aa8984] hover:text-white flex items-center justify-center transition-colors disabled:opacity-30"
           >
             <span className="material-symbols-outlined text-[18px]">close</span>
@@ -485,7 +490,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               <div className="pt-3 flex flex-col sm:flex-row gap-3">
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={closeForm}
                   className="w-full sm:w-1/3 py-3 rounded-xl bg-[#282a32] hover:bg-[#33343d] text-white text-xs font-semibold transition-all text-center cursor-pointer"
                 >
                   Back
@@ -493,7 +498,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 <button
                   type="submit"
                   id="btn-confirm-checkout"
-                  disabled={isSubmitting || blockCooldownSeconds > 0}
+                  disabled={isSubmitting || retrySeconds > 0}
                   className="w-full sm:w-2/3 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-50"
                 >
                   {isSubmitting ? (
@@ -501,15 +506,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       <span className="material-symbols-outlined text-[18px] animate-spin">refresh</span>
                       <span>Processing order & issuing tickets...</span>
                     </>
-                  ) : blockCooldownSeconds > 0 ? (
+                  ) : retrySeconds > 0 ? (
                     <>
                       <span className="material-symbols-outlined text-[18px] animate-pulse">timer</span>
-                      <span>Retry locked ({blockCooldownSeconds}s)</span>
+                      <span>Try again in {retrySeconds}s</span>
                     </>
                   ) : (
                     <>
                       <span className="material-symbols-outlined text-[18px]">bolt</span>
-                      <span>Confirm & Complete Order</span>
+                      <span>{restartRequired ? 'Start again' : 'Confirm & Complete Order'}</span>
                     </>
                   )}
                 </button>
@@ -646,17 +651,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         </div>
       </div>
 
-      {/* Tier 2 Anti-Bot Verification Challenge Modal (Cloudflare Turnstile & Google reCAPTCHA) */}
-      {challengeOpen && (
-        <ChallengeModal
-          isOpen
-          onClose={() => setChallengeOpen(false)}
-          onSuccess={handleChallengeSuccess}
-          initialProvider={preferredChallengeProvider}
-          failCount={challengeFailCount}
-          onFail={(cnt) => setChallengeFailCount(cnt)}
-        />
-      )}
     </div>
   );
 };

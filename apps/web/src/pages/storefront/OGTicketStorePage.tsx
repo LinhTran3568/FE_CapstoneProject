@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { StorefrontLayout } from '../../components/storefront/layout/StorefrontLayout';
 import { StageLayoutModal } from '../../components/storefront/StageLayoutModal';
@@ -59,6 +59,7 @@ export const OGTicketStorePage: React.FC = () => {
   const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState<boolean>(false);
   const [alertNotice, setAlertNotice] = useState<string | null>(null);
   const [sessionTokens, setSessionTokens] = useState<Record<string, SessionTokenResponse>>({});
+  const purchaseGeneration = useRef(0);
 
   // US-8.1: Client Telemetry SDK đo nhịp bấm ngay từ lúc mở trang chọn vé
   useEffect(() => {
@@ -68,11 +69,12 @@ export const OGTicketStorePage: React.FC = () => {
 
   // US-8.1: Lấy session token cho từng hạng vé của BTC khi mở trang (đo time_to_checkout).
   // Token đã có thì giữ nguyên, bấm "làm mới" không đặt lại mốc thời gian.
-  const fetchCheckoutSessions = useCallback(async (backendTiers: OrganizerBackendTier[]) => {
+  const fetchCheckoutSessions = useCallback(async (backendTiers: OrganizerBackendTier[], generation: number) => {
     const results = await Promise.allSettled(
       backendTiers.map((t) => organizerStoreApi.getCheckoutSession(t.id))
     );
 
+    if (generation !== purchaseGeneration.current) return;
     const fetched: Record<string, SessionTokenResponse> = {};
     results.forEach((result, i) => {
       if (result.status === 'fulfilled') {
@@ -84,7 +86,7 @@ export const OGTicketStorePage: React.FC = () => {
     if (first) {
       antiBotSdk.setServerClock(first.issuedAtUtc);
     }
-    setSessionTokens((prev) => ({ ...prev, ...fetched }));
+    setSessionTokens((prev) => ({ ...fetched, ...prev }));
   }, []);
 
   // Callback đồng bộ session token mới vào state trang khi CheckoutModal cấp phát hoặc làm mới token (US-8.1, US-13.2.3)
@@ -96,10 +98,12 @@ export const OGTicketStorePage: React.FC = () => {
   }, []);
 
   // 3. Connect to Ban Tổ Chức API (GET /api/organizer/events/{id}/tiers)
-  const fetchBackendTiers = useCallback(async () => {
+  const fetchBackendTiers = useCallback(async (startSessions = false) => {
+    const generation = purchaseGeneration.current;
     setIsBackendLoading(true);
     try {
       const liveTiers = await organizerStoreApi.getEventTiers(event.id);
+      if (generation !== purchaseGeneration.current) return;
       if (Array.isArray(liveTiers) && liveTiers.length > 0) {
         // Non-destructive merge: update matched tiers and keep other catalog tiers intact
         setTiers((prev) => {
@@ -162,7 +166,7 @@ export const OGTicketStorePage: React.FC = () => {
           return updated;
         });
 
-        void fetchCheckoutSessions(liveTiers);
+        if (startSessions) void fetchCheckoutSessions(liveTiers, generation);
         setBackendStatus('connected');
         setLastSyncedTime(new Date().toLocaleTimeString('en-US'));
         setAlertNotice('Updated real-time ticket availability from Organizer');
@@ -171,15 +175,28 @@ export const OGTicketStorePage: React.FC = () => {
       }
       setBackendStatus('offline');
     } catch {
-      setBackendStatus('offline');
+      if (generation === purchaseGeneration.current) setBackendStatus('offline');
     } finally {
-      setIsBackendLoading(false);
+      if (generation === purchaseGeneration.current) setIsBackendLoading(false);
     }
   }, [event.id, fetchCheckoutSessions]);
 
   useEffect(() => {
-    fetchBackendTiers();
+    void fetchBackendTiers(true);
+    return () => { purchaseGeneration.current += 1; };
   }, [fetchBackendTiers]);
+
+  const startNewPurchase = () => {
+    purchaseGeneration.current += 1;
+    setSessionTokens({});
+    void fetchBackendTiers(true);
+  };
+
+  const completePurchase = () => {
+    setIsCheckoutModalOpen(false);
+    setSelectedQuantities({});
+    startNewPurchase();
+  };
 
   // 4. Quantity modification handlers
   const handleQuantityChange = (tierId: string, delta: number) => {
@@ -284,7 +301,7 @@ export const OGTicketStorePage: React.FC = () => {
             )}
 
             <button
-              onClick={fetchBackendTiers}
+              onClick={() => void fetchBackendTiers()}
               disabled={isBackendLoading}
               title="Refresh ticket inventory"
               className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1e2029] hover:bg-[#282a32] text-[#e1e1ed] text-xs border border-white/10 transition-colors disabled:opacity-50"
@@ -793,6 +810,8 @@ export const OGTicketStorePage: React.FC = () => {
       <CheckoutModal
         isOpen={isCheckoutModalOpen}
         onClose={() => setIsCheckoutModalOpen(false)}
+        onComplete={completePurchase}
+        onRestartSession={startNewPurchase}
         event={event}
         selectedItems={selectedItems}
         grandTotal={grandTotal}

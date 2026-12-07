@@ -1,14 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, ShieldCheck, Clock, RefreshCw } from 'lucide-react';
+import { X } from 'lucide-react';
+import type { CheckoutChallengeProvider } from '@ticketshield/api-client';
 
 export interface ChallengeModalProps {
-  isOpen: boolean;
   onClose: () => void;
-  onSuccess: (token: string, provider: 'turnstile' | 'recaptcha' | 'sequential') => void;
-  tierName?: string;
-  initialProvider?: 'turnstile' | 'recaptcha' | 'sequential';
-  failCount?: number;
-  onFail?: (failCount: number) => void;
+  onSuccess: (token: string, provider: CheckoutChallengeProvider) => void;
+  onRetry: () => void;
+  provider: CheckoutChallengeProvider;
+  isSubmitting: boolean;
+  retrySeconds: number;
+  serverError: string | null;
 }
 
 declare global {
@@ -20,6 +21,8 @@ declare global {
           sitekey: string;
           callback: (token: string) => void;
           'error-callback'?: () => void;
+          'expired-callback'?: () => void;
+          language?: string;
           theme?: 'light' | 'dark' | 'auto';
         }
       ) => string;
@@ -34,6 +37,7 @@ declare global {
           sitekey: string;
           callback: (token: string) => void;
           'error-callback'?: () => void;
+          'expired-callback'?: () => void;
           theme?: 'light' | 'dark';
         }
       ) => number;
@@ -48,71 +52,26 @@ const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY
 const RECAPTCHA_SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY
   || (import.meta.env.DEV ? '6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI' : '');
 
-const getCooldownSeconds = (fails: number) => {
-  if (fails <= 0) return 0;
-  if (fails === 1) return 5;
-  if (fails === 2) return 15;
-  if (fails >= 5) return 900;
-  return 60;
-};
-
 export const ChallengeModal: React.FC<ChallengeModalProps> = ({
-  isOpen,
-  onClose,
-  onSuccess,
-  tierName,
-  initialProvider = 'recaptcha',
-  failCount = 0,
-  onFail,
+  onClose, onSuccess, onRetry, provider, isSubmitting, retrySeconds, serverError,
 }) => {
-  // If sequential, step 1 is turnstile, step 2 is recaptcha
-  const isSequential = initialProvider === 'sequential';
-  const [currentStep, setCurrentStep] = useState<1 | 2>(1);
-  const [activeProvider, setActiveProvider] = useState<'turnstile' | 'recaptcha'>(
-    isSequential ? 'turnstile' : initialProvider === 'turnstile' ? 'turnstile' : 'recaptcha'
-  );
-
+  const [secondStep, setSecondStep] = useState(false);
   const [widgetError, setWidgetError] = useState<string | null>(null);
-  const [internalFailCount, setInternalFailCount] = useState<number>(failCount);
-  const [cooldownSeconds, setCooldownSeconds] = useState<number>(getCooldownSeconds(failCount));
-  const [isVerifying, setIsVerifying] = useState(false);
-
-  const turnstileContainerRef = useRef<HTMLDivElement>(null);
-  const recaptchaContainerRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const successRef = useRef(onSuccess);
-  const submittingChallengeRef = useRef(false);
   useEffect(() => { successRef.current = onSuccess; }, [onSuccess]);
 
-  // Cooldown timer tick down (SCRUM-398 Anti-bot brute-force protection)
+  const cloudflare = provider === 'turnstile' || (provider === 'sequential' && !secondStep);
+  const showWidget = !isSubmitting && retrySeconds === 0 && !widgetError && !serverError;
   useEffect(() => {
-    if (cooldownSeconds <= 0) return;
-    const interval = setInterval(() => {
-      setCooldownSeconds((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [cooldownSeconds]);
-
-  // Reset widget refs when modal closes or opens
-  useEffect(() => {
-    if (isOpen) {
-      submittingChallengeRef.current = false;
-      setInternalFailCount(failCount);
-      setCooldownSeconds(getCooldownSeconds(failCount));
-      setWidgetError(null);
-      setIsVerifying(false);
-    }
-  }, [isOpen, failCount]);
-
-  useEffect(() => {
-    if (!isOpen || cooldownSeconds > 0) return;
-    const cloudflare = activeProvider === 'turnstile';
+    if (!showWidget) return;
+    const container = containerRef.current;
+    if (!container) return;
     const siteKey = cloudflare ? TURNSTILE_SITE_KEY : RECAPTCHA_SITE_KEY;
     if (!siteKey) {
-      setWidgetError('Verification service is not configured. Please contact support.');
+      setWidgetError('Couldn’t load verification.');
       return;
     }
-    const container = cloudflare ? turnstileContainerRef.current : recaptchaContainerRef.current;
-    if (!container) return;
     const mount = document.createElement('div');
     container.appendChild(mount);
     let disposed = false;
@@ -121,36 +80,33 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
     let googleId: number | undefined;
     setWidgetError(null);
     const onError = () => {
-      if (!disposed) {
-        handleFailChallenge('Unable to load verification challenge. Please try again later.');
-      }
+      if (!disposed && !answered) setWidgetError('Couldn’t load verification.');
+    };
+    const onExpired = () => {
+      if (!disposed && !answered) setWidgetError('Verification expired. Please try again.');
     };
     const answer = (token: string) => {
-      if (disposed || answered || cooldownSeconds > 0 || submittingChallengeRef.current) return;
+      if (disposed || answered || !token) return;
       answered = true;
-      if (isSequential && cloudflare) {
-        setCurrentStep(2);
-        setActiveProvider('recaptcha');
+      if (provider === 'sequential' && cloudflare) {
+        setSecondStep(true);
       } else {
-        submittingChallengeRef.current = true;
-        setInternalFailCount(0);
-        onFail?.(0);
-        successRef.current(token, isSequential ? 'sequential' : activeProvider);
+        successRef.current(token, provider);
       }
     };
     const render = () => {
-      if (disposed || cooldownSeconds > 0) return;
+      if (disposed) return;
       try {
         if (cloudflare && window.turnstile) {
           turnstileId = window.turnstile.render(mount, {
-            sitekey: siteKey, theme: 'dark', callback: answer, 'error-callback': onError,
+            sitekey: siteKey, theme: 'dark', language: 'en', callback: answer, 'error-callback': onError, 'expired-callback': onExpired,
           });
         } else if (!cloudflare && window.grecaptcha) {
           window.grecaptcha.ready(() => {
-            if (disposed || !window.grecaptcha || cooldownSeconds > 0) return;
+            if (disposed || !window.grecaptcha) return;
             try {
               googleId = window.grecaptcha.render(mount, {
-                sitekey: siteKey, theme: 'light', callback: answer, 'error-callback': onError,
+                sitekey: siteKey, theme: 'light', callback: answer, 'error-callback': onError, 'expired-callback': onExpired,
               });
             } catch { onError(); }
           });
@@ -171,7 +127,7 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
         script.async = true;
         script.src = cloudflare
           ? 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
-          : 'https://www.google.com/recaptcha/api.js?render=explicit&hl=vi';
+          : 'https://www.google.com/recaptcha/api.js?render=explicit&hl=en';
         document.head.appendChild(script);
       }
     }
@@ -184,165 +140,45 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
         if (googleId !== undefined) window.grecaptcha?.reset(googleId);
       } finally { mount.remove(); }
     };
-  }, [isOpen, activeProvider, isSequential, cooldownSeconds]);
+  }, [cloudflare, provider, showWidget]);
 
-  if (!isOpen) return null;
-
-  const handleFailChallenge = (customMsg?: string) => {
-    const nextFails = internalFailCount + 1;
-    setInternalFailCount(nextFails);
-    onFail?.(nextFails);
-
-    if (nextFails >= 5) {
-      setCooldownSeconds(900);
-      setWidgetError('You failed verification 5 times in a row. Your checkout session has been cancelled to release tickets back to inventory (Locked for 15 minutes).');
-      setTimeout(() => {
-        onClose();
-      }, 3500);
-      return;
-    }
-
-    const cd = getCooldownSeconds(nextFails);
-    setCooldownSeconds(cd);
-    setWidgetError(customMsg || `Verification failed (Attempt ${nextFails}/5). Please wait ${cd}s before trying again.`);
-  };
-
-  const handleSimulatePass = () => {
-    if (cooldownSeconds > 0 || isVerifying || submittingChallengeRef.current) return;
-    submittingChallengeRef.current = true;
-    setIsVerifying(true);
-    setTimeout(() => {
-      const dummyToken = `simulated_${activeProvider}_${Date.now()}`;
-      setInternalFailCount(0);
-      onFail?.(0);
-      successRef.current(dummyToken, isSequential ? 'sequential' : activeProvider);
-      setIsVerifying(false);
-    }, 400);
+  const retry = () => {
+    if (serverError) setSecondStep(false);
+    setWidgetError(null);
+    onRetry();
   };
 
   return (
-    <div className="fixed inset-0 z-[60] overflow-y-auto bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-      <div className="relative w-full max-w-md bg-[#111622] border border-white/10 rounded-2xl shadow-2xl p-6 space-y-4">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/10 pb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#4cd7f6]/10 flex items-center justify-center text-[#4cd7f6] shrink-0">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="font-display font-bold text-base text-white">Action Verification</h3>
-              {tierName && <p className="text-xs text-slate-300">{tierName}</p>}
-              {isSequential && (
-                <div className="text-[11px] font-mono text-cyan-400 mt-0.5">
-                  Step {currentStep}/2: {currentStep === 1 ? 'Security Check' : 'Visual Challenge'}
-                </div>
-              )}
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-slate-400 hover:text-white transition-colors p-1 rounded-lg hover:bg-white/5"
-            aria-label="Close"
-          >
-            <X className="w-5 h-5" />
-          </button>
+    <div className="fixed inset-0 z-[60] overflow-y-auto bg-black/80 flex items-center justify-center p-4">
+      <div role="dialog" aria-modal="true" aria-labelledby="verification-title"
+        className="w-full max-w-md rounded-2xl border border-white/10 bg-[#111622] p-6 text-white">
+        <div className="flex items-center justify-between">
+          <h3 id="verification-title" className="font-display font-bold">Verification</h3>
+          <button type="button" aria-label="Back to checkout" onClick={onClose} disabled={isSubmitting}
+            className="rounded p-1 text-slate-300 hover:text-white disabled:opacity-40"><X size={20} /></button>
         </div>
-
-        {/* Sequential Step Progress Bar (Only visible when sequential mode active) */}
-        {isSequential && (
-          <div className="flex items-center gap-2 px-1">
-            <div className="h-1.5 flex-1 rounded-full bg-cyan-500" />
-            <div className={`h-1.5 flex-1 rounded-full transition-all ${currentStep === 2 ? 'bg-cyan-500' : 'bg-white/10'}`} />
-          </div>
-        )}
-
-        {/* Challenge Widget Area - Clean, Centered Container with Cooldown Lock (SCRUM-398) */}
-        <div className="min-h-[140px] flex flex-col items-center justify-center p-5 bg-[#0a0f1a] border border-white/5 rounded-xl relative overflow-visible">
-          {cooldownSeconds > 0 ? (
-            <div className="flex flex-col items-center justify-center p-4 text-center space-y-3">
-              <div className="w-10 h-10 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
-                <Clock className="w-5 h-5 animate-pulse" />
-              </div>
-              <div>
-                <p className="text-xs font-bold text-amber-300">
-                  Temporarily locked ({internalFailCount} failed {internalFailCount === 1 ? 'attempt' : 'attempts'})
-                </p>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Please wait <span className="font-mono font-bold text-amber-400 text-sm">{cooldownSeconds}s</span> before trying again
-                </p>
-              </div>
-              <div className="w-48 h-1.5 bg-white/10 rounded-full overflow-hidden mt-1">
-                <div
-                  className="h-full bg-amber-400 transition-all duration-1000 ease-linear"
-                  style={{
-                    width: `${(cooldownSeconds / getCooldownSeconds(internalFailCount)) * 100}%`,
-                  }}
-                />
-              </div>
-            </div>
-          ) : (
-            <>
-              {activeProvider === 'turnstile' && (
-                <div ref={turnstileContainerRef} className="flex justify-center" />
-              )}
-
-              {activeProvider === 'recaptcha' && (
-                <div className="flex justify-center w-full">
-                  <div ref={recaptchaContainerRef} className="flex justify-center shadow-md rounded overflow-visible" />
-                </div>
-              )}
-
-              {widgetError && (
-                <p className="text-[11px] text-amber-400 text-center mt-3 font-mono">
-                  {widgetError}
-                </p>
-              )}
-
-              {isVerifying && (
-                <div className="flex items-center gap-2 text-xs text-emerald-400 font-mono mt-3">
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  <span>Verifying result...</span>
-                </div>
-              )}
-            </>
+        {provider === 'sequential' && <p className="mt-2 text-xs text-slate-300">Step {secondStep ? 2 : 1} of 2</p>}
+        <div className="min-h-[140px] py-5 flex flex-col items-center justify-center gap-3">
+          {showWidget && <div ref={containerRef} />}
+          {isSubmitting && <p role="status">Verifying your order…</p>}
+          {!isSubmitting && (widgetError || serverError) && (
+            <p role="alert" className="text-sm text-center text-slate-200">{widgetError || serverError}</p>
+          )}
+          {retrySeconds > 0 && <p className="text-sm text-slate-300">Try again in {retrySeconds}s.</p>}
+          {!isSubmitting && (widgetError || serverError) && (
+            <button type="button" onClick={retry} disabled={retrySeconds > 0}
+              className="rounded-lg bg-white/10 px-4 py-2 text-sm font-semibold disabled:opacity-40">Try again</button>
           )}
         </div>
-
-        {/* Footer Actions */}
-        <div className="pt-2 flex items-center justify-between border-t border-white/5">
-          {import.meta.env.DEV ? (
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleSimulatePass}
-                disabled={isVerifying || cooldownSeconds > 0}
-                className="text-[11px] text-slate-500 hover:text-slate-300 disabled:opacity-30 transition-colors font-mono cursor-pointer"
-              >
-                Simulate Pass (Dev)
-              </button>
-              <span className="text-white/10">|</span>
-              <button
-                type="button"
-                onClick={() => handleFailChallenge()}
-                disabled={isVerifying || cooldownSeconds > 0}
-                className="text-[11px] text-rose-400/80 hover:text-rose-300 disabled:opacity-30 transition-colors font-mono cursor-pointer"
-              >
-                Simulate Fail (Dev)
-              </button>
+        <div className="flex items-center justify-between border-t border-white/10 pt-4">
+          <button type="button" onClick={onClose} disabled={isSubmitting}
+            className="rounded-lg px-3 py-2 text-sm text-slate-300 hover:text-white disabled:opacity-40">Back</button>
+          {import.meta.env.DEV && showWidget && (
+            <div className="flex gap-3 text-xs text-slate-400">
+              <button type="button" onClick={() => onSuccess(`simulated_${cloudflare ? 'turnstile' : 'recaptcha'}_${Date.now()}`, provider)}>Simulate Pass (Dev)</button>
+              <button type="button" onClick={() => setWidgetError('Verification wasn’t accepted. Please try again.')}>Simulate Fail (Dev)</button>
             </div>
-          ) : (
-            <div />
           )}
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-medium rounded-xl transition-all cursor-pointer"
-            >
-              Cancel
-            </button>
-          </div>
         </div>
       </div>
     </div>
