@@ -80,21 +80,28 @@ export default function TicketDetailScreen() {
           mockTicketsApi.getTicketStatuses([found.ticketPassCode]).catch(() => new Map<string, string>()),
           resaleListingsApi.getMyListings().catch(() => []),
         ]);
-        const merged = new Map<string, string>(liveStatuses);
+        const merged = new Map<string, string>();
+        liveStatuses.forEach((value, key) => {
+          if (key) merged.set(key.trim().toUpperCase(), value);
+        });
+        const targetCode = found.ticketPassCode.trim().toUpperCase();
         const myListings: any[] = Array.isArray(myListingsRaw)
           ? myListingsRaw
           : (myListingsRaw as any)?.data || (myListingsRaw as any)?.items || [];
         for (const listing of myListings) {
-          const code = (listing?.originalTicketCode || '').trim();
-          if (code !== found.ticketPassCode) continue;
+          const code = String(listing?.originalTicketCode || '').trim().toUpperCase();
+          if (code !== targetCode) continue;
           const rawStatus = String(listing?.listingStatus || '').trim().toLowerCase();
           if (rawStatus === 'sold') {
             merged.set(code, 'TRANSFERRED');
-          } else if ((rawStatus === 'active' || rawStatus === 'transacting') && merged.get(code) !== 'TRANSFERRED') {
+          } else if (
+            (rawStatus === 'verified' || rawStatus === 'active' || rawStatus === 'transacting') &&
+            merged.get(code) !== 'TRANSFERRED'
+          ) {
             merged.set(code, 'LOCKED_FOR_RESALE');
           }
         }
-        setTicket(withGateStatus(found, merged.get(found.ticketPassCode)));
+        setTicket(withGateStatus(found, merged.get(targetCode)));
       }
     } catch (error) {
       if (!cached) {

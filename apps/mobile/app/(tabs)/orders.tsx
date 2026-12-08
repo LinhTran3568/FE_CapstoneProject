@@ -255,6 +255,7 @@ export default function MobileOrdersScreen() {
 
         const privateAccessToken = l.privateAccessToken || l.shareToken || null;
         const isPrivate =
+          Boolean(l.isPrivate) ||
           String(l.visibility || '').toUpperCase() === 'PRIVATE' ||
           Boolean(privateAccessToken);
 

@@ -56,16 +56,18 @@ export const useMyTickets = ({ includeDisputeHistory = false }: UseMyTicketsOpti
         ? myListingsRaw
         : (myListingsRaw as any)?.data || (myListingsRaw as any)?.items || [];
       for (const listing of myListings) {
-        const code = (listing?.originalTicketCode || '').trim();
+        const code = String(listing?.originalTicketCode || '').trim();
         if (!code) continue;
         const rawStatus = String(listing?.listingStatus || '').trim().toLowerCase();
         if (rawStatus === 'sold') {
           mergedStatuses.set(code, 'TRANSFERRED');
+          mergedStatuses.set(code.toUpperCase(), 'TRANSFERRED');
         } else if (
-          (rawStatus === 'active' || rawStatus === 'transacting') &&
+          (rawStatus === 'verified' || rawStatus === 'active' || rawStatus === 'transacting') &&
           mergedStatuses.get(code) !== 'TRANSFERRED'
         ) {
           mergedStatuses.set(code, 'LOCKED_FOR_RESALE');
+          mergedStatuses.set(code.toUpperCase(), 'LOCKED_FOR_RESALE');
         }
       }
 

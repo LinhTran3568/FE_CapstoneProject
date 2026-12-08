@@ -159,18 +159,21 @@ export default function MobileTicketsScreen() {
         resaleListingsApi.getMyListings().catch(() => []),
       ]);
 
-      const mergedStatuses = new Map<string, string>(liveStatuses);
+      const mergedStatuses = new Map<string, string>();
+      liveStatuses.forEach((value, key) => {
+        if (key) mergedStatuses.set(key.trim().toUpperCase(), value);
+      });
       const myListings: any[] = Array.isArray(myListingsRaw)
         ? myListingsRaw
         : (myListingsRaw as any)?.data || (myListingsRaw as any)?.items || [];
       for (const listing of myListings) {
-        const code = (listing?.originalTicketCode || '').trim();
+        const code = String(listing?.originalTicketCode || '').trim().toUpperCase();
         if (!code) continue;
         const rawStatus = String(listing?.listingStatus || '').trim().toLowerCase();
         if (rawStatus === 'sold') {
           mergedStatuses.set(code, 'TRANSFERRED');
         } else if (
-          (rawStatus === 'active' || rawStatus === 'transacting') &&
+          (rawStatus === 'verified' || rawStatus === 'active' || rawStatus === 'transacting') &&
           mergedStatuses.get(code) !== 'TRANSFERRED'
         ) {
           mergedStatuses.set(code, 'LOCKED_FOR_RESALE');
@@ -178,7 +181,9 @@ export default function MobileTicketsScreen() {
       }
 
       setTickets(
-        passes.map((ticket) => withGateStatus(ticket, mergedStatuses.get(ticket.ticketPassCode)))
+        passes.map((ticket) =>
+          withGateStatus(ticket, mergedStatuses.get((ticket.ticketPassCode || '').trim().toUpperCase()))
+        )
       );
     } catch (err) {
       const message =
@@ -289,11 +294,16 @@ export default function MobileTicketsScreen() {
     // Escrow protects the seller payout after a successful transfer. It must
     // not make an issued buyer pass look unavailable in the wallet.
     const badgeStatus = item.status === 'IN_ESCROW' && isValid ? 'VALID' : item.status;
+    const isResoldOrListed = item.status === 'LOCKED_FOR_RESALE' || item.status === 'TRANSFERRED';
     return (
       <TouchableOpacity
-        style={[styles.ticketCard, !isValid && item.status !== 'USED' && { opacity: 0.75 }]}
-        onPress={() => setSelectedTicket(item)}
-        activeOpacity={0.9}
+        style={[styles.ticketCard, !isValid && item.status !== 'USED' && { opacity: 0.78 }]}
+        onPress={() => {
+          if (isResoldOrListed) return;
+          setSelectedTicket(item);
+        }}
+        disabled={isResoldOrListed}
+        activeOpacity={isResoldOrListed ? 1 : 0.9}
       >
         <View style={styles.walletInfoPanel}>
           <View style={styles.walletTopRow}>
@@ -348,7 +358,7 @@ export default function MobileTicketsScreen() {
                 : item.status === 'USED'
                   ? 'Checked in'
                   : item.status === 'LOCKED_FOR_RESALE'
-                    ? 'QR Locked'
+                    ? 'Listed'
                     : item.status === 'TRANSFERRED'
                       ? 'Sold'
                       : 'Unavailable'}
