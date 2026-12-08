@@ -46,9 +46,30 @@ export const useMyTickets = ({ includeDisputeHistory = false }: UseMyTicketsOpti
         ticket.ticketPassCode,
         ...(ticket.bundleItems || []).map((item) => item.ticketCode),
       ]);
-      const liveStatuses = await mockTicketsApi.getTicketStatuses(ticketCodes);
+      const [liveStatuses, myListingsRaw] = await Promise.all([
+        mockTicketsApi.getTicketStatuses(ticketCodes),
+        resaleListingsApi.getMyListings().catch(() => []),
+      ]);
 
-      return tickets.map((ticket) => withGateStatuses(ticket, liveStatuses));
+      const mergedStatuses = new Map<string, string>(liveStatuses);
+      const myListings: any[] = Array.isArray(myListingsRaw)
+        ? myListingsRaw
+        : (myListingsRaw as any)?.data || (myListingsRaw as any)?.items || [];
+      for (const listing of myListings) {
+        const code = (listing?.originalTicketCode || '').trim();
+        if (!code) continue;
+        const rawStatus = String(listing?.listingStatus || '').trim().toLowerCase();
+        if (rawStatus === 'sold') {
+          mergedStatuses.set(code, 'TRANSFERRED');
+        } else if (
+          (rawStatus === 'active' || rawStatus === 'transacting') &&
+          mergedStatuses.get(code) !== 'TRANSFERRED'
+        ) {
+          mergedStatuses.set(code, 'LOCKED_FOR_RESALE');
+        }
+      }
+
+      return tickets.map((ticket) => withGateStatuses(ticket, mergedStatuses));
     },
     select,
     refetchInterval: 5000,

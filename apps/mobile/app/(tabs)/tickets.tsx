@@ -32,7 +32,7 @@ import {
 import { theme, fontFamilies } from '../../src/theme';
 import type { PurchasedTicketDto } from '@ticketshield/types';
 import { getDisputableTickets, mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
-import { expandPurchasedTickets, getIssuedQrImageUrl, withGateStatus } from '../../src/utils/purchasedTickets';
+import { expandPurchasedTickets, getIssuedQrImageUrl, setCachedTicketDetail, withGateStatus } from '../../src/utils/purchasedTickets';
 import { PayoutStatusLine } from '../../src/components/PayoutStatusLine';
 import { FintechButton } from '../../src/components/FintechButton';
 import { formatEventDate } from '../../src/utils/format';
@@ -42,11 +42,11 @@ import { DisputeTicketModal } from '../../src/components/DisputeTicketModal';
 const STATUS_LABELS: Record<string, string> = {
   VALID: 'Valid for Entry',
   IN_ESCROW: 'Pass Issued · Escrow Active',
-  LOCKED_FOR_RESALE: 'Listed for Resale · QR Locked',
+  LOCKED_FOR_RESALE: 'Listed for Sale · QR Locked',
   USED: 'Checked In · Completed',
   EXPIRED: 'Expired',
   CANCELLED: 'Cancelled',
-  TRANSFERRED: 'Transferred',
+  TRANSFERRED: 'Sold · Transferred',
   PENDING_VERIFICATION: 'Pending Verification',
   // BR-E08: paid, the transfer is being confirmed with the organizer; no pass yet.
   PROCESSING: 'Processing · Confirming Transfer',
@@ -152,11 +152,33 @@ export default function MobileTicketsScreen() {
       setTickets(passes);
       if (!silent) setLoading(false);
 
-      const liveStatuses = await mockTicketsApi.getTicketStatuses(
-        passes.map((ticket) => ticket.ticketPassCode)
-      );
+      const [liveStatuses, myListingsRaw] = await Promise.all([
+        mockTicketsApi.getTicketStatuses(
+          passes.map((ticket) => ticket.ticketPassCode)
+        ),
+        resaleListingsApi.getMyListings().catch(() => []),
+      ]);
+
+      const mergedStatuses = new Map<string, string>(liveStatuses);
+      const myListings: any[] = Array.isArray(myListingsRaw)
+        ? myListingsRaw
+        : (myListingsRaw as any)?.data || (myListingsRaw as any)?.items || [];
+      for (const listing of myListings) {
+        const code = (listing?.originalTicketCode || '').trim();
+        if (!code) continue;
+        const rawStatus = String(listing?.listingStatus || '').trim().toLowerCase();
+        if (rawStatus === 'sold') {
+          mergedStatuses.set(code, 'TRANSFERRED');
+        } else if (
+          (rawStatus === 'active' || rawStatus === 'transacting') &&
+          mergedStatuses.get(code) !== 'TRANSFERRED'
+        ) {
+          mergedStatuses.set(code, 'LOCKED_FOR_RESALE');
+        }
+      }
+
       setTickets(
-        passes.map((ticket) => withGateStatus(ticket, liveStatuses.get(ticket.ticketPassCode)))
+        passes.map((ticket) => withGateStatus(ticket, mergedStatuses.get(ticket.ticketPassCode)))
       );
     } catch (err) {
       const message =
@@ -213,6 +235,26 @@ export default function MobileTicketsScreen() {
           <Lock size={12} color="#FF9800" />
           <Text style={[styles.statusText, { color: '#FF9800', fontFamily: fontFamilies.bold }]}>
             Escrow Active
+          </Text>
+        </View>
+      );
+    }
+    if (status === 'LOCKED_FOR_RESALE') {
+      return (
+        <View style={[styles.statusBadge, { backgroundColor: 'rgba(245, 158, 11, 0.16)', borderColor: 'rgba(245, 158, 11, 0.45)' }]}>
+          <Lock size={12} color="#F59E0B" />
+          <Text style={[styles.statusText, { color: '#F59E0B', fontFamily: fontFamilies.bold }]}>
+            Listed for Sale
+          </Text>
+        </View>
+      );
+    }
+    if (status === 'TRANSFERRED') {
+      return (
+        <View style={[styles.statusBadge, { backgroundColor: 'rgba(168, 85, 247, 0.16)', borderColor: 'rgba(192, 132, 252, 0.45)' }]}>
+          <Check size={12} color="#C084FC" />
+          <Text style={[styles.statusText, { color: '#C084FC', fontFamily: fontFamilies.bold }]}>
+            Sold · Transferred
           </Text>
         </View>
       );
@@ -279,13 +321,37 @@ export default function MobileTicketsScreen() {
           <Text style={styles.walletCodeLabel}>Pass code</Text>
           <Text style={styles.walletCode} numberOfLines={1} ellipsizeMode="tail">{item.ticketPassCode}</Text>
           <Text style={styles.walletStatusLabel}>Status</Text>
-          <Text style={[styles.walletStatusValue, isValid && styles.walletStatusValueValid]} numberOfLines={1}>
-            {item.status === 'USED' ? 'Checked in' : isValid ? 'Ready' : 'Unavailable'}
+          <Text
+            style={[
+              styles.walletStatusValue,
+              isValid && styles.walletStatusValueValid,
+              item.status === 'LOCKED_FOR_RESALE' && { color: '#D97706' },
+              item.status === 'TRANSFERRED' && { color: '#9333EA' },
+            ]}
+            numberOfLines={1}
+          >
+            {item.status === 'USED'
+              ? 'Checked in'
+              : item.status === 'LOCKED_FOR_RESALE'
+                ? 'Listed'
+                : item.status === 'TRANSFERRED'
+                  ? 'Sold'
+                  : isValid
+                    ? 'Ready'
+                    : 'Unavailable'}
           </Text>
           <View style={[styles.walletPassCta, !isValid && styles.walletPassCtaDisabled]}>
             {isValid ? <QrCode size={13} color={theme.colors.onPrimary} /> : <Lock size={12} color={theme.colors.textMuted} />}
             <Text style={[styles.walletPassCtaText, !isValid && styles.walletPassCtaTextDisabled]}>
-              {isValid ? 'Open pass' : item.status === 'USED' ? 'Checked in' : 'Unavailable'}
+              {isValid
+                ? 'Open pass'
+                : item.status === 'USED'
+                  ? 'Checked in'
+                  : item.status === 'LOCKED_FOR_RESALE'
+                    ? 'QR Locked'
+                    : item.status === 'TRANSFERRED'
+                      ? 'Sold'
+                      : 'Unavailable'}
             </Text>
           </View>
         </View>
@@ -491,7 +557,19 @@ export default function MobileTicketsScreen() {
                 <Text style={styles.modalEventName}>{selectedTicket.eventName}</Text>
 
                 <View style={styles.qrCodeWrapper}>
-                  {qrLoadFailed ? (
+                  {selectedTicket.status === 'LOCKED_FOR_RESALE' || selectedTicket.status === 'TRANSFERRED' ? (
+                    <View style={styles.qrFallback}>
+                      <Lock size={38} color="#0C0A09" />
+                      <Text style={styles.qrFallbackTitle}>
+                        {selectedTicket.status === 'TRANSFERRED' ? 'Pass Sold · Transferred' : 'QR Locked · Listed for Sale'}
+                      </Text>
+                      <Text style={styles.qrFallbackHint}>
+                        {selectedTicket.status === 'TRANSFERRED'
+                          ? 'This ticket has been sold and transferred to the new buyer.'
+                          : 'Entry QR is temporarily locked while this ticket is listed for resale.'}
+                      </Text>
+                    </View>
+                  ) : qrLoadFailed ? (
                     <View style={styles.qrFallback}>
                       <QrCode size={40} color="#0C0A09" />
                       <Text style={styles.qrFallbackTitle}>Unable to display QR</Text>
@@ -560,6 +638,7 @@ export default function MobileTicketsScreen() {
                     style={styles.detailPageBtn}
                     onPress={() => {
                       const ticketId = selectedTicket.ticketPassCode;
+                      setCachedTicketDetail(selectedTicket);
                       setSelectedTicket(null);
                       router.push(`/ticket/${ticketId}`);
                     }}
@@ -582,19 +661,7 @@ export default function MobileTicketsScreen() {
                         Checked In
                       </Text>
                     </View>
-                  ) : (selectedTicket.status === 'VALID' || selectedTicket.status === 'COMPLETED') && !selectedTicket.disputeId ? (
-                    <View
-                      style={[
-                        styles.disputeActionBtn,
-                        { backgroundColor: 'rgba(16, 185, 129, 0.15)', borderColor: 'rgba(16, 185, 129, 0.4)' },
-                      ]}
-                    >
-                      <Check size={16} color="#10B981" />
-                      <Text style={[styles.disputeActionText, { color: '#10B981' }]}>
-                        Escrow Completed · Payout Done
-                      </Text>
-                    </View>
-                  ) : (selectedTicket.disputeId || getDisputableTickets(selectedTicket).length > 0) ? (
+                  ) : (selectedTicket.status === 'VALID' || selectedTicket.status === 'COMPLETED') && !selectedTicket.disputeId ? null : (selectedTicket.disputeId || getDisputableTickets(selectedTicket).length > 0) ? (
                     <TouchableOpacity
                       style={[
                         styles.disputeActionBtn,

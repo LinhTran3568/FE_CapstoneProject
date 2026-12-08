@@ -27,7 +27,10 @@ import {
   Ticket,
   ChevronLeft,
   ChevronRight,
+  Copy,
+  Check,
 } from 'lucide-react-native';
+import * as Clipboard from 'expo-clipboard';
 import { theme } from '../../src/theme';
 import { API_CONFIG, getDisputableTickets, resaleListingsApi } from '@ticketshield/api-client';
 import * as signalR from '@microsoft/signalr';
@@ -62,6 +65,8 @@ interface MobileEscrowOrder {
   /** Where the money of this order is */
   payout?: PayoutInfo;
   type?: 'BUY' | 'SELL';
+  isPrivate?: boolean;
+  privateAccessToken?: string | null;
 }
 
 type OrderStatusFilter =
@@ -107,6 +112,7 @@ export default function MobileOrdersScreen() {
   const [cancellingListingId, setCancellingListingId] = useState<string | null>(null);
   const [listingToCancel, setListingToCancel] = useState<MobileEscrowOrder | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [copiedListingId, setCopiedListingId] = useState<string | null>(null);
   const ordersRef = useRef<MobileEscrowOrder[]>([]);
   const connectionRef = useRef<signalR.HubConnection | null>(null);
 
@@ -247,6 +253,11 @@ export default function MobileOrdersScreen() {
                 ? 'CANCELLED'
                 : 'LISTING_ACTIVE';
 
+        const privateAccessToken = l.privateAccessToken || l.shareToken || null;
+        const isPrivate =
+          String(l.visibility || '').toUpperCase() === 'PRIVATE' ||
+          Boolean(privateAccessToken);
+
         return {
           orderId: `LST-${l.listingId.slice(-8).toUpperCase()}`,
           listingId: l.listingId,
@@ -273,6 +284,8 @@ export default function MobileOrdersScreen() {
               }
             : undefined,
           type: 'SELL',
+          isPrivate,
+          privateAccessToken,
         };
       });
 
@@ -507,6 +520,11 @@ export default function MobileOrdersScreen() {
             </Text>
           </View>
           <Text style={styles.orderIdText}>{item.orderId}</Text>
+          {item.type === 'SELL' && item.isPrivate && (
+            <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, borderWidth: 1, backgroundColor: 'rgba(168, 85, 247, 0.14)', borderColor: 'rgba(192, 132, 252, 0.35)' }}>
+              <Text style={{ fontSize: 9, fontWeight: '700', color: '#C084FC' }}>PRIVATE</Text>
+            </View>
+          )}
         </View>
         {getStatusBadge(item)}
       </View>
@@ -541,14 +559,43 @@ export default function MobileOrdersScreen() {
         {item.type === 'SELL' ? (
           item.status === 'LISTING_ACTIVE' ? (
             <>
-            <TouchableOpacity
-              style={styles.viewPassBtn}
-              onPress={() => router.push('/(tabs)/marketplace')}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.viewPassBtnText}>View on Marketplace</Text>
-              <ArrowRight size={14} color={theme.colors.primary} />
-            </TouchableOpacity>
+              {item.isPrivate ? (
+                <TouchableOpacity
+                  style={styles.viewPassBtn}
+                  onPress={async () => {
+                    if (!item.privateAccessToken) return;
+                    const url = `https://ticketshield.id.vn/p/${encodeURIComponent(item.privateAccessToken)}`;
+                    await Clipboard.setStringAsync(url);
+                    setCopiedListingId(item.listingId);
+                    setTimeout(() => {
+                      setCopiedListingId((current) => (current === item.listingId ? null : current));
+                    }, 2000);
+                  }}
+                  disabled={!item.privateAccessToken}
+                  activeOpacity={0.8}
+                >
+                  {copiedListingId === item.listingId ? (
+                    <>
+                      <Check size={14} color={theme.colors.success} />
+                      <Text style={[styles.viewPassBtnText, { color: theme.colors.success }]}>Copied!</Text>
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={14} color="#C084FC" />
+                      <Text style={[styles.viewPassBtnText, { color: '#C084FC' }]}>Copy Link</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  style={styles.viewPassBtn}
+                  onPress={() => router.push('/(tabs)/marketplace')}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.viewPassBtnText}>View on Marketplace</Text>
+                  <ArrowRight size={14} color={theme.colors.primary} />
+                </TouchableOpacity>
+              )}
               <TouchableOpacity
                 style={styles.reportOrderBtn}
                 onPress={() => handleCancelListing(item)}

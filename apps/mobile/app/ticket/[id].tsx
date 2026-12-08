@@ -23,7 +23,7 @@ import {
 import { theme } from '../../src/theme';
 import type { PurchasedTicketDto } from '@ticketshield/types';
 import { getDisputableTickets, mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
-import { expandPurchasedTickets, getIssuedQrImageUrl, withGateStatus } from '../../src/utils/purchasedTickets';
+import { expandPurchasedTickets, getCachedTicketDetail, getIssuedQrImageUrl, withGateStatus } from '../../src/utils/purchasedTickets';
 import { PayoutStatusLine } from '../../src/components/PayoutStatusLine';
 import { FintechButton } from '../../src/components/FintechButton';
 import { formatEventDateTime } from '../../src/utils/format';
@@ -45,8 +45,9 @@ export default function TicketDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
-  const [ticket, setTicket] = useState<PurchasedTicketDto | null>(null);
-  const [loading, setLoading] = useState(true);
+  const initialCached = getCachedTicketDetail(id);
+  const [ticket, setTicket] = useState<PurchasedTicketDto | null>(initialCached);
+  const [loading, setLoading] = useState(!initialCached);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [qrLoadFailed, setQrLoadFailed] = useState(false);
   const [isDisputeModalOpen, setIsDisputeModalOpen] = useState(false);
@@ -56,24 +57,51 @@ export default function TicketDetailScreen() {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    const cached = getCachedTicketDetail(id);
+    if (cached) {
+      setTicket(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setLoadError(null);
     try {
       const allTickets = expandPurchasedTickets(await resaleListingsApi.getMyPurchasedTickets());
-      let found =
+      const found =
         (allTickets || []).find(
           (t) => t.ticketPassCode === id || t.listingId === id || t.escrowId === id
         ) || null;
-      if (found?.ticketPassCode) {
-        const liveStatuses = await mockTicketsApi.getTicketStatuses([found.ticketPassCode]);
-        found = withGateStatus(found, liveStatuses.get(found.ticketPassCode));
-      }
+      // Render immediately from Core response; never block on organizer gate status check.
       setTicket(found);
+      setLoading(false);
+
+      if (found?.ticketPassCode) {
+        const [liveStatuses, myListingsRaw] = await Promise.all([
+          mockTicketsApi.getTicketStatuses([found.ticketPassCode]).catch(() => new Map<string, string>()),
+          resaleListingsApi.getMyListings().catch(() => []),
+        ]);
+        const merged = new Map<string, string>(liveStatuses);
+        const myListings: any[] = Array.isArray(myListingsRaw)
+          ? myListingsRaw
+          : (myListingsRaw as any)?.data || (myListingsRaw as any)?.items || [];
+        for (const listing of myListings) {
+          const code = (listing?.originalTicketCode || '').trim();
+          if (code !== found.ticketPassCode) continue;
+          const rawStatus = String(listing?.listingStatus || '').trim().toLowerCase();
+          if (rawStatus === 'sold') {
+            merged.set(code, 'TRANSFERRED');
+          } else if ((rawStatus === 'active' || rawStatus === 'transacting') && merged.get(code) !== 'TRANSFERRED') {
+            merged.set(code, 'LOCKED_FOR_RESALE');
+          }
+        }
+        setTicket(withGateStatus(found, merged.get(found.ticketPassCode)));
+      }
     } catch (error) {
-      setLoadError(
-        error instanceof Error ? error.message : 'Unable to load ticket. Check network connection.'
-      );
-    } finally {
+      if (!cached) {
+        setLoadError(
+          error instanceof Error ? error.message : 'Unable to load ticket. Check network connection.'
+        );
+      }
       setLoading(false);
     }
   };
@@ -260,19 +288,7 @@ export default function TicketDetailScreen() {
                   Checked In
                 </Text>
               </View>
-            ) : (ticket.status === 'VALID' || ticket.status === 'COMPLETED') && !ticket.disputeId ? (
-              <View
-                style={[
-                  styles.disputeBtn,
-                  { backgroundColor: 'rgba(16, 185, 129, 0.15)', borderColor: 'rgba(16, 185, 129, 0.4)' },
-                ]}
-              >
-                <Check size={16} color="#10B981" />
-                <Text style={[styles.disputeBtnText, { color: '#10B981' }]}>
-                  Escrow Completed · Payout Done
-                </Text>
-              </View>
-            ) : (ticket.disputeId || getDisputableTickets(ticket).length > 0) ? (
+            ) : (ticket.status === 'VALID' || ticket.status === 'COMPLETED') && !ticket.disputeId ? null : (ticket.disputeId || getDisputableTickets(ticket).length > 0) ? (
               <TouchableOpacity
                 style={[
                   styles.disputeBtn,

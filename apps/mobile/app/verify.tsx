@@ -893,18 +893,10 @@ export default function MobileVerifyTicketScreen() {
                   <Text style={styles.breakdownValue}>{formatPrice(enteredPrice)}</Text>
                 </View>
                 <View style={styles.breakdownRow}>
-                  <Text style={styles.breakdownLabel}>Buyer Escrow Fee ({feePreview.buyerFeeLabel})</Text>
-                  <Text style={styles.breakdownValue}>+{formatPrice(feePreview.buyerFee)}</Text>
-                </View>
-                <View style={styles.breakdownRow}>
-                  <Text style={styles.breakdownLabel}>Total Buyer Pays</Text>
-                  <Text style={styles.breakdownValue}>{formatPrice(feePreview.totalBuyerPrice)}</Text>
-                </View>
-                <View style={styles.breakdownDivider} />
-                <View style={styles.breakdownRow}>
                   <Text style={styles.breakdownLabel}>Seller Fee ({feePreview.sellerFeeLabel})</Text>
                   <Text style={styles.breakdownValue}>-{formatPrice(feePreview.sellerFee)}</Text>
                 </View>
+                <View style={styles.breakdownDivider} />
                 <View style={styles.breakdownRow}>
                   <Text style={styles.breakdownLabel}>Your Net Payout</Text>
                   <Text style={styles.breakdownHighlight}>{formatPrice(feePreview.netSellerPayout)}</Text>
@@ -1087,10 +1079,6 @@ export default function MobileVerifyTicketScreen() {
               {verifiedTickets.length === 1 && feePreview && (
                 <>
                   <View style={styles.specRow}>
-                    <Text style={styles.specLabel}>Buyer Escrow Fee ({feePreview.buyerFeeLabel})</Text>
-                    <Text style={styles.specValue}>{formatPrice(feePreview.buyerFee)}</Text>
-                  </View>
-                  <View style={styles.specRow}>
                     <Text style={styles.specLabel}>Seller Fee ({feePreview.sellerFeeLabel})</Text>
                     <Text style={styles.specValue}>-{formatPrice(feePreview.sellerFee)}</Text>
                   </View>
@@ -1182,14 +1170,14 @@ export default function MobileVerifyTicketScreen() {
                 <View style={styles.secretLinkBox}>
                   <Text style={styles.secretLinkUrl} numberOfLines={1}>
                     {publishedPrivateToken
-                      ? `https://ticketshield.vn/p/${publishedPrivateToken}`
-                      : 'https://ticketshield.vn/p/...'}
+                      ? `https://ticketshield.id.vn/p/${encodeURIComponent(publishedPrivateToken)}`
+                      : 'https://ticketshield.id.vn/p/...'}
                   </Text>
                   <TouchableOpacity
                     style={styles.copyLinkBtn}
                     onPress={async () => {
                       const link = publishedPrivateToken
-                        ? `https://ticketshield.vn/p/${publishedPrivateToken}`
+                        ? `https://ticketshield.id.vn/p/${encodeURIComponent(publishedPrivateToken)}`
                         : '';
                       if (link) {
                         await Clipboard.setStringAsync(link);

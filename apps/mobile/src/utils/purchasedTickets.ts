@@ -33,6 +33,17 @@ export const expandPurchasedTickets = (tickets: PurchasedTicketDto[]): Purchased
     }));
   });
 
+const ticketDetailCache = new Map<string, PurchasedTicketDto>();
+
+export const setCachedTicketDetail = (ticket: PurchasedTicketDto): void => {
+  if (ticket.ticketPassCode) ticketDetailCache.set(ticket.ticketPassCode, ticket);
+  if (ticket.listingId) ticketDetailCache.set(ticket.listingId, ticket);
+  if (ticket.escrowId) ticketDetailCache.set(ticket.escrowId, ticket);
+};
+
+export const getCachedTicketDetail = (id?: string): PurchasedTicketDto | null =>
+  id ? ticketDetailCache.get(id) ?? null : null;
+
 /** Use the exact QR issued by BE; never generate a different client-only token. */
 export const getIssuedQrImageUrl = (
   ticket: Pick<PurchasedTicketDto, 'qrCodeImageUrl' | 'qrCodeData' | 'ticketPassCode'>
