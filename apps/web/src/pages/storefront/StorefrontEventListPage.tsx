@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { StorefrontLayout } from '../../components/storefront/layout/StorefrontLayout';
-import { STOREFRONT_EVENTS, StorefrontEvent } from '../../data/storefrontCatalog';
+import { StorefrontEvent } from '../../data/storefrontCatalog';
+import { useStorefrontEvents } from '../../hooks/useStorefrontMedia';
 
 const normalizeSearch = (text: string) => {
   return text
@@ -14,6 +15,7 @@ const normalizeSearch = (text: string) => {
 };
 
 export const StorefrontEventListPage: React.FC = () => {
+  const storefrontEvents = useStorefrontEvents();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGenre, setSelectedGenre] = useState<string>('all');
   const [selectedCity, setSelectedCity] = useState<string>('all');
@@ -32,13 +34,13 @@ export const StorefrontEventListPage: React.FC = () => {
 
   // Distinct organizers
   const organizers = useMemo(() => {
-    const orgs = Array.from(new Set(STOREFRONT_EVENTS.map((e) => e.organizerName)));
+    const orgs = Array.from(new Set(storefrontEvents.map((e) => e.organizerName)));
     return [{ id: 'all', label: 'All Organizers' }, ...orgs.map((o) => ({ id: o, label: o }))];
-  }, []);
+  }, [storefrontEvents]);
 
   // Filter & Sort
   const filteredEvents = useMemo(() => {
-    let result = STOREFRONT_EVENTS.filter((e) => {
+    let result = storefrontEvents.filter((e) => {
       // 1. Text search
       if (searchQuery.trim()) {
         const q = normalizeSearch(searchQuery);
@@ -84,7 +86,7 @@ export const StorefrontEventListPage: React.FC = () => {
     });
 
     return result;
-  }, [searchQuery, selectedGenre, selectedCity, selectedOrganizer, sortBy]);
+  }, [storefrontEvents, searchQuery, selectedGenre, selectedCity, selectedOrganizer, sortBy]);
 
   const handleResetFilters = () => {
     setSearchQuery('');

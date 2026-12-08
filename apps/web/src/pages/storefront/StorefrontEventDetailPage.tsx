@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { StorefrontLayout } from '../../components/storefront/layout/StorefrontLayout';
-import { getStorefrontEventById } from '../../data/storefrontCatalog';
+import { useStorefrontEvent } from '../../hooks/useStorefrontMedia';
 
 export const StorefrontEventDetailPage: React.FC = () => {
   const { eventId } = useParams<{ eventId?: string }>();
-  const event = getStorefrontEventById(eventId);
+  const event = useStorefrontEvent(eventId);
   const [isFavorite, setIsFavorite] = useState(false);
 
   return (

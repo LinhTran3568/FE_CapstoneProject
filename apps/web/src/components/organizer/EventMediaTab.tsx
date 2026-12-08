@@ -96,11 +96,44 @@ export const EventMediaTab: React.FC = () => {
     };
   }, [selectedEventId, selectedEvent]);
 
-  const handleFileUpload = (
+  const compressImageToDataUrl = (file: File, maxDimension = 1280, quality = 0.82): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read image file.'));
+      reader.onload = () => {
+        const rawDataUrl = reader.result as string;
+        const img = new Image();
+        img.onerror = () => resolve(rawDataUrl);
+        img.onload = () => {
+          const scale = Math.min(1, maxDimension / Math.max(img.width || 1, img.height || 1));
+          const width = Math.max(1, Math.round(img.width * scale));
+          const height = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(rawDataUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          try {
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          } catch {
+            resolve(rawDataUrl);
+          }
+        };
+        img.src = rawDataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+
+  const handleFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
     setter: (val: string) => void
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     if (!file.type.startsWith('image/')) {
@@ -108,15 +141,13 @@ export const EventMediaTab: React.FC = () => {
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const result = event.target?.result as string;
-      if (result) {
-        setter(result);
-        setIsSaved(false);
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      setter(dataUrl);
+      setIsSaved(false);
+    } catch {
+      showToast('Unable to read the selected image file.', 'error');
+    }
   };
 
   const handleSave = async () => {
@@ -141,7 +172,11 @@ export const EventMediaTab: React.FC = () => {
       }
 
       // 2. Cache in localStorage & broadcast to open tabs
-      localStorage.setItem(`event_media_${selectedEventId}`, JSON.stringify(payload));
+      try {
+        localStorage.setItem(`event_media_${selectedEventId}`, JSON.stringify(payload));
+      } catch (storageErr) {
+        console.warn('[EventMediaTab] localStorage cache skipped (quota):', storageErr);
+      }
       window.dispatchEvent(
         new CustomEvent('event_media_updated', {
           detail: { eventId: selectedEventId, ...payload },
@@ -227,7 +262,7 @@ export const EventMediaTab: React.FC = () => {
           </button>
 
           <a
-            href={`/storefront/${selectedEventId}`}
+            href={`/storefront/event/${selectedEventId}`}
             target="_blank"
             rel="noopener noreferrer"
             className="px-3.5 py-2 rounded-xl bg-[#161d2b] hover:bg-[#1f293d] border border-white/10 text-white text-xs font-semibold flex items-center gap-1.5 transition-all"
@@ -514,40 +549,14 @@ export const EventMediaTab: React.FC = () => {
               </span>
             </div>
 
-            {/* Banner Preview */}
-            <div className="space-y-1.5">
-              <span className="text-[11px] font-medium text-slate-400 block">
-                Storefront Hero Banner (16:9)
-              </span>
-              <div className="relative w-full aspect-[16/9] rounded-xl overflow-hidden bg-[#161d2b] border border-white/10 group">
-                <img
-                  src={bannerUrl}
-                  alt="Banner preview"
-                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = '/images/storefront/hero-discovery.jpg';
-                  }}
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-3">
-                  <div className="min-w-0">
-                    <span className="text-[9px] font-mono text-[#FF5A36] uppercase tracking-wider block">
-                      {selectedEvent.tourName || 'LIVE CONCERT'}
-                    </span>
-                    <h4 className="text-xs font-bold text-white truncate">
-                      {selectedEvent.title}
-                    </h4>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Poster Preview */}
-            <div className="space-y-1.5">
-              <span className="text-[11px] font-medium text-slate-400 block">
-                Storefront Ticket Card Poster (3:4)
-              </span>
-              <div className="flex justify-center">
-                <div className="relative w-48 aspect-[3/4] rounded-2xl overflow-hidden bg-[#161d2b] border border-white/15 shadow-2xl group">
+            {/* Poster & Banner Preview */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start">
+              {/* Poster Preview (3:4) */}
+              <div className="sm:col-span-5 space-y-1.5">
+                <span className="text-[11px] font-medium text-slate-400 block">
+                  Official Poster (3:4)
+                </span>
+                <div className="relative w-full max-w-[180px] aspect-[3/4] rounded-xl overflow-hidden bg-[#161d2b] border border-white/15 shadow-2xl group">
                   <img
                     src={posterUrl}
                     alt="Poster preview"
@@ -557,13 +566,40 @@ export const EventMediaTab: React.FC = () => {
                     }}
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
-                  <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between">
-                    <span className="px-2 py-0.5 rounded bg-black/60 backdrop-blur-md text-[9px] font-bold text-[#FF5A36] border border-white/10">
-                      OFFICIAL POSTER
+                  <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-1">
+                    <span className="px-1.5 py-0.5 rounded bg-black/60 backdrop-blur-md text-[8px] font-bold text-[#FF5A36] border border-white/10">
+                      POSTER
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-cyan-400/20 backdrop-blur-md text-[9px] font-bold text-cyan-300 border border-cyan-400/30">
+                    <span className="px-1.5 py-0.5 rounded bg-cyan-400/20 backdrop-blur-md text-[8px] font-bold text-cyan-300 border border-cyan-400/30">
                       VERIFIED
                     </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Banner Preview (16:9) */}
+              <div className="sm:col-span-7 space-y-1.5">
+                <span className="text-[11px] font-medium text-slate-400 block">
+                  Storefront Hero Banner (16:9)
+                </span>
+                <div className="relative w-full aspect-[16/9] rounded-xl overflow-hidden bg-[#161d2b] border border-white/10 group">
+                  <img
+                    src={bannerUrl}
+                    alt="Banner preview"
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = '/images/storefront/hero-discovery.jpg';
+                    }}
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-3">
+                    <div className="min-w-0">
+                      <span className="text-[9px] font-mono text-[#FF5A36] uppercase tracking-wider block">
+                        {selectedEvent.tourName || 'LIVE CONCERT'}
+                      </span>
+                      <h4 className="text-xs font-bold text-white truncate">
+                        {selectedEvent.title}
+                      </h4>
+                    </div>
                   </div>
                 </div>
               </div>

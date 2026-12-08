@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { StorefrontLayout } from '../../components/storefront/layout/StorefrontLayout';
 import { HorizontalEventCarousel } from '../../components/storefront/HorizontalEventCarousel';
-import { STOREFRONT_EVENTS } from '../../data/storefrontCatalog';
+import { useStorefrontEvents } from '../../hooks/useStorefrontMedia';
 
 export const StorefrontDiscoveryPage: React.FC = () => {
   // Live seconds countdown ticker
@@ -19,6 +19,10 @@ export const StorefrontDiscoveryPage: React.FC = () => {
   // Auto-sliding 10-events track state
   const [eventSlideIndex, setEventSlideIndex] = useState(0);
 
+  const storefrontEvents = useStorefrontEvents();
+  const findEventBanner = (id: string, fallback: string) =>
+    storefrontEvents.find((e) => e.id === id)?.bannerImage || fallback;
+
   const heroSlides = [
     {
       id: 'atsh-2026',
@@ -28,7 +32,7 @@ export const StorefrontDiscoveryPage: React.FC = () => {
       gradient: 'from-[#ffb4a8] via-[#ff5945] to-[#d0bcff]',
       description:
         'The biggest music festival of the year featuring top artists with international standard L-Acoustics K1 surround sound and multi-dimensional laser visual effects.',
-      bgImage: '/images/storefront/concert-hero.jpg',
+      bgImage: findEventBanner('atsh-2026', '/images/storefront/concert-hero.jpg'),
       countdownDays: '02',
       countdownHours: '14',
       countdownMins: '23',
@@ -41,7 +45,7 @@ export const StorefrontDiscoveryPage: React.FC = () => {
       gradient: 'from-[#d0bcff] via-[#4cd7f6] to-[#ffb4a8]',
       description:
         'The explosive Hip-hop & EDM night featuring top SpaceSpeakers producers and rappers with 3D visual projection.',
-      bgImage: '/images/storefront/gallery-finale.jpg',
+      bgImage: findEventBanner('mixtape-hanoi-2026', '/images/storefront/gallery-finale.jpg'),
       countdownDays: '05',
       countdownHours: '08',
       countdownMins: '45',
@@ -54,7 +58,7 @@ export const StorefrontDiscoveryPage: React.FC = () => {
       gradient: 'from-[#4cd7f6] via-[#acedff] to-[#ff5945]',
       description:
         'Legendary pop boyband returns to Vietnam on their 25th anniversary global tour performing timeless classic hits.',
-      bgImage: '/images/storefront/concert-stage.jpg',
+      bgImage: findEventBanner('westlife-vn-2026', '/images/storefront/concert-stage.jpg'),
       countdownDays: '14',
       countdownHours: '19',
       countdownMins: '10',
@@ -115,7 +119,7 @@ export const StorefrontDiscoveryPage: React.FC = () => {
   );
 
   // 100% active search & filter matching (supports Vietnamese accent & non-accent)
-  const filteredEvents = STOREFRONT_EVENTS.filter((e) => {
+  const filteredEvents = storefrontEvents.filter((e) => {
     // 1. Text search query (title, venue, address, subtitle, tour, desc, organizer, artists)
     if (searchQuery.trim()) {
       const q = normalizeSearch(searchQuery);

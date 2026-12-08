@@ -1,8 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { UPCOMING_CONCERTS } from '../../data/storefrontCatalog';
+import { useStorefrontEvents } from '../../hooks/useStorefrontMedia';
 
 export const HorizontalEventCarousel: React.FC = () => {
+  const storefrontEvents = useStorefrontEvents();
+  const upcomingItems = UPCOMING_CONCERTS.map((item) => {
+    const matched = storefrontEvents.find((e) => e.id === item.eventId);
+    return matched ? { ...item, image: matched.bannerImage || matched.posterImage || item.image } : item;
+  });
   const [slideIndex, setSlideIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -61,7 +67,7 @@ export const HorizontalEventCarousel: React.FC = () => {
             <div className="flex items-center gap-3">
               {/* Dot indicators */}
               <div className="hidden sm:flex items-center gap-1.5 mr-2">
-                {UPCOMING_CONCERTS.map((item, idx) => (
+                {upcomingItems.map((item, idx) => (
                   <button
                     key={item.id}
                     type="button"
@@ -100,9 +106,9 @@ export const HorizontalEventCarousel: React.FC = () => {
         </div>
 
         {/* Responsive Grid layout for <= 3 items, or horizontal slider for > 3 items */}
-        {UPCOMING_CONCERTS.length <= 3 ? (
+        {upcomingItems.length <= 3 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 w-full py-2">
-            {UPCOMING_CONCERTS.map((item) => (
+            {upcomingItems.map((item) => (
               <div
                 key={item.id}
                 className="w-full flex flex-col rounded-2xl overflow-hidden bg-[#191b23] border border-[#33343d]/40 shadow-xl group hover:shadow-[0_0_32px_rgba(255,89,69,0.3)] hover:border-[#ff5945]/50 transition-all duration-300"
@@ -165,7 +171,7 @@ export const HorizontalEventCarousel: React.FC = () => {
                 transform: `translateX(-${slideIndex * cardStep}px)`,
               }}
             >
-              {UPCOMING_CONCERTS.map((item, idx) => (
+              {upcomingItems.map((item, idx) => (
                 <div
                   key={item.id}
                   ref={idx === 0 ? cardRef : undefined}

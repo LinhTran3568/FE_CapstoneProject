@@ -514,6 +514,14 @@ export const organizerStoreApi = {
     await fetch(url, { method: 'POST' });
   },
 
+  getAllEventMedia: async (): Promise<Record<string, EventMediaConfig>> => {
+    const res = await fetchWithOrganizerFallback('/events/media', {
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) throw new Error(`Unable to load event media list (HTTP ${res.status})`);
+    return res.json();
+  },
+
   getEventMedia: async (eventId: string): Promise<EventMediaConfig> => {
     const res = await fetchWithOrganizerFallback(`/events/${encodeURIComponent(eventId)}/media`, {
       headers: { Accept: 'application/json' },

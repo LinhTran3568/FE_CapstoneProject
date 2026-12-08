@@ -2,12 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { StorefrontLayout } from '../../components/storefront/layout/StorefrontLayout';
 import { InteractiveStadiumMap } from '../../components/storefront/InteractiveStadiumMap';
-import { getStorefrontEventById } from '../../data/storefrontCatalog';
+import { useStorefrontEvent } from '../../hooks/useStorefrontMedia';
 
 export const StorefrontTicketSelectPage: React.FC = () => {
   const { eventId } = useParams<{ eventId?: string }>();
   const navigate = useNavigate();
-  const event = getStorefrontEventById(eventId);
+  const event = useStorefrontEvent(eventId);
 
   // Countdown timer in header
   const [totalSeconds, setTotalSeconds] = useState(594); // 09:54
