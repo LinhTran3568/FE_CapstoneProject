@@ -1,7 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { TicketShieldLogo } from '../../ui/TicketShieldLogo';
-import { useAuthStore } from '../../../stores/authStore';
 
 interface StorefrontLayoutProps {
   children: React.ReactNode;
@@ -13,7 +12,6 @@ export const StorefrontLayout: React.FC<StorefrontLayoutProps> = ({
   children,
 }) => {
   const location = useLocation();
-  const { user, isAuthenticated } = useAuthStore();
 
   return (
     <div className="bg-[#11131b] font-sans text-[#e1e1ed] antialiased selection:bg-[#ff5945] selection:text-white min-h-screen flex flex-col">
@@ -89,28 +87,6 @@ export const StorefrontLayout: React.FC<StorefrontLayoutProps> = ({
               Secondary Market
             </Link>
           </nav>
-
-          {/* Right Action: Profile (if authenticated) */}
-          <div className="flex items-center gap-3 shrink-0 min-w-[40px] justify-end">
-            {isAuthenticated && user && (
-              <Link to="/profile" className="flex items-center gap-2.5 group">
-                <div className="relative">
-                  <div className="w-9 h-9 rounded-full ring-2 ring-[#ff5945]/40 overflow-hidden bg-[#282a32] flex items-center justify-center font-bold text-xs text-[#ffb4a8]">
-                    {user.fullName ? user.fullName.charAt(0).toUpperCase() : (user.email ? user.email.charAt(0).toUpperCase() : 'U')}
-                  </div>
-                  <div className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-[#4cd7f6] rounded-full ring-2 ring-[#0c0e16]" />
-                </div>
-                <div className="hidden lg:flex flex-col text-left">
-                  <span className="text-xs font-semibold text-[#e1e1ed] group-hover:text-[#ffb4a8] transition-colors leading-tight truncate max-w-[120px]">
-                    {user.fullName || user.email?.split('@')[0] || 'Guest'}
-                  </span>
-                  <span className="text-[10px] text-[#ffb4a8] font-bold uppercase tracking-wider">
-                    {user.role || 'MEMBER'}
-                  </span>
-                </div>
-              </Link>
-            )}
-          </div>
         </div>
       </header>
 
