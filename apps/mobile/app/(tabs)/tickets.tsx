@@ -145,24 +145,13 @@ export default function MobileTicketsScreen() {
     if (!silent) setLoading(true);
     setError(null);
     try {
-      const data = await resaleListingsApi.getMyPurchasedTickets();
-      const passes = expandPurchasedTickets(data);
-      // Core owns the wallet. Render its response immediately instead of
-      // blocking the whole screen while the organizer status is reconciled.
-      setTickets(passes);
-      if (!silent) setLoading(false);
-
-      const [liveStatuses, myListingsRaw] = await Promise.all([
-        mockTicketsApi.getTicketStatuses(
-          passes.map((ticket) => ticket.ticketPassCode)
-        ),
+      const [data, myListingsRaw] = await Promise.all([
+        resaleListingsApi.getMyPurchasedTickets(),
         resaleListingsApi.getMyListings().catch(() => []),
       ]);
+      const passes = expandPurchasedTickets(data);
 
-      const mergedStatuses = new Map<string, string>();
-      liveStatuses.forEach((value, key) => {
-        if (key) mergedStatuses.set(key.trim().toUpperCase(), value);
-      });
+      const listingStatuses = new Map<string, string>();
       const myListings: any[] = Array.isArray(myListingsRaw)
         ? myListingsRaw
         : (myListingsRaw as any)?.data || (myListingsRaw as any)?.items || [];
@@ -171,20 +160,42 @@ export default function MobileTicketsScreen() {
         if (!code) continue;
         const rawStatus = String(listing?.listingStatus || '').trim().toLowerCase();
         if (rawStatus === 'sold') {
-          mergedStatuses.set(code, 'TRANSFERRED');
+          listingStatuses.set(code, 'TRANSFERRED');
         } else if (
           (rawStatus === 'verified' || rawStatus === 'active' || rawStatus === 'transacting') &&
-          mergedStatuses.get(code) !== 'TRANSFERRED'
+          listingStatuses.get(code) !== 'TRANSFERRED'
         ) {
-          mergedStatuses.set(code, 'LOCKED_FOR_RESALE');
+          listingStatuses.set(code, 'LOCKED_FOR_RESALE');
         }
       }
 
-      setTickets(
-        passes.map((ticket) =>
-          withGateStatus(ticket, mergedStatuses.get((ticket.ticketPassCode || '').trim().toUpperCase()))
-        )
+      // Apply Core listing locks immediately so listed/sold passes NEVER flash as "Open Pass".
+      const corePasses = passes.map((ticket) =>
+        withGateStatus(ticket, listingStatuses.get((ticket.ticketPassCode || '').trim().toUpperCase()))
       );
+      setTickets(corePasses);
+      if (!silent) setLoading(false);
+
+      // Reconcile organizer gate check-in status (e.g. USED) in the background.
+      const liveStatuses = await mockTicketsApi.getTicketStatuses(
+        corePasses.map((ticket) => ticket.ticketPassCode)
+      );
+      if (liveStatuses.size > 0) {
+        const mergedStatuses = new Map<string, string>();
+        liveStatuses.forEach((value, key) => {
+          if (key) mergedStatuses.set(key.trim().toUpperCase(), value);
+        });
+        // Preserve Core listing lock/sold status over organizer status.
+        listingStatuses.forEach((value, key) => {
+          mergedStatuses.set(key, value);
+        });
+
+        setTickets(
+          passes.map((ticket) =>
+            withGateStatus(ticket, mergedStatuses.get((ticket.ticketPassCode || '').trim().toUpperCase()))
+          )
+        );
+      }
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Unable to sync tickets. Please try again.';

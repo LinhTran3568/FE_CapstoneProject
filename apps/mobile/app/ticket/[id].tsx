@@ -66,24 +66,18 @@ export default function TicketDetailScreen() {
     }
     setLoadError(null);
     try {
-      const allTickets = expandPurchasedTickets(await resaleListingsApi.getMyPurchasedTickets());
+      const [purchasedRaw, myListingsRaw] = await Promise.all([
+        resaleListingsApi.getMyPurchasedTickets(),
+        resaleListingsApi.getMyListings().catch(() => []),
+      ]);
+      const allTickets = expandPurchasedTickets(purchasedRaw);
       const found =
         (allTickets || []).find(
           (t) => t.ticketPassCode === id || t.listingId === id || t.escrowId === id
         ) || null;
-      // Render immediately from Core response; never block on organizer gate status check.
-      setTicket(found);
-      setLoading(false);
 
+      let listingStatus: string | undefined;
       if (found?.ticketPassCode) {
-        const [liveStatuses, myListingsRaw] = await Promise.all([
-          mockTicketsApi.getTicketStatuses([found.ticketPassCode]).catch(() => new Map<string, string>()),
-          resaleListingsApi.getMyListings().catch(() => []),
-        ]);
-        const merged = new Map<string, string>();
-        liveStatuses.forEach((value, key) => {
-          if (key) merged.set(key.trim().toUpperCase(), value);
-        });
         const targetCode = found.ticketPassCode.trim().toUpperCase();
         const myListings: any[] = Array.isArray(myListingsRaw)
           ? myListingsRaw
@@ -93,15 +87,33 @@ export default function TicketDetailScreen() {
           if (code !== targetCode) continue;
           const rawStatus = String(listing?.listingStatus || '').trim().toLowerCase();
           if (rawStatus === 'sold') {
-            merged.set(code, 'TRANSFERRED');
+            listingStatus = 'TRANSFERRED';
           } else if (
             (rawStatus === 'verified' || rawStatus === 'active' || rawStatus === 'transacting') &&
-            merged.get(code) !== 'TRANSFERRED'
+            listingStatus !== 'TRANSFERRED'
           ) {
-            merged.set(code, 'LOCKED_FOR_RESALE');
+            listingStatus = 'LOCKED_FOR_RESALE';
           }
         }
-        setTicket(withGateStatus(found, merged.get(targetCode)));
+      }
+
+      // Render immediately with Core listing lock applied; never block on organizer gate status check.
+      const coreFound = found ? withGateStatus(found, listingStatus) : null;
+      setTicket(coreFound);
+      setLoading(false);
+
+      if (found?.ticketPassCode && !listingStatus) {
+        const liveStatuses = await mockTicketsApi
+          .getTicketStatuses([found.ticketPassCode])
+          .catch(() => new Map<string, string>());
+        const targetCode = found.ticketPassCode.trim().toUpperCase();
+        let gateStatus: string | undefined;
+        liveStatuses.forEach((value, key) => {
+          if (key && key.trim().toUpperCase() === targetCode) gateStatus = value;
+        });
+        if (gateStatus) {
+          setTicket(withGateStatus(found, gateStatus));
+        }
       }
     } catch (error) {
       if (!cached) {
