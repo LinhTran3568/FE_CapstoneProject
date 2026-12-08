@@ -2,7 +2,16 @@ import type {
   CopilotChatRequest,
   CopilotChatResponse,
 } from '@ticketshield/types';
-import { httpClient, API_CONFIG } from './client';
+import { axiosClient, httpClient, API_CONFIG } from './client';
+
+axiosClient.interceptors.request.use(
+  config => {
+    config.timeout = 30_000;
+    return config;
+  },
+  undefined,
+  { runWhen: config => config.method === 'post' && config.url === `${API_CONFIG.baseURL}/copilot/chat` },
+);
 
 export const copilotApi = {
   /**
