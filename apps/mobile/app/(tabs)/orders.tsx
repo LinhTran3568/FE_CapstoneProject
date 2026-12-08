@@ -32,7 +32,7 @@ import {
 } from 'lucide-react-native';
 import * as Clipboard from 'expo-clipboard';
 import { theme } from '../../src/theme';
-import { API_CONFIG, getDisputableTickets, resaleListingsApi } from '@ticketshield/api-client';
+import { API_CONFIG, getDisputableTickets, mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
 import * as signalR from '@microsoft/signalr';
 import { FintechButton } from '../../src/components/FintechButton';
 import { formatPrice, formatEventDateTime } from '../../src/utils/format';
@@ -207,11 +207,24 @@ export default function MobileOrdersScreen() {
         ? listings
         : (listings as any)?.data || (listings as any)?.items || [];
 
+      const liveGateStatuses = await mockTicketsApi
+        .getTicketStatuses(
+          safeTickets.flatMap((t) => [
+            t.ticketPassCode,
+            ...(t.bundleItems || []).map((b) => b.ticketCode),
+          ])
+        )
+        .catch(() => new Map<string, string>());
+
       const buyOrders: MobileEscrowOrder[] = safeTickets.map((t) => {
-        const isDisputed = t.status === 'DISPUTED' || Boolean(t.disputeId);
+        const isDisputed =
+          t.status === 'DISPUTED' ||
+          (Boolean(t.disputeId) && String(t.escrowStatus || '').toLowerCase() === 'disputed');
+        const isTicketUsed = (code?: string | null, status?: string | null) =>
+          status === 'USED' || (Boolean(code) && liveGateStatuses.get(code!.trim()) === 'USED');
         const isCheckedIn = t.bundleItems?.length
-          ? t.bundleItems.every((item) => item.status === 'USED')
-          : t.status === 'USED';
+          ? t.bundleItems.every((item) => isTicketUsed(item.ticketCode, item.status))
+          : isTicketUsed(t.ticketPassCode, t.status);
         const canReport = getDisputableTickets(t).length > 0;
         return {
           orderId: t.escrowId ? `ORD-${t.escrowId.slice(-8).toUpperCase()}` : `ORD-${t.ticketPassCode}`,

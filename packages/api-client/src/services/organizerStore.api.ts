@@ -8,10 +8,15 @@ export const ORGANIZER_API_PATH = '/api/organizer';
 const dynamicSlugCache = new Map<string, string>();
 
 let customOrganizerApiBase: string | null = null;
+let customMockOrganizerApiBase: string | null = null;
 let activePortOverride: number | null = null;
 
 export const setOrganizerApiBaseUrl = (url: string): void => {
   customOrganizerApiBase = url;
+};
+
+export const setMockOrganizerApiBaseUrl = (url: string): void => {
+  customMockOrganizerApiBase = url;
 };
 
 export const resetOrganizerPortOverride = (): void => {
@@ -113,6 +118,12 @@ async function fetchWithOrganizerFallback(
 }
 
 export const getMockOrganizerBaseUrl = (): string => {
+  if (customMockOrganizerApiBase) {
+    return customMockOrganizerApiBase
+      .replace(/\/$/, '')
+      .replace(/\/api\/organizer$/, '');
+  }
+
   try {
     const globalObj = typeof globalThis !== 'undefined' ? (globalThis as any) : {};
     const win = typeof window !== 'undefined' ? (window as any) : {};

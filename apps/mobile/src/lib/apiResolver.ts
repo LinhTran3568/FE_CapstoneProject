@@ -2,6 +2,8 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import {
   setApiBaseUrl,
+  setMockOrganizerApiBaseUrl,
+  setOrganizerApiBaseUrl,
   setTokenAdapter,
 } from '@ticketshield/api-client';
 import { secureStorage, mobileSecureStoreAdapter } from './secureStore';
@@ -210,6 +212,15 @@ export async function initApiGateway(): Promise<GatewayInfo> {
 
   const gatewayInfo = await resolveApiGatewayUrl();
   setApiBaseUrl(gatewayInfo.url);
+
+  const organizerUrl = process.env.EXPO_PUBLIC_ORGANIZER_API_BASE_URL;
+  const mockOrganizerUrl = process.env.EXPO_PUBLIC_MOCK_ORGANIZER_API_BASE_URL || organizerUrl;
+  if (organizerUrl && organizerUrl.trim().length > 0) {
+    setOrganizerApiBaseUrl(organizerUrl.trim());
+  }
+  if (mockOrganizerUrl && mockOrganizerUrl.trim().length > 0) {
+    setMockOrganizerApiBaseUrl(mockOrganizerUrl.trim());
+  }
 
   if (!isInitialized) {
     console.log(`[TicketShield Mobile] Dynamic Gateway Resolved: ${gatewayInfo.url} (Source: ${gatewayInfo.source})`);
