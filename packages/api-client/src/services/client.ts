@@ -53,8 +53,8 @@ export interface TokenStorageAdapter {
 export const defaultWebTokenAdapter: TokenStorageAdapter = {
   getToken: () => {
     try {
-      return typeof window !== 'undefined' && window.localStorage
-        ? localStorage.getItem(TOKEN_STORAGE_KEY)
+      return typeof window !== 'undefined' && window.sessionStorage
+        ? sessionStorage.getItem(TOKEN_STORAGE_KEY)
         : null;
     } catch {
       return null;
@@ -62,8 +62,8 @@ export const defaultWebTokenAdapter: TokenStorageAdapter = {
   },
   getRefreshToken: () => {
     try {
-      return typeof window !== 'undefined' && window.localStorage
-        ? localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY)
+      return typeof window !== 'undefined' && window.sessionStorage
+        ? sessionStorage.getItem(REFRESH_TOKEN_STORAGE_KEY)
         : null;
     } catch {
       return null;
@@ -71,9 +71,9 @@ export const defaultWebTokenAdapter: TokenStorageAdapter = {
   },
   setTokens: (accessToken, refreshToken) => {
     try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        if (accessToken) localStorage.setItem(TOKEN_STORAGE_KEY, accessToken);
-        if (refreshToken) localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, refreshToken);
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        if (accessToken) sessionStorage.setItem(TOKEN_STORAGE_KEY, accessToken);
+        if (refreshToken) sessionStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, refreshToken);
       }
     } catch {
       // Ignore storage error
@@ -81,6 +81,10 @@ export const defaultWebTokenAdapter: TokenStorageAdapter = {
   },
   clearTokens: () => {
     try {
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+        sessionStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
+      }
       if (typeof window !== 'undefined' && window.localStorage) {
         localStorage.removeItem(TOKEN_STORAGE_KEY);
         localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
@@ -144,8 +148,10 @@ axiosClient.interceptors.request.use(
       config.baseURL = API_CONFIG.baseURL;
     }
     const token = await currentTokenAdapter.getToken();
-    if (token && (!config.headers.Authorization || config.headers.Authorization === 'Bearer null')) {
+    if (token) {
       config.headers.Authorization = `Bearer ${token}`;
+    } else if (config.headers.Authorization) {
+      delete config.headers.Authorization;
     }
     return config;
   },
@@ -230,7 +236,6 @@ axiosClient.interceptors.response.use(
           await currentTokenAdapter.setTokens(newAccessToken, newRefreshToken);
 
           if (newAccessToken) {
-            axiosClient.defaults.headers.common['Authorization'] = `Bearer ${newAccessToken}`;
             originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
             processQueue(null, newAccessToken);
             isRefreshingToken = false;

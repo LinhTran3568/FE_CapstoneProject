@@ -74,11 +74,10 @@ export const usePaymentSignalR = ({
     }
 
     const hubUrl = getHubUrl();
-    const token = typeof window !== 'undefined' ? localStorage.getItem(TOKEN_STORAGE_KEY) : null;
 
     const connection = new signalR.HubConnectionBuilder()
       .withUrl(hubUrl, {
-        accessTokenFactory: () => token || '',
+        accessTokenFactory: () => (typeof window !== 'undefined' ? sessionStorage.getItem(TOKEN_STORAGE_KEY) : null) || '',
         transport: signalR.HttpTransportType.WebSockets | signalR.HttpTransportType.LongPolling,
       })
       .withAutomaticReconnect([0, 2000, 5000, 10000])

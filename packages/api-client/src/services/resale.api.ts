@@ -123,7 +123,7 @@ export const resaleApi = {
   closeVerificationBeacon: (verificationId: string): void => {
     if (typeof window === 'undefined' || !verificationId) return;
     try {
-      const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+      const token = sessionStorage.getItem(TOKEN_STORAGE_KEY);
       const url = `${API_CONFIG.baseURL}/ticket-verifications/${verificationId}/close`;
       fetch(url, {
         method: 'POST',

@@ -24,12 +24,12 @@ export const useAuthStore = create<AuthState>((set) => {
 
   return {
     user: null,
-    token: typeof window !== 'undefined' ? localStorage.getItem(TOKEN_STORAGE_KEY) : null,
+    token: typeof window !== 'undefined' ? sessionStorage.getItem(TOKEN_STORAGE_KEY) : null,
     isAuthenticated: false,
     isLoading: true,
     login: (user, token) => {
       if (typeof window !== 'undefined') {
-        localStorage.setItem(TOKEN_STORAGE_KEY, token);
+        sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
       }
       set({ user, token, isAuthenticated: true, isLoading: false });
     },
@@ -41,7 +41,7 @@ export const useAuthStore = create<AuthState>((set) => {
       set({ user });
     },
     checkAuth: async () => {
-      const existingToken = typeof window !== 'undefined' ? localStorage.getItem(TOKEN_STORAGE_KEY) : null;
+      const existingToken = typeof window !== 'undefined' ? sessionStorage.getItem(TOKEN_STORAGE_KEY) : null;
       if (!existingToken) {
         set({ user: null, token: null, isAuthenticated: false, isLoading: false });
         return;

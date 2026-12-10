@@ -11,7 +11,7 @@ export const useDisputeSignalR = () => {
     const root = API_CONFIG.baseURL.replace(/\/api\/v1\/?$/, '');
     const connection = new HubConnectionBuilder()
       .withUrl(`${root}/hubs/disputes`, {
-        accessTokenFactory: () => localStorage.getItem(TOKEN_STORAGE_KEY) ?? '',
+        accessTokenFactory: () => sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? '',
         transport: HttpTransportType.WebSockets | HttpTransportType.LongPolling,
       })
       .withAutomaticReconnect([0, 2_000, 10_000, 30_000])
