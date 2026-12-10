@@ -2,7 +2,6 @@ import React, { useEffect } from 'react';
 import { View, ActivityIndicator } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
 import {
   BeVietnamPro_400Regular,
@@ -22,17 +21,6 @@ import { styles } from '../src/styles/root-layout.styles';
 // Keep the splash screen visible while resources & auth session load
 SplashScreen.preventAutoHideAsync().catch(() => {
   // Ignore if running in unsupported environment
-});
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: 1,
-      staleTime: 30_000,
-      gcTime: 5 * 60_000,
-      refetchOnWindowFocus: false,
-    },
-  },
 });
 
 function AuthNavigationCoordinator() {
@@ -121,9 +109,5 @@ export default function RootLayout() {
     );
   }
 
-  return (
-    <QueryClientProvider client={queryClient}>
-      <AuthNavigationCoordinator />
-    </QueryClientProvider>
-  );
+  return <AuthNavigationCoordinator />;
 }
