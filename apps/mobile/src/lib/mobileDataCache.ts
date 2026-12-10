@@ -1,4 +1,4 @@
-import type { PurchasedTicketDto, ResaleListingDetailDto } from '@ticketshield/types';
+import type { PurchasedTicketDto, ResaleFeeConfigDto, ResaleListingDetailDto } from '@ticketshield/types';
 import { mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
 
 const TERMINAL_GATE_STATUSES = new Set([
@@ -13,12 +13,14 @@ const TERMINAL_GATE_STATUSES = new Set([
 let cachedPurchasedTickets: PurchasedTicketDto[] | null = null;
 let cachedMyListings: any[] | null = null;
 let cachedMarketplaceListings: ResaleListingDetailDto[] | null = null;
+let cachedFeePolicy: ResaleFeeConfigDto | null = null;
 
 // Normalized uppercase ticketCode -> latest known gate status (e.g. 'USED')
 const cachedGateStatuses = new Map<string, string>();
 
 let inFlightPurchased: Promise<PurchasedTicketDto[]> | null = null;
 let inFlightListings: Promise<any[]> | null = null;
+let inFlightFeePolicy: Promise<ResaleFeeConfigDto> | null = null;
 
 export function getCachedPurchasedTickets(): PurchasedTicketDto[] | null {
   return cachedPurchasedTickets;
@@ -34,6 +36,26 @@ export function getCachedMarketplaceListings(): ResaleListingDetailDto[] | null 
 
 export function setCachedMarketplaceListings(items: ResaleListingDetailDto[]): void {
   cachedMarketplaceListings = items;
+}
+
+export function getCachedFeePolicy(): ResaleFeeConfigDto | null {
+  return cachedFeePolicy;
+}
+
+export async function fetchFeePolicyDeduped(): Promise<ResaleFeeConfigDto> {
+  if (inFlightFeePolicy) return inFlightFeePolicy;
+
+  inFlightFeePolicy = resaleListingsApi
+    .getFeePolicy()
+    .then((config) => {
+      cachedFeePolicy = config;
+      return config;
+    })
+    .finally(() => {
+      inFlightFeePolicy = null;
+    });
+
+  return inFlightFeePolicy;
 }
 
 export function getCachedGateStatuses(): Map<string, string> {
@@ -193,6 +215,7 @@ export function prefetchUserPortfolio(): void {
   void Promise.all([
     fetchPurchasedTicketsDeduped().catch(() => []),
     fetchMyListingsDeduped().catch(() => []),
+    fetchFeePolicyDeduped().catch(() => null),
   ]);
 }
 
@@ -200,7 +223,9 @@ export function clearMobileDataCache(): void {
   cachedPurchasedTickets = null;
   cachedMyListings = null;
   cachedMarketplaceListings = null;
+  cachedFeePolicy = null;
   cachedGateStatuses.clear();
   inFlightPurchased = null;
   inFlightListings = null;
+  inFlightFeePolicy = null;
 }

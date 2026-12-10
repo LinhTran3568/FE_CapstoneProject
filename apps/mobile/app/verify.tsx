@@ -27,6 +27,12 @@ import {
 import * as Clipboard from 'expo-clipboard';
 import { bankAccountsApi, resaleApi, resaleListingsApi } from '@ticketshield/api-client';
 import type { PurchasedTicketDto, ResaleFeeConfigDto } from '@ticketshield/types';
+import {
+  fetchFeePolicyDeduped,
+  fetchPurchasedTicketsDeduped,
+  getCachedFeePolicy,
+  getCachedPurchasedTickets,
+} from '../src/lib/mobileDataCache';
 import { theme } from '../src/theme';
 import { Text } from '../src/components/AppText';
 import { FintechInput } from '../src/components/FintechInput';
@@ -82,8 +88,8 @@ export default function MobileVerifyTicketScreen() {
   const [isPrivateListing, setIsPrivateListing] = useState(false);
   const [publishedPrivateToken, setPublishedPrivateToken] = useState<string | null>(null);
   const [isCopied, setIsCopied] = useState(false);
-  const [feeConfig, setFeeConfig] = useState<ResaleFeeConfigDto | null>(null);
-  const [isLoadingFeeConfig, setIsLoadingFeeConfig] = useState(true);
+  const [feeConfig, setFeeConfig] = useState<ResaleFeeConfigDto | null>(() => getCachedFeePolicy());
+  const [isLoadingFeeConfig, setIsLoadingFeeConfig] = useState(() => !getCachedFeePolicy());
   const [feeConfigError, setFeeConfigError] = useState<string | null>(null);
   // A missing payout account should redirect a user when they enter Sell, but
   // must not trap them in a Sell → Payout → Back → Payout navigation loop.
@@ -140,13 +146,21 @@ export default function MobileVerifyTicketScreen() {
   // Fee settings are administered by the backend. Never derive buyer or seller
   // amounts from a client-side percentage because the policy can change at runtime.
   const loadFeeConfig = useCallback(async () => {
-    setIsLoadingFeeConfig(true);
+    const cached = getCachedFeePolicy();
+    if (cached) {
+      setFeeConfig(cached);
+      setIsLoadingFeeConfig(false);
+    } else {
+      setIsLoadingFeeConfig(true);
+    }
     setFeeConfigError(null);
     try {
-      setFeeConfig(await resaleListingsApi.getFeePolicy());
+      setFeeConfig(await fetchFeePolicyDeduped());
     } catch {
-      setFeeConfig(null);
-      setFeeConfigError('Unable to load the current resale fee policy. Please try again.');
+      if (!cached) {
+        setFeeConfig(null);
+        setFeeConfigError('Unable to load the current resale fee policy. Please try again.');
+      }
     } finally {
       setIsLoadingFeeConfig(false);
     }
@@ -165,39 +179,49 @@ export default function MobileVerifyTicketScreen() {
 
   useEffect(() => {
     let isMounted = true;
-    setIsLoadingTickets(true);
-    resaleListingsApi
-      .getMyPurchasedTickets()
+    const applyTickets = (data: PurchasedTicketDto[]) => {
+      const list: PurchasedTicketDto[] = [];
+      for (const t of data) {
+        if (t.bundleItems && t.bundleItems.length > 0) {
+          for (const item of t.bundleItems) {
+            list.push({
+              ...t,
+              ticketPassCode: item.ticketCode || item.qrCodeData || t.ticketPassCode,
+              seatZone: item.seatZone || t.seatZone,
+            });
+          }
+        } else {
+          list.push(t);
+        }
+      }
+      const eligible = list.filter((t) => {
+        const code = (t.ticketPassCode || t.qrCodeData || '').trim();
+        const status = (t.status || '').trim().toUpperCase();
+        return code.length > 0 && (status === 'VALID' || status === 'IN_ESCROW' || status === '');
+      });
+      setRefundedTicketCodes(
+        new Set(
+          list
+            .filter((t) => (t.status || '').trim().toUpperCase() === 'REFUNDED')
+            .map((t) => (t.ticketPassCode || t.qrCodeData || '').trim().toUpperCase())
+            .filter(Boolean)
+        )
+      );
+      setMyTickets(eligible);
+    };
+
+    const cached = getCachedPurchasedTickets();
+    if (cached) {
+      applyTickets(cached);
+      setIsLoadingTickets(false);
+    } else {
+      setIsLoadingTickets(true);
+    }
+
+    fetchPurchasedTicketsDeduped()
       .then((data) => {
         if (!isMounted) return;
-        const list: PurchasedTicketDto[] = [];
-        for (const t of data) {
-          if (t.bundleItems && t.bundleItems.length > 0) {
-            for (const item of t.bundleItems) {
-              list.push({
-                ...t,
-                ticketPassCode: item.ticketCode || item.qrCodeData || t.ticketPassCode,
-                seatZone: item.seatZone || t.seatZone,
-              });
-            }
-          } else {
-            list.push(t);
-          }
-        }
-        const eligible = list.filter((t) => {
-          const code = (t.ticketPassCode || t.qrCodeData || '').trim();
-          const status = (t.status || '').trim().toUpperCase();
-          return code.length > 0 && (status === 'VALID' || status === 'IN_ESCROW' || status === '');
-        });
-        setRefundedTicketCodes(
-          new Set(
-            list
-              .filter((t) => (t.status || '').trim().toUpperCase() === 'REFUNDED')
-              .map((t) => (t.ticketPassCode || t.qrCodeData || '').trim().toUpperCase())
-              .filter(Boolean)
-          )
-        );
-        setMyTickets(eligible);
+        applyTickets(data);
       })
       .catch(() => {})
       .finally(() => {

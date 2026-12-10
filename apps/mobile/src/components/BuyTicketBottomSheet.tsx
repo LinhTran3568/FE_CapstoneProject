@@ -41,6 +41,12 @@ import { EventPoster } from './EventPoster';
 import { FintechButton } from './FintechButton';
 import { FintechInput } from './FintechInput';
 import { useAuthStore } from '../stores/authStore';
+import {
+  fetchFeePolicyDeduped,
+  getCachedFeePolicy,
+  prefetchUserPortfolio,
+} from '../lib/mobileDataCache';
+import { joinListingGroups, subscribeRealtime } from '../lib/realtime';
 import { theme } from '../theme';
 import {
   formatCountdown,
@@ -95,7 +101,7 @@ export const BuyTicketBottomSheet: React.FC<BuyTicketBottomSheetProps> = ({
   // D2: shown above the QR when the hold was extended (same amount and payment code).
   const [holdNotice, setHoldNotice] = useState<string | null>(null);
   const [holdError, setHoldError] = useState<string | null>(null);
-  const [feeConfig, setFeeConfig] = useState<ResaleFeeConfigDto | null>(null);
+  const [feeConfig, setFeeConfig] = useState<ResaleFeeConfigDto | null>(() => getCachedFeePolicy());
   const [isLoadingFeeConfig, setIsLoadingFeeConfig] = useState(false);
   const [feeConfigError, setFeeConfigError] = useState<string | null>(null);
 
@@ -146,16 +152,21 @@ export const BuyTicketBottomSheet: React.FC<BuyTicketBottomSheetProps> = ({
     if (!visible || !listing) return;
 
     let isActive = true;
-    setIsLoadingFeeConfig(true);
+    const cached = getCachedFeePolicy();
+    if (cached) {
+      setFeeConfig(cached);
+      setIsLoadingFeeConfig(false);
+    } else {
+      setIsLoadingFeeConfig(true);
+    }
     setFeeConfigError(null);
 
-    resaleListingsApi
-      .getFeePolicy()
+    fetchFeePolicyDeduped()
       .then((config) => {
         if (isActive) setFeeConfig(config);
       })
       .catch(() => {
-        if (isActive) {
+        if (isActive && !cached) {
           setFeeConfig(null);
           setFeeConfigError('Unable to load the current payment fee. Please try again.');
         }
@@ -209,13 +220,50 @@ export const BuyTicketBottomSheet: React.FC<BuyTicketBottomSheetProps> = ({
     };
   }, [holdData]);
 
-  // Auto-polling payment status every 3 seconds while hold session is active (FE-MOB-9.3.4)
-  useEffect(() => {
-    if (!visible || !holdData || purchaseSuccess || secondsLeft === 0) return;
+  const isHoldActive = secondsLeft > 0;
 
-    let isPolling = true;
+  // Instant realtime payment confirmation via shared SignalR + 3-second polling fallback (FE-MOB-9.3.4)
+  useEffect(() => {
+    if (!visible || !holdData || purchaseSuccess || !isHoldActive) return;
+
+    let isActive = true;
+    const completePayment = () => {
+      if (!isActive) return;
+      isActive = false;
+      clearInterval(pollInterval);
+      setPurchaseSuccess(true);
+      prefetchUserPortfolio();
+      onSuccess?.({
+        orderId: holdData.paymentReference || `TS-${listing?.listingId?.substring(0, 8)}`,
+        listing,
+        escrowId: holdData.escrowId,
+        paymentReference: holdData.paymentReference,
+        totalBuyerPaid: holdData.totalBuyerPaid,
+        recipientName,
+        recipientEmail,
+      });
+    };
+
+    joinListingGroups([holdData.listingId]);
+    const matchesHold = (payload?: any) => {
+      if (!payload) return true;
+      const pListing = String(payload.listingId || '').trim().toLowerCase();
+      const pEscrow = String(payload.escrowId || '').trim().toLowerCase();
+      const pRef = String(payload.paymentReference || '').trim().toUpperCase();
+      return (
+        (pListing && pListing === holdData.listingId.trim().toLowerCase()) ||
+        (pEscrow && holdData.escrowId && pEscrow === holdData.escrowId.trim().toLowerCase()) ||
+        (pRef && holdData.paymentReference && pRef === holdData.paymentReference.trim().toUpperCase())
+      );
+    };
+    const onRealtimePaid = (payload?: any) => {
+      if (matchesHold(payload)) completePayment();
+    };
+    const unsubApproved = subscribeRealtime('PaymentApproved', onRealtimePaid);
+    const unsubSettled = subscribeRealtime('OrderSettled', onRealtimePaid);
+
     const pollInterval = setInterval(async () => {
-      if (!isPolling) return;
+      if (!isActive) return;
       try {
         const status = await resaleListingsApi.getPaymentStatus(holdData.listingId);
         const escrowStatus = status?.escrowStatus?.toLowerCase();
@@ -228,26 +276,15 @@ export const BuyTicketBottomSheet: React.FC<BuyTicketBottomSheetProps> = ({
           escrowStatus === 'released' ||
           listingStatus === 'sold';
 
-        if (hasFunds && isPolling) {
-          isPolling = false;
-          clearInterval(pollInterval);
-          setPurchaseSuccess(true);
-          onSuccess?.({
-            orderId: holdData.paymentReference || `TS-${listing?.listingId?.substring(0, 8)}`,
-            listing,
-            escrowId: holdData.escrowId,
-            paymentReference: holdData.paymentReference,
-            totalBuyerPaid: holdData.totalBuyerPaid,
-            recipientName,
-            recipientEmail,
-          });
+        if (hasFunds && isActive) {
+          completePayment();
         }
       } catch (err: any) {
         // Development data can be reset while this sheet remains open. A
         // missing listing is a closed/stale checkout session, not a retryable
         // payment failure; stop polling so it does not keep producing 404s.
         if (err?.status === 404) {
-          isPolling = false;
+          isActive = false;
           clearInterval(pollInterval);
           setSecondsLeft(0);
           setHoldError('This checkout session is no longer available. Please start a new purchase.');
@@ -256,10 +293,12 @@ export const BuyTicketBottomSheet: React.FC<BuyTicketBottomSheetProps> = ({
     }, 3000);
 
     return () => {
-      isPolling = false;
+      isActive = false;
+      unsubApproved();
+      unsubSettled();
       clearInterval(pollInterval);
     };
-  }, [visible, holdData, purchaseSuccess, secondsLeft, listing, recipientName, recipientEmail, onSuccess]);
+  }, [visible, holdData, purchaseSuccess, isHoldActive, listing, recipientName, recipientEmail, onSuccess]);
 
   const effectiveBundleItems = useMemo(
     () => (bundleItems && bundleItems.length > 0 ? bundleItems : listing ? [listing] : []),
