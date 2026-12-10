@@ -7,6 +7,7 @@ import {
   Modal,
   ActivityIndicator,
   Alert,
+  Platform,
 } from 'react-native';
 import { Text } from '../../src/components/AppText';
 import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -29,8 +30,9 @@ import {
 } from 'lucide-react-native';
 import { useAuthStore } from '../../src/stores/authStore';
 import type { ResaleListingDetailDto } from '@ticketshield/types';
-import { API_CONFIG, resaleListingsApi } from '@ticketshield/api-client';
-import * as signalR from '@microsoft/signalr';
+import { resaleListingsApi } from '@ticketshield/api-client';
+import { getCachedMarketplaceListings, setCachedMarketplaceListings } from '../../src/lib/mobileDataCache';
+import { subscribeMarketplaceGroup, subscribeRealtime } from '../../src/lib/realtime';
 import { theme } from '../../src/theme';
 import { FintechButton } from '../../src/components/FintechButton';
 import { BuyTicketBottomSheet } from '../../src/components/BuyTicketBottomSheet';
@@ -85,8 +87,9 @@ export default function MarketplaceScreen() {
   const [debouncedKeyword, setDebouncedKeyword] = useState('');
   const [priceBand, setPriceBand] = useState<PriceBand>('ALL');
   const [isPriceModalOpen, setIsPriceModalOpen] = useState(false);
-  const [listings, setListings] = useState<ResaleListingDetailDto[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialMarketplace = useMemo(() => getCachedMarketplaceListings(), []);
+  const [listings, setListings] = useState<ResaleListingDetailDto[]>(initialMarketplace ?? []);
+  const [loading, setLoading] = useState(initialMarketplace === null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
@@ -161,7 +164,11 @@ export default function MarketplaceScreen() {
         keyword: term.trim() || undefined,
         size: 50,
       });
-      setListings(res?.items || []);
+      const items = res?.items || [];
+      setListings(items);
+      if (!term.trim()) {
+        setCachedMarketplaceListings(items);
+      }
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Unable to load marketplace listings.';
@@ -174,8 +181,8 @@ export default function MarketplaceScreen() {
   const hasFocusedOnce = useRef(false);
 
   useEffect(() => {
-    loadListings(debouncedKeyword);
-  }, [debouncedKeyword, loadListings]);
+    loadListings(debouncedKeyword, !debouncedKeyword && initialMarketplace !== null);
+  }, [debouncedKeyword, loadListings, initialMarketplace]);
 
   useFocusEffect(
     useCallback(() => {
@@ -190,44 +197,14 @@ export default function MarketplaceScreen() {
   useEffect(() => {
     if (!isAuthenticated) return;
 
-    let disposed = false;
-    const connection = new signalR.HubConnectionBuilder()
-      .withUrl(`${API_CONFIG.baseURL.replace(/\/api\/v1\/?$/, '')}/hubs/payment`, {
-        // Hermes/whatwg-fetch cannot represent Android's network status 0
-        // during SignalR Long Polling. Marketplace realtime is WebSocket-only.
-        transport: signalR.HttpTransportType.WebSockets,
-      })
-      .withAutomaticReconnect()
-      .build();
-    const onMarketplaceListingChanged = () => {
+    const leaveMarketplace = subscribeMarketplaceGroup();
+    const unsubChanged = subscribeRealtime('MarketplaceListingChanged', () => {
       void loadListings(latestSearchTerm.current, true);
-    };
-    connection.on('MarketplaceListingChanged', onMarketplaceListingChanged);
-
-    void connection.start()
-      .then(async () => {
-        // The auth coordinator can redirect while WebSocket negotiation is in flight.
-        // Do not join a group for a screen that has already been disposed.
-        if (disposed) {
-          await connection.stop();
-          return;
-        }
-        await connection.invoke('JoinMarketplace');
-      })
-      .catch((error) => {
-        if (!disposed) {
-          console.warn('[Marketplace realtime] Unable to connect:', error);
-        }
-      });
+    });
 
     return () => {
-      disposed = true;
-      connection.off('MarketplaceListingChanged', onMarketplaceListingChanged);
-      // Calling stop while start() is still negotiating produces SignalR's misleading
-      // "Failed to start ... before stop()" error. The start continuation above closes it.
-      if (connection.state !== signalR.HubConnectionState.Connecting) {
-        void connection.stop().catch(() => {});
-      }
+      unsubChanged();
+      leaveMarketplace();
     };
   }, [isAuthenticated, loadListings]);
 
@@ -529,6 +506,10 @@ export default function MarketplaceScreen() {
           data={pagedListings}
           keyExtractor={(item) => item.listingId}
           renderItem={renderListing}
+          initialNumToRender={6}
+          maxToRenderPerBatch={6}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           refreshing={refreshing}

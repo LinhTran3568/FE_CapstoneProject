@@ -144,6 +144,11 @@ export const getMockOrganizerBaseUrl = (): string => {
     const coreApiBase = getApiBaseUrl();
     if (coreApiBase) {
       const parsed = new URL(coreApiBase);
+      // Production HTTPS gateways (e.g. https://api.ticketshield.id.vn) do not expose :5001;
+      // route to the organizer subdomain instead of hanging on a blocked port.
+      if (parsed.protocol === 'https:' && !parsed.port && parsed.hostname.startsWith('api.')) {
+        return `https://organizer.${parsed.hostname.slice(4)}`;
+      }
       return `${parsed.protocol}//${parsed.hostname}:${getMockOrganizerPort()}`;
     }
   } catch {}

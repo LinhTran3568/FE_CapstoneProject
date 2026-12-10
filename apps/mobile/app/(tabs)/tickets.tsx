@@ -9,6 +9,7 @@ import {
   Share,
   ScrollView,
   TextInput,
+  Platform,
 } from 'react-native';
 import { Text } from '../../src/components/AppText';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -31,8 +32,20 @@ import {
 } from 'lucide-react-native';
 import { theme, fontFamilies } from '../../src/theme';
 import type { PurchasedTicketDto } from '@ticketshield/types';
-import { getDisputableTickets, mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
+import { getDisputableTickets, mockTicketsApi } from '@ticketshield/api-client';
 import { expandPurchasedTickets, getIssuedQrImageUrl, setCachedTicketDetail, withGateStatus } from '../../src/utils/purchasedTickets';
+import {
+  fetchActiveGateStatuses,
+  fetchMyListingsDeduped,
+  fetchPurchasedTicketsDeduped,
+  getCachedGateStatuses,
+  getCachedMyListings,
+  getCachedPurchasedTickets,
+  markTicketUsedInCache,
+  mergeCachedGateStatuses,
+} from '../../src/lib/mobileDataCache';
+import { joinListingGroups, subscribeRealtime } from '../../src/lib/realtime';
+import { useAuthStore } from '../../src/stores/authStore';
 import { PayoutStatusLine } from '../../src/components/PayoutStatusLine';
 import { FintechButton } from '../../src/components/FintechButton';
 import { formatEventDate } from '../../src/utils/format';
@@ -75,13 +88,62 @@ const TICKET_FILTERS: TicketFilterItem[] = [
   { key: 'EXPIRED', label: 'Expired / Other', icon: AlertTriangle },
 ];
 
+function buildListingStatusesMap(myListings: any[]): Map<string, string> {
+  const listingStatuses = new Map<string, string>();
+  for (const listing of myListings) {
+    const code = String(listing?.originalTicketCode || '').trim().toUpperCase();
+    if (!code) continue;
+    const rawStatus = String(listing?.listingStatus || '').trim().toLowerCase();
+    if (rawStatus === 'sold') {
+      listingStatuses.set(code, 'TRANSFERRED');
+    } else if (
+      (rawStatus === 'verified' || rawStatus === 'active' || rawStatus === 'transacting') &&
+      listingStatuses.get(code) !== 'TRANSFERRED'
+    ) {
+      listingStatuses.set(code, 'LOCKED_FOR_RESALE');
+    }
+  }
+  return listingStatuses;
+}
+
+function buildResolvedPasses(
+  rawTickets: PurchasedTicketDto[],
+  myListings: any[],
+  gateStatuses: Map<string, string>
+): PurchasedTicketDto[] {
+  const passes = expandPurchasedTickets(rawTickets);
+  const listingStatuses = buildListingStatusesMap(myListings);
+  const mergedStatuses = new Map<string, string>();
+  gateStatuses.forEach((value, key) => {
+    if (key) mergedStatuses.set(key.trim().toUpperCase(), value);
+  });
+  // Preserve Core listing lock/sold status over organizer status.
+  listingStatuses.forEach((value, key) => {
+    mergedStatuses.set(key, value);
+  });
+  return passes.map((ticket) =>
+    withGateStatus(ticket, mergedStatuses.get((ticket.ticketPassCode || '').trim().toUpperCase()))
+  );
+}
+
 export default function MobileTicketsScreen() {
   const router = useRouter();
-  const [tickets, setTickets] = useState<PurchasedTicketDto[]>([]);
-  const [loading, setLoading] = useState(true);
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const initialTickets = useMemo(() => {
+    const cachedTickets = getCachedPurchasedTickets();
+    if (!cachedTickets) return null;
+    return buildResolvedPasses(
+      cachedTickets,
+      getCachedMyListings() || [],
+      getCachedGateStatuses()
+    );
+  }, []);
+  const [tickets, setTickets] = useState<PurchasedTicketDto[]>(initialTickets ?? []);
+  const [loading, setLoading] = useState(initialTickets === null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const hasLoadedOnce = useRef(false);
+  const hasLoadedOnce = useRef(initialTickets !== null);
+  const fetchSeqRef = useRef(0);
 
   const [selectedTicket, setSelectedTicket] = useState<PurchasedTicketDto | null>(null);
   const [qrLoadFailed, setQrLoadFailed] = useState(false);
@@ -142,66 +204,40 @@ export default function MobileTicketsScreen() {
   }, [totalPages]);
 
   const fetchTickets = useCallback(async (silent = false) => {
+    const seq = ++fetchSeqRef.current;
     if (!silent) setLoading(true);
     setError(null);
     try {
-      const [data, myListingsRaw] = await Promise.all([
-        resaleListingsApi.getMyPurchasedTickets(),
-        resaleListingsApi.getMyListings().catch(() => []),
+      const [data, myListings] = await Promise.all([
+        fetchPurchasedTicketsDeduped(),
+        fetchMyListingsDeduped().catch(() => getCachedMyListings() ?? []),
       ]);
-      const passes = expandPurchasedTickets(data);
 
-      const listingStatuses = new Map<string, string>();
-      const myListings: any[] = Array.isArray(myListingsRaw)
-        ? myListingsRaw
-        : (myListingsRaw as any)?.data || (myListingsRaw as any)?.items || [];
-      for (const listing of myListings) {
-        const code = String(listing?.originalTicketCode || '').trim().toUpperCase();
-        if (!code) continue;
-        const rawStatus = String(listing?.listingStatus || '').trim().toLowerCase();
-        if (rawStatus === 'sold') {
-          listingStatuses.set(code, 'TRANSFERRED');
-        } else if (
-          (rawStatus === 'verified' || rawStatus === 'active' || rawStatus === 'transacting') &&
-          listingStatuses.get(code) !== 'TRANSFERRED'
-        ) {
-          listingStatuses.set(code, 'LOCKED_FOR_RESALE');
-        }
-      }
+      if (seq !== fetchSeqRef.current) return;
 
-      // Apply Core listing locks immediately so listed/sold passes NEVER flash as "Open Pass".
-      const corePasses = passes.map((ticket) =>
-        withGateStatus(ticket, listingStatuses.get((ticket.ticketPassCode || '').trim().toUpperCase()))
-      );
+      // Apply Core listing locks + cached gate statuses immediately so UI & pull-to-refresh finish fast.
+      const corePasses = buildResolvedPasses(data, myListings, getCachedGateStatuses());
       setTickets(corePasses);
+      hasLoadedOnce.current = true;
       if (!silent) setLoading(false);
 
-      // Reconcile organizer gate check-in status (e.g. USED) in the background.
-      const liveStatuses = await mockTicketsApi.getTicketStatuses(
-        corePasses.map((ticket) => ticket.ticketPassCode)
-      );
-      if (liveStatuses.size > 0) {
-        const mergedStatuses = new Map<string, string>();
-        liveStatuses.forEach((value, key) => {
-          if (key) mergedStatuses.set(key.trim().toUpperCase(), value);
-        });
-        // Preserve Core listing lock/sold status over organizer status.
-        listingStatuses.forEach((value, key) => {
-          mergedStatuses.set(key, value);
-        });
+      // Join shared SignalR listing groups so gate check-in / settlement updates arrive in real time.
+      joinListingGroups(corePasses.map((ticket) => ticket.listingId));
 
-        setTickets(
-          passes.map((ticket) =>
-            withGateStatus(ticket, mergedStatuses.get((ticket.ticketPassCode || '').trim().toUpperCase()))
-          )
-        );
-      }
+      // Reconcile organizer gate check-in status (e.g. USED) in the background ONLY for non-terminal passes.
+      void fetchActiveGateStatuses(
+        corePasses.map((ticket) => ({ code: ticket.ticketPassCode, status: ticket.status }))
+      ).then((updatedGateStatuses) => {
+        if (seq !== fetchSeqRef.current) return;
+        setTickets(buildResolvedPasses(data, myListings, updatedGateStatuses));
+      });
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       const message =
         err instanceof Error ? err.message : 'Unable to sync tickets. Please try again.';
       setError(message);
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && seq === fetchSeqRef.current) setLoading(false);
     }
   }, []);
 
@@ -211,6 +247,89 @@ export default function MobileTicketsScreen() {
       hasLoadedOnce.current = true;
     }, [fetchTickets])
   );
+
+  // Instant realtime check-in & settlement updates via shared SignalR socket.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    const handleRealtimeUpdate = (payload?: any) => {
+      if (payload?.ticketUsed) {
+        markTicketUsedInCache({
+          listingId: payload.listingId,
+          escrowId: payload.escrowId,
+        });
+        const targetListingId = String(payload.listingId || '').trim().toLowerCase();
+        const targetEscrowId = String(payload.escrowId || '').trim().toLowerCase();
+        if (targetListingId || targetEscrowId) {
+          setTickets((prev) =>
+            prev.map((ticket) => {
+              const matches =
+                (targetListingId && ticket.listingId.toLowerCase() === targetListingId) ||
+                (targetEscrowId && ticket.escrowId?.toLowerCase() === targetEscrowId);
+              return matches ? withGateStatus(ticket, 'USED') : ticket;
+            })
+          );
+        }
+      }
+      void fetchTickets(true);
+    };
+
+    const unsubApproved = subscribeRealtime('PaymentApproved', handleRealtimeUpdate);
+    const unsubSettled = subscribeRealtime('OrderSettled', handleRealtimeUpdate);
+    const unsubPayout = subscribeRealtime('PayoutCompleted', handleRealtimeUpdate);
+
+    return () => {
+      unsubApproved();
+      unsubSettled();
+      unsubPayout();
+    };
+  }, [fetchTickets, isAuthenticated]);
+
+  // Keep open QR modal synced with live ticket list updates (e.g. when scanned at the gate).
+  useEffect(() => {
+    if (!selectedTicket) return;
+    const latest = tickets.find(
+      (t) =>
+        t.ticketPassCode === selectedTicket.ticketPassCode &&
+        t.listingId === selectedTicket.listingId
+    );
+    if (latest && (latest.status !== selectedTicket.status || latest.escrowStatus !== selectedTicket.escrowStatus)) {
+      setSelectedTicket(latest);
+    }
+  }, [tickets, selectedTicket]);
+
+  // While an active QR pass modal is displayed at the gate, watch ONLY this single ticket code
+  // so check-in reflects within ~2 seconds even before a manual refresh.
+  const activeModalCode = selectedTicket && canOpenPass(selectedTicket) ? selectedTicket.ticketPassCode : null;
+  useEffect(() => {
+    if (!activeModalCode) return;
+    let cancelled = false;
+    const timer = setInterval(() => {
+      void mockTicketsApi
+        .getTicketStatuses([activeModalCode])
+        .then((statuses) => {
+          if (cancelled || statuses.size === 0) return;
+          mergeCachedGateStatuses(statuses);
+          const nextStatus = statuses.get(activeModalCode) || statuses.get(activeModalCode.trim().toUpperCase());
+          if (nextStatus && nextStatus !== 'VALID') {
+            if (nextStatus === 'USED') {
+              markTicketUsedInCache({ ticketCode: activeModalCode });
+            }
+            setTickets((prev) =>
+              prev.map((t) =>
+                t.ticketPassCode === activeModalCode ? withGateStatus(t, nextStatus) : t
+              )
+            );
+            void fetchTickets(true);
+          }
+        })
+        .catch(() => {});
+    }, 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [activeModalCode, fetchTickets]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -491,6 +610,10 @@ export default function MobileTicketsScreen() {
             data={pagedTickets}
             keyExtractor={(item, index) => `${item.ticketPassCode || 'ticket'}-${index}`}
             renderItem={renderTicket}
+            initialNumToRender={6}
+            maxToRenderPerBatch={6}
+            windowSize={5}
+            removeClippedSubviews={Platform.OS === 'android'}
             contentContainerStyle={[
               styles.scrollList,
               filteredTickets.length === 0 && { flexGrow: 1, justifyContent: 'center' },

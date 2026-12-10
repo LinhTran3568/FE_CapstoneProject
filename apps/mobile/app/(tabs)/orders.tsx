@@ -7,6 +7,7 @@ import {
   TextInput,
   ScrollView,
   Modal,
+  Platform,
 } from 'react-native';
 import { Text } from '../../src/components/AppText';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -32,8 +33,17 @@ import {
 } from 'lucide-react-native';
 import * as Clipboard from 'expo-clipboard';
 import { theme } from '../../src/theme';
-import { API_CONFIG, getDisputableTickets, mockTicketsApi, resaleListingsApi } from '@ticketshield/api-client';
-import * as signalR from '@microsoft/signalr';
+import { getDisputableTickets, resaleListingsApi } from '@ticketshield/api-client';
+import {
+  fetchActiveGateStatuses,
+  fetchMyListingsDeduped,
+  fetchPurchasedTicketsDeduped,
+  getCachedGateStatuses,
+  getCachedMyListings,
+  getCachedPurchasedTickets,
+  markTicketUsedInCache,
+} from '../../src/lib/mobileDataCache';
+import { joinListingGroups, subscribeRealtime } from '../../src/lib/realtime';
 import { FintechButton } from '../../src/components/FintechButton';
 import { formatPrice, formatEventDateTime } from '../../src/utils/format';
 import { styles } from '../../src/styles/orders.styles';
@@ -97,11 +107,119 @@ const ORDER_FILTERS: OrderFilterItem[] = [
   { key: 'CANCELLED', label: 'Cancelled', icon: XCircle },
 ];
 
+function buildCombinedOrders(
+  safeTickets: PurchasedTicketDto[],
+  safeListings: any[],
+  gateStatuses: Map<string, string>
+): MobileEscrowOrder[] {
+  const isTicketUsed = (code?: string | null, status?: string | null) => {
+    const upperStatus = (status || '').trim().toUpperCase();
+    if (upperStatus === 'USED') return true;
+    const upperCode = code?.trim().toUpperCase();
+    return Boolean(upperCode && gateStatuses.get(upperCode) === 'USED');
+  };
+
+  const buyOrders: MobileEscrowOrder[] = safeTickets.map((t) => {
+    const isDisputed =
+      t.status === 'DISPUTED' ||
+      (Boolean(t.disputeId) && String(t.escrowStatus || '').toLowerCase() === 'disputed');
+    const isCheckedIn = t.bundleItems?.length
+      ? t.bundleItems.every((item) => isTicketUsed(item.ticketCode, item.status))
+      : isTicketUsed(t.ticketPassCode, t.status);
+    const canReport = getDisputableTickets(t).length > 0;
+    return {
+      orderId: t.escrowId ? `ORD-${t.escrowId.slice(-8).toUpperCase()}` : `ORD-${t.ticketPassCode}`,
+      listingId: t.listingId,
+      eventName: t.eventName,
+      tierName: t.tierName,
+      seatZone: t.seatZone || 'General Admission',
+      totalPaid: t.totalAmountPaid,
+      paymentReference: t.paymentReference || 'TS-ESCROW',
+      status: isDisputed
+        ? 'DISPUTED'
+        : t.status === 'REFUNDED'
+          ? 'REFUNDED'
+        : !canReport && (t.status === 'VALID' || isCheckedIn)
+          ? 'COMPLETED'
+          : t.status === 'CANCELLED'
+            ? 'CANCELLED'
+            : 'ESCROW_HOLDING',
+      createdAt: t.purchasedAt || new Date().toISOString(),
+      ticketPassCode: t.ticketPassCode,
+      disputeId: t.disputeId || null,
+      escrowId: t.escrowId || null,
+      purchasedTicket: t,
+      isCheckedIn,
+      bundleItems: t.bundleItems,
+      payout: { type: 'BUY', escrowStatus: t.escrowStatus, unlockAt: t.escrowUnlockAt },
+      type: 'BUY',
+    };
+  });
+
+  const sellOrders: MobileEscrowOrder[] = safeListings.map((l: any) => {
+    const rawStatus = (l.listingStatus || '').toLowerCase();
+    const mappedStatus: MobileEscrowOrder['status'] =
+      rawStatus === 'sold'
+        ? 'COMPLETED'
+        : rawStatus === 'transacting'
+          ? 'ESCROW_HOLDING'
+          : rawStatus === 'cancelled'
+            ? 'CANCELLED'
+            : 'LISTING_ACTIVE';
+
+    const privateAccessToken = l.privateAccessToken || l.shareToken || null;
+    const isPrivate =
+      Boolean(l.isPrivate) ||
+      String(l.visibility || '').toUpperCase() === 'PRIVATE' ||
+      Boolean(privateAccessToken);
+
+    return {
+      orderId: `LST-${l.listingId.slice(-8).toUpperCase()}`,
+      listingId: l.listingId,
+      eventName: l.eventName,
+      tierName: l.tierName,
+      seatZone: l.seatZone || 'General Admission',
+      totalPaid: l.resalePrice,
+      paymentReference: l.originalTicketCode || 'TS-LISTING',
+      status: mappedStatus,
+      createdAt: l.createdAt || new Date().toISOString(),
+      ticketPassCode: l.originalTicketCode || '',
+      disputeId: l.disputeId || null,
+      escrowId: null,
+      payout: rawStatus === 'sold'
+        ? {
+            type: 'SELL',
+            escrowStatus: l.escrowStatus,
+            unlockAt: l.unlockAt,
+            netPayout: l.netSellerPayout,
+            payoutCode: l.payoutCode,
+            payoutAmount: l.payoutAmount,
+            payoutRetrying: l.payoutRetrying,
+            payoutErrorMessage: l.payoutErrorMessage,
+          }
+        : undefined,
+      type: 'SELL',
+      isPrivate,
+      privateAccessToken,
+    };
+  });
+
+  return [...buyOrders, ...sellOrders].sort((a, b) => {
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  });
+}
+
 export default function MobileOrdersScreen() {
   const router = useRouter();
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
-  const [orders, setOrders] = useState<MobileEscrowOrder[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialOrders = useMemo(() => {
+    const cachedTickets = getCachedPurchasedTickets();
+    const cachedListings = getCachedMyListings();
+    if (!cachedTickets && !cachedListings) return null;
+    return buildCombinedOrders(cachedTickets || [], cachedListings || [], getCachedGateStatuses());
+  }, []);
+  const [orders, setOrders] = useState<MobileEscrowOrder[]>(initialOrders ?? []);
+  const [loading, setLoading] = useState(initialOrders === null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState<OrderStatusFilter>('ALL');
@@ -113,12 +231,8 @@ export default function MobileOrdersScreen() {
   const [listingToCancel, setListingToCancel] = useState<MobileEscrowOrder | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [copiedListingId, setCopiedListingId] = useState<string | null>(null);
-  const ordersRef = useRef<MobileEscrowOrder[]>([]);
-  const connectionRef = useRef<signalR.HubConnection | null>(null);
-
-  useEffect(() => {
-    ordersRef.current = orders;
-  }, [orders]);
+  const hasLoadedOnceRef = useRef(initialOrders !== null);
+  const fetchSeqRef = useRef(0);
 
   const counts = useMemo(() => {
     const myListings = orders.filter((o) => o.type === 'SELL').length;
@@ -186,195 +300,100 @@ export default function MobileOrdersScreen() {
   }, [totalPages]);
 
   const fetchOrders = useCallback(async (silent = false) => {
+    const seq = ++fetchSeqRef.current;
     if (!silent) setLoading(true);
     setError(null);
     try {
-      const [tickets, listings] = await Promise.all([
-        resaleListingsApi.getMyPurchasedTickets().catch((err) => {
+      const [safeTickets, safeListings] = await Promise.all([
+        fetchPurchasedTicketsDeduped().catch((err) => {
           console.warn('[Orders] getMyPurchasedTickets error:', err);
-          return [];
+          return getCachedPurchasedTickets() ?? [];
         }),
-        resaleListingsApi.getMyListings().catch((err) => {
+        fetchMyListingsDeduped().catch((err) => {
           console.warn('[Orders] getMyListings error:', err);
-          return [];
+          return getCachedMyListings() ?? [];
         }),
       ]);
 
-      const safeTickets: PurchasedTicketDto[] = Array.isArray(tickets)
-        ? tickets
-        : (tickets as any)?.data || (tickets as any)?.items || [];
-      const safeListings: any[] = Array.isArray(listings)
-        ? listings
-        : (listings as any)?.data || (listings as any)?.items || [];
+      if (seq !== fetchSeqRef.current) return;
 
-      const liveGateStatuses = await mockTicketsApi
-        .getTicketStatuses(
-          safeTickets.flatMap((t) => [
-            t.ticketPassCode,
-            ...(t.bundleItems || []).map((b) => b.ticketCode),
-          ])
-        )
-        .catch(() => new Map<string, string>());
+      // Render immediately using Core API + cached gate statuses (never stall on organizer timeouts).
+      const immediateCombined = buildCombinedOrders(
+        safeTickets,
+        safeListings,
+        getCachedGateStatuses()
+      );
+      setOrders(immediateCombined);
+      hasLoadedOnceRef.current = true;
+      if (!silent) setLoading(false);
 
-      const buyOrders: MobileEscrowOrder[] = safeTickets.map((t) => {
-        const isDisputed =
-          t.status === 'DISPUTED' ||
-          (Boolean(t.disputeId) && String(t.escrowStatus || '').toLowerCase() === 'disputed');
-        const isTicketUsed = (code?: string | null, status?: string | null) =>
-          status === 'USED' || (Boolean(code) && liveGateStatuses.get(code!.trim()) === 'USED');
-        const isCheckedIn = t.bundleItems?.length
-          ? t.bundleItems.every((item) => isTicketUsed(item.ticketCode, item.status))
-          : isTicketUsed(t.ticketPassCode, t.status);
-        const canReport = getDisputableTickets(t).length > 0;
-        return {
-          orderId: t.escrowId ? `ORD-${t.escrowId.slice(-8).toUpperCase()}` : `ORD-${t.ticketPassCode}`,
-          listingId: t.listingId,
-          eventName: t.eventName,
-          tierName: t.tierName,
-          seatZone: t.seatZone || 'General Admission',
-          totalPaid: t.totalAmountPaid,
-          paymentReference: t.paymentReference || 'TS-ESCROW',
-          status: isDisputed
-            ? 'DISPUTED'
-            : t.status === 'REFUNDED'
-              ? 'REFUNDED'
-            : !canReport && (t.status === 'VALID' || isCheckedIn)
-              ? 'COMPLETED'
-              : t.status === 'CANCELLED'
-                ? 'CANCELLED'
-                : 'ESCROW_HOLDING',
-          createdAt: t.purchasedAt || new Date().toISOString(),
-          ticketPassCode: t.ticketPassCode,
-          disputeId: t.disputeId || null,
-          escrowId: t.escrowId || null,
-          purchasedTicket: t,
-          isCheckedIn,
-          bundleItems: t.bundleItems,
-          payout: { type: 'BUY', escrowStatus: t.escrowStatus, unlockAt: t.escrowUnlockAt },
-          type: 'BUY',
-        };
+      // Join shared SignalR listing groups for instant settlement/check-in notifications.
+      joinListingGroups(immediateCombined.map((order) => order.listingId));
+
+      // Reconcile live gate check-in statuses in the background ONLY for non-terminal tickets.
+      const activeTicketChecks = safeTickets.flatMap((t) =>
+        t.bundleItems?.length
+          ? t.bundleItems.map((b) => ({ code: b.ticketCode, status: b.status }))
+          : [{ code: t.ticketPassCode, status: t.status }]
+      );
+      void fetchActiveGateStatuses(activeTicketChecks).then((updatedGateStatuses) => {
+        if (seq !== fetchSeqRef.current) return;
+        setOrders(buildCombinedOrders(safeTickets, safeListings, updatedGateStatuses));
       });
-
-      const sellOrders: MobileEscrowOrder[] = safeListings.map((l: any) => {
-        const rawStatus = (l.listingStatus || '').toLowerCase();
-        const mappedStatus: MobileEscrowOrder['status'] =
-          rawStatus === 'sold'
-            ? 'COMPLETED'
-            : rawStatus === 'transacting'
-              ? 'ESCROW_HOLDING'
-              : rawStatus === 'cancelled'
-                ? 'CANCELLED'
-                : 'LISTING_ACTIVE';
-
-        const privateAccessToken = l.privateAccessToken || l.shareToken || null;
-        const isPrivate =
-          Boolean(l.isPrivate) ||
-          String(l.visibility || '').toUpperCase() === 'PRIVATE' ||
-          Boolean(privateAccessToken);
-
-        return {
-          orderId: `LST-${l.listingId.slice(-8).toUpperCase()}`,
-          listingId: l.listingId,
-          eventName: l.eventName,
-          tierName: l.tierName,
-          seatZone: l.seatZone || 'General Admission',
-          totalPaid: l.resalePrice,
-          paymentReference: l.originalTicketCode || 'TS-LISTING',
-          status: mappedStatus,
-          createdAt: l.createdAt || new Date().toISOString(),
-          ticketPassCode: l.originalTicketCode || '',
-          disputeId: l.disputeId || null,
-          escrowId: null,
-          payout: rawStatus === 'sold'
-            ? {
-                type: 'SELL',
-                escrowStatus: l.escrowStatus,
-                unlockAt: l.unlockAt,
-                netPayout: l.netSellerPayout,
-                payoutCode: l.payoutCode,
-                payoutAmount: l.payoutAmount,
-                payoutRetrying: l.payoutRetrying,
-                payoutErrorMessage: l.payoutErrorMessage,
-              }
-            : undefined,
-          type: 'SELL',
-          isPrivate,
-          privateAccessToken,
-        };
-      });
-
-      const combined = [...buyOrders, ...sellOrders].sort((a, b) => {
-        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-      });
-
-      setOrders(combined);
-      ordersRef.current = combined;
-
-      // The order screen receives settlement events per listing. Subscribe to
-      // every purchased listing after each refresh, including a newly paid pass.
-      const connection = connectionRef.current;
-      if (connection?.state === signalR.HubConnectionState.Connected) {
-        const listingIds = [...new Set(combined.map((order) => order.listingId))];
-        await Promise.all(listingIds.map((listingId) => connection.invoke('JoinListing', listingId).catch(() => {})));
-      }
     } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
       const message =
         err instanceof Error ? err.message : 'Unable to load orders. Please try again.';
       setError(message);
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && seq === fetchSeqRef.current) setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    fetchOrders();
-  }, [fetchOrders]);
-
   useFocusEffect(
     useCallback(() => {
-      fetchOrders(true);
+      void fetchOrders(hasLoadedOnceRef.current);
     }, [fetchOrders])
   );
 
   useEffect(() => {
     if (!isAuthenticated) return;
 
-    let disposed = false;
-    const connection = new signalR.HubConnectionBuilder()
-      .withUrl(`${API_CONFIG.baseURL.replace(/\/api\/v1\/?$/, '')}/hubs/payment`, {
-        transport: signalR.HttpTransportType.WebSockets,
-      })
-      .withAutomaticReconnect()
-      .configureLogging(signalR.LogLevel.Warning)
-      .build();
-    connectionRef.current = connection;
-
-    const refreshFromRealtime = () => { void fetchOrders(true); };
-    connection.on('PaymentApproved', refreshFromRealtime);
-    connection.on('OrderSettled', refreshFromRealtime);
-    connection.on('PayoutCompleted', refreshFromRealtime);
-
-    void connection.start()
-      .then(async () => {
-        if (disposed) {
-          await connection.stop();
-          return;
+    const refreshFromRealtime = (payload?: any) => {
+      if (payload?.ticketUsed) {
+        markTicketUsedInCache({
+          listingId: payload.listingId,
+          escrowId: payload.escrowId,
+        });
+        const targetListingId = String(payload.listingId || '').trim().toLowerCase();
+        const targetEscrowId = String(payload.escrowId || '').trim().toLowerCase();
+        if (targetListingId || targetEscrowId) {
+          setOrders((prev) =>
+            prev.map((order) => {
+              const matches =
+                (targetListingId && order.listingId.toLowerCase() === targetListingId) ||
+                (targetEscrowId && order.escrowId?.toLowerCase() === targetEscrowId);
+              if (!matches) return order;
+              return {
+                ...order,
+                isCheckedIn: true,
+                status: order.status === 'DISPUTED' || order.status === 'REFUNDED' ? order.status : 'COMPLETED',
+              };
+            })
+          );
         }
+      }
+      void fetchOrders(true);
+    };
 
-        const listingIds = [...new Set(ordersRef.current.map((order) => order.listingId))];
-        await Promise.all(listingIds.map((listingId) => connection.invoke('JoinListing', listingId).catch(() => {})));
-      })
-      .catch(() => {});
+    const unsubApproved = subscribeRealtime('PaymentApproved', refreshFromRealtime);
+    const unsubSettled = subscribeRealtime('OrderSettled', refreshFromRealtime);
+    const unsubPayout = subscribeRealtime('PayoutCompleted', refreshFromRealtime);
 
     return () => {
-      disposed = true;
-      connection.off('PaymentApproved', refreshFromRealtime);
-      connection.off('OrderSettled', refreshFromRealtime);
-      connection.off('PayoutCompleted', refreshFromRealtime);
-      connectionRef.current = null;
-      if (connection.state !== signalR.HubConnectionState.Connecting) {
-        void connection.stop().catch(() => {});
-      }
+      unsubApproved();
+      unsubSettled();
+      unsubPayout();
     };
   }, [fetchOrders, isAuthenticated]);
 
@@ -774,6 +793,10 @@ export default function MobileOrdersScreen() {
             data={pagedOrders}
             keyExtractor={(item) => item.orderId}
             renderItem={renderOrder}
+            initialNumToRender={6}
+            maxToRenderPerBatch={6}
+            windowSize={5}
+            removeClippedSubviews={Platform.OS === 'android'}
             contentContainerStyle={[
               styles.listContent,
               filteredOrders.length === 0 && { flexGrow: 1, justifyContent: 'center' },

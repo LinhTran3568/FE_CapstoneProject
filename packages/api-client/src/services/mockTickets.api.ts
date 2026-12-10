@@ -3,7 +3,7 @@ import { getMockOrganizerBaseUrl } from './organizerStore.api';
 
 const ORGANIZER_DOWN_MESSAGE =
   'MockOrganizer service is unreachable. Unable to load purchased tickets.';
-const ORGANIZER_STATUS_TIMEOUT_MS = 4000;
+const ORGANIZER_STATUS_TIMEOUT_MS = 2000;
 
 const fetchWithTimeout = async (url: string): Promise<Response> => {
   const controller = new AbortController();
@@ -55,6 +55,7 @@ export const mockTicketsApi = {
    */
   getTicketStatuses: async (ticketCodes: string[]): Promise<Map<string, string>> => {
     const uniqueCodes = [...new Set(ticketCodes.map((code) => code.trim()).filter(Boolean))];
+    if (uniqueCodes.length === 0) return new Map<string, string>();
     const results: Array<readonly [string, string] | null> = await Promise.all(
       uniqueCodes.map(async (ticketCode) => {
         try {

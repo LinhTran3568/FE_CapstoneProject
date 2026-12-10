@@ -4,6 +4,8 @@ import { LoginFormData, RegisterFormData } from '@ticketshield/validation';
 import { authApi, onUnauthorized, normalizeErrorMessage } from '@ticketshield/api-client';
 import { secureStorage } from '../lib/secureStore';
 import { initApiGateway, GatewayInfo } from '../lib/apiResolver';
+import { clearMobileDataCache, prefetchUserPortfolio } from '../lib/mobileDataCache';
+import { disconnectRealtime, ensureRealtimeConnected } from '../lib/realtime';
 
 interface AuthState {
   user: User | null;
@@ -72,6 +74,9 @@ export const useAuthStore = create<AuthState>((set, get) => {
           error: null,
         });
 
+        prefetchUserPortfolio();
+        void ensureRealtimeConnected();
+
         return true;
       } catch (err: any) {
         const rawMsg =
@@ -109,6 +114,9 @@ export const useAuthStore = create<AuthState>((set, get) => {
           isLoading: false,
           error: null,
         });
+
+        prefetchUserPortfolio();
+        void ensureRealtimeConnected();
 
         return true;
       } catch (err: any) {
@@ -148,6 +156,9 @@ export const useAuthStore = create<AuthState>((set, get) => {
           error: null,
         });
 
+        prefetchUserPortfolio();
+        void ensureRealtimeConnected();
+
         return true;
       } catch (err: any) {
         const rawMsg =
@@ -171,6 +182,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
         // Continue clearing client session even if remote logout fails
       }
       await secureStorage.clearAllSessionData();
+      clearMobileDataCache();
+      void disconnectRealtime();
       set({
         user: null,
         userProfile: null,
@@ -219,6 +232,9 @@ export const useAuthStore = create<AuthState>((set, get) => {
             isAuthenticated: true,
             isLoading: false,
           });
+
+          prefetchUserPortfolio();
+          void ensureRealtimeConnected();
 
           void authApi
             .getCurrentUser()
