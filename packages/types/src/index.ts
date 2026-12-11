@@ -299,6 +299,7 @@ export interface PurchasedTicketDto {
   escrowUnlockAt?: string | null;
   recipientName: string;
   recipientEmail: string;
+  recipientPhone?: string | null;
   qrCodeData: string;
   qrCodeImageUrl: string;
   purchasedAt: string;
@@ -376,9 +377,28 @@ export interface HoldListingForPurchaseRequest {
   recipientName?: string;
   recipientEmail?: string;
   recipientIdCard?: string;
+  recipientPhone?: string;
   privateAccessToken?: string;
   buyAsBundle?: boolean;
   selectedListingIds?: string[];
+}
+
+export interface ActiveVerificationSessionDto {
+  verificationId: string;
+  ticketCode: string;
+  state: string;
+  organizerId?: string | null;
+  originalPrice?: number | null;
+  priceCeiling?: number | null;
+  markupPercent?: number | null;
+  eventName?: string | null;
+  eventVenue?: string | null;
+  eventStartAt?: string | null;
+  tierName?: string | null;
+  seatZone?: string | null;
+  organizerName?: string | null;
+  expiresAt?: string | null;
+  updatedAt: string;
 }
 
 export interface HoldListingForPurchaseResponse {

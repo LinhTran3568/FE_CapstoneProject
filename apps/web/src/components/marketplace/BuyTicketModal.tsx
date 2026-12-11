@@ -66,6 +66,7 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
   // Step 1: Buyer Info Form State
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [email, setEmail] = useState(user?.email || '');
+  const [phone, setPhone] = useState(user?.phoneNumber || '');
   const [idCard, setIdCard] = useState('');
   const [showIdCardInput, setShowIdCardInput] = useState(false);
   const { buyerFeePercent, minBuyerFee, calcBuyerFee } = useResaleFeeConfig();
@@ -167,8 +168,9 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
     if (user) {
       if (user.fullName && !fullName) setFullName(user.fullName);
       if (user.email && !email) setEmail(user.email);
+      if (user.phoneNumber && !phone) setPhone(user.phoneNumber);
     }
-  }, [user, fullName, email]);
+  }, [user, fullName, email, phone]);
 
   // Reset modal state on open/close
   useEffect(() => {
@@ -294,8 +296,12 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
       showToast('You cannot purchase your own listing!', 'error');
       return;
     }
-    if (!fullName || !email) {
+    if (!fullName || !email || !phone.trim()) {
       showToast('Please fill in all recipient details!', 'warning');
+      return;
+    }
+    if (!/^(0|\+?84)[35789]\d{8}$|^\+?\d{9,15}$/.test(phone.trim())) {
+      showToast('Please enter a valid recipient phone number.', 'warning');
       return;
     }
 
@@ -306,6 +312,7 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
       const response = await resaleListingsApi.holdListing(listing.listingId, {
         recipientName: fullName,
         recipientEmail: email,
+        recipientPhone: phone.trim(),
         recipientIdCard: idCard || undefined,
         privateAccessToken: (listing as any).privateAccessToken || undefined,
         buyAsBundle: !isIndividualPurchase,
@@ -611,6 +618,21 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="email@example.com"
+                        className="w-full h-10 px-3 rounded-lg bg-[#1A2335] border border-[#28354D] text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#ff5722] focus:ring-1 focus:ring-[#ff5722]/30 transition-all"
+                      />
+                    </div>
+
+                    {/* Recipient Phone Number */}
+                    <div>
+                      <label className="text-xs font-medium text-zinc-300 block mb-1">
+                        Phone Number <span className="text-red-400">*</span>
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="0901234567"
                         className="w-full h-10 px-3 rounded-lg bg-[#1A2335] border border-[#28354D] text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#ff5722] focus:ring-1 focus:ring-[#ff5722]/30 transition-all"
                       />
                     </div>
