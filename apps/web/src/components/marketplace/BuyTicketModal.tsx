@@ -95,7 +95,7 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
     durationSeconds: initialDuration,
     enabled: Boolean(holdData) && !paidHandledRef.current,
     onExpire: handleTimerExpire,
-    listingId: listing?.listingId,
+    listingId: holdData?.listingId,
     serverNow: holdData?.serverNow,
   });
 
@@ -143,7 +143,7 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
 
   // Realtime SignalR Connection to /hubs/payment
   usePaymentSignalR({
-    listingId: listing?.listingId,
+    listingId: holdData?.listingId,
     paymentReference: holdData?.paymentReference,
     enabled: isRealtimeActive,
     onPaymentSuccess: handlePaymentSuccess,
@@ -273,7 +273,7 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
   const handleCancelAndClose = async () => {
     if (holdData && !countdown.isExpired && !paidHandledRef.current && listing) {
       try {
-        await resaleListingsApi.releaseHold(listing.listingId);
+        await resaleListingsApi.releaseHold(holdData.listingId);
         void queryClient.invalidateQueries({ queryKey: ['resale-listings'] });
         showToast('Hold released. Ticket is now unlocked on the marketplace.', 'info');
       } catch {
@@ -337,7 +337,7 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
 
     try {
       setIsVerifyingManual(true);
-      const res = await resaleListingsApi.getPaymentStatus(listing.listingId);
+      const res = await resaleListingsApi.getPaymentStatus(holdData.listingId);
       if (res.escrowStatus === 'Locked' || res.listingStatus === 'Sold') {
         showToast('Payment confirmed! Escrow funds have been safely secured.', 'success');
         paidHandledRef.current = true;
