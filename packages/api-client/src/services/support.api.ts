@@ -1,6 +1,7 @@
 import type {
   ConvertSupportToDisputeResponse,
   CreateSupportRequestPayload,
+  ResendSupportEmailResponse,
   StaffSupportDetailDto,
   SupportRequestCategory,
   SupportRequestDetailDto,
@@ -121,8 +122,8 @@ export const supportApi = {
     });
   },
 
-  resendEmail: async (id: string, emailRecordId?: string): Promise<string> => {
-    return httpClient<string>(`/staff/support-requests/${id}/actions/resend-email`, {
+  resendEmail: async (id: string, emailRecordId?: string): Promise<ResendSupportEmailResponse> => {
+    return httpClient<ResendSupportEmailResponse>(`/staff/support-requests/${id}/actions/resend-email`, {
       method: 'POST',
       body: JSON.stringify({ emailRecordId: emailRecordId ?? null }),
     });

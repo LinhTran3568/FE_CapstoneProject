@@ -124,6 +124,7 @@ export const StaffSupportConsolePage: React.FC = () => {
 
   // Modals (Unlock, Convert, Escalate, Resolve)
   const [activeModal, setActiveModal] = useState<null | 'unlock' | 'convert' | 'escalate' | 'resolve'>(null);
+  const [selectedUnlockVerificationId, setSelectedUnlockVerificationId] = useState('');
   const [modalReason, setModalReason] = useState('');
   const [resolutionCode, setResolutionCode] = useState<SupportResolutionCode>(
     SupportResolutionCode.InformationProvided
@@ -290,8 +291,15 @@ export const StaffSupportConsolePage: React.FC = () => {
     if (!selectedId) return;
     setActionBusy(true);
     try {
-      const msg = await supportApi.resendEmail(selectedId, emailRecordId);
-      showToast(msg || 'Email queued for resend.', 'success');
+      const res = await supportApi.resendEmail(selectedId, emailRecordId);
+      if (res?.delivered) {
+        showToast(`Email delivered to ${res.targetEmail}.`, 'success');
+      } else {
+        showToast(
+          `SMTP delivery failed — queued for automatic retry${res?.errorMessage ? `: ${res.errorMessage}` : '.'}`,
+          'error'
+        );
+      }
       await loadDetail(selectedId, false);
     } catch (err: any) {
       showToast(err?.message || 'Resend failed.', 'error');
@@ -300,17 +308,35 @@ export const StaffSupportConsolePage: React.FC = () => {
     }
   };
 
+  const openUnlockModal = (explicitVerificationId?: string) => {
+    const active = detail?.context.activeVerifications ?? [];
+    const defaultId =
+      explicitVerificationId ??
+      (active.length === 1 ? active[0].verificationId : '') ??
+      detail?.request.relatedVerificationId ??
+      '';
+    setSelectedUnlockVerificationId(defaultId);
+    setModalReason('');
+    setActiveModal('unlock');
+  };
+
   const handleUnlockTicket = async () => {
     if (!selectedId || !modalReason.trim()) return;
+    const active = detail?.context.activeVerifications ?? [];
+    const targetVerif = selectedUnlockVerificationId || (active.length === 0 ? detail?.request.relatedVerificationId : '');
+    if (active.length > 0 && !targetVerif) {
+      showToast('Please select the exact ticket lock to unlock.', 'error');
+      return;
+    }
     setActionBusy(true);
     try {
-      const firstVerif = detail?.context.activeVerifications[0]?.verificationId ?? detail?.request.relatedVerificationId;
       const msg = await supportApi.forceReleaseVerification(selectedId, {
-        verificationId: firstVerif,
+        verificationId: targetVerif || null,
         reason: modalReason.trim(),
       });
       showToast(msg || 'Ticket unlocked.', 'success');
       setActiveModal(null);
+      setSelectedUnlockVerificationId('');
       setModalReason('');
       await loadDetail(selectedId, false);
     } catch (err: any) {
@@ -886,10 +912,7 @@ export const StaffSupportConsolePage: React.FC = () => {
                       type="button"
                       disabled={!ctx.eligibility.canUnlockTicket || actionBusy}
                       title={ctx.eligibility.unlockTicketDisabledReason || 'Release stuck verification lock'}
-                      onClick={() => {
-                        setModalReason('');
-                        setActiveModal('unlock');
-                      }}
+                      onClick={() => openUnlockModal()}
                       className="w-full px-3 py-2 rounded-lg border border-amber-200 bg-amber-50/60 hover:bg-amber-50 disabled:opacity-45 text-left text-xs font-medium text-amber-900 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
                     >
                       <Unlock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
@@ -1026,13 +1049,24 @@ export const StaffSupportConsolePage: React.FC = () => {
                         <div key={v.verificationId} className="rounded-lg bg-slate-50 p-2.5 space-y-1">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-mono font-semibold text-slate-900">{v.ticketCode}</span>
-                            <button
-                              type="button"
-                              onClick={() => setInspectTicketCode(v.ticketCode)}
-                              className="text-[11px] font-semibold text-slate-700 hover:text-slate-950 underline cursor-pointer"
-                            >
-                              Inspect
-                            </button>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setInspectTicketCode(v.ticketCode)}
+                                className="text-[11px] font-semibold text-slate-700 hover:text-slate-950 underline cursor-pointer"
+                              >
+                                Inspect
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!ctx.eligibility.canUnlockTicket || actionBusy}
+                                title={ctx.eligibility.unlockTicketDisabledReason || `Unlock ${v.ticketCode}`}
+                                onClick={() => openUnlockModal(v.verificationId)}
+                                className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-[11px] font-semibold text-amber-900 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                              >
+                                Unlock
+                              </button>
+                            </div>
                           </div>
                           <div className="text-slate-600 flex items-center gap-1.5">
                             <Clock className="w-3 h-3" /> {v.state} · {v.ageMinutes}m ago · Auto-release in{' '}
@@ -1122,6 +1156,35 @@ export const StaffSupportConsolePage: React.FC = () => {
               {activeModal === 'resolve' && 'Resolve Support Request'}
             </h3>
 
+            {activeModal === 'unlock' && ctx && ctx.activeVerifications.length > 0 && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Target Ticket Lock (required)
+                </label>
+                {ctx.activeVerifications.length > 1 ? (
+                  <select
+                    value={selectedUnlockVerificationId}
+                    onChange={(e) => setSelectedUnlockVerificationId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-mono text-slate-900 bg-white focus:outline-none focus:border-slate-400"
+                  >
+                    <option value="">-- Select exact ticket code to unlock --</option>
+                    {ctx.activeVerifications.map((v) => (
+                      <option key={v.verificationId} value={v.verificationId}>
+                        {v.ticketCode} · {v.state} ({v.ageMinutes}m ago)
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-950 flex items-center justify-between">
+                    <span className="font-mono font-semibold">{ctx.activeVerifications[0].ticketCode}</span>
+                    <span className="text-[11px] text-amber-800">
+                      {ctx.activeVerifications[0].state} · {ctx.activeVerifications[0].ageMinutes}m ago
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
             {activeModal === 'resolve' && (
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Resolution Code</label>
@@ -1166,7 +1229,11 @@ export const StaffSupportConsolePage: React.FC = () => {
               </button>
               <button
                 type="button"
-                disabled={actionBusy || !modalReason.trim()}
+                disabled={
+                  actionBusy ||
+                  !modalReason.trim() ||
+                  (activeModal === 'unlock' && (ctx?.activeVerifications.length ?? 0) > 0 && !selectedUnlockVerificationId)
+                }
                 onClick={() => {
                   if (activeModal === 'unlock') void handleUnlockTicket();
                   else if (activeModal === 'convert') void handleConvertToDispute();

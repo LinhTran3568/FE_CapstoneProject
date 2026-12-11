@@ -994,6 +994,13 @@ export interface ConvertSupportToDisputeResponse {
   disputeCode: string;
 }
 
+export interface ResendSupportEmailResponse {
+  targetEmail: string;
+  delivered: boolean;
+  queuedForRetry: boolean;
+  errorMessage?: string | null;
+}
+
 
 
 
