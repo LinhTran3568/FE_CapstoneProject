@@ -11,7 +11,7 @@ import { BundleTicketCard } from './BundleTicketCard';
 
 interface TicketCardProps {
   listing: MarketplaceListingDto;
-  onBuy: (listing: MarketplaceListingDto) => void;
+  onBuy: (listing: MarketplaceListingDto, isIndividual?: boolean, selectedIds?: string[]) => void;
   onViewDetails?: (listing: MarketplaceListingDto) => void;
   /** Tất cả các vé trong cùng bundle (dùng để hiện đủ ghế combo) */
   bundleListings?: MarketplaceListingDto[];
@@ -54,6 +54,11 @@ export const TicketCard: React.FC<TicketCardProps> = ({
   const isCancelled = rawStatus === 'cancelled';
   const isAvailable = !isTransacting && !isSold && !isCancelled;
 
+  // TC-PAY-15: the signed-in buyer is the one holding this ticket (or tickets of this combo).
+  const heldListings = (bundleListings && bundleListings.length > 0 ? bundleListings : [listing])
+    .filter((item) => item.isHeldByMe);
+  const isHeldByMe = isTransacting && (Boolean(listing.isHeldByMe) || heldListings.length > 0);
+
   // Check if current logged in user owns this listing (or any ticket in bundle)
   const isOwner = Boolean(
     user?.id && (
@@ -72,6 +77,17 @@ export const TicketCard: React.FC<TicketCardProps> = ({
   // listings that are still present in the marketplace response.
   const isBundle = effectiveBundleListings.length > 1;
   const bundleCount = effectiveBundleListings.length;
+
+  // Back to the payment screen: hold the same tickets again (same amount and payment code).
+  const resumePayment = () => {
+    if (!isBundle) {
+      onBuy(listing);
+      return;
+    }
+    const heldIds = heldListings.map((item) => item.listingId);
+    const someOnly = heldIds.length > 0 && heldIds.length < bundleCount;
+    onBuy(listing, someOnly, someOnly ? heldIds : []);
+  };
 
   const totalBundleResalePrice = isBundle
     ? effectiveBundleListings.reduce((sum, item) => sum + (item.resalePrice || 0), 0)
@@ -180,6 +196,7 @@ export const TicketCard: React.FC<TicketCardProps> = ({
         ctaLabel={isTransacting ? 'RESERVED' : isSold ? 'SOLD' : isOwner ? 'YOUR LISTING' : 'VIEW & BUY'}
         reserved={isTransacting}
         reservedTimeLeft={countdown.formattedTime}
+        onResume={isHeldByMe ? resumePayment : undefined}
         onView={() => {
           if (!isTransacting && onViewDetails) {
             onViewDetails(listing);
@@ -234,30 +251,47 @@ export const TicketCard: React.FC<TicketCardProps> = ({
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-amber-500/10 via-transparent to-transparent pointer-events-none rounded-2xl" />
 
           {/* Badge: Reserved */}
-          <div className="relative inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-amber-500/25 to-orange-500/25 border border-amber-400/60 shadow-[0_0_15px_rgba(245,158,11,0.3)]">
+          <div
+            id={isHeldByMe ? `ticket-held-by-me-${listing.listingId}` : undefined}
+            className="relative inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-amber-500/25 to-orange-500/25 border border-amber-400/60 shadow-[0_0_15px_rgba(245,158,11,0.3)]"
+          >
             <span className="relative flex h-2 w-2">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
             </span>
             <Lock className="w-3.5 h-3.5 text-amber-300" />
             <span className="text-[11px] sm:text-xs font-black text-amber-200 tracking-wider uppercase drop-shadow-sm">
-              RESERVED BY BUYER
+              {isHeldByMe ? 'RESERVED BY YOU' : 'RESERVED BY BUYER'}
             </span>
           </div>
 
           {/* Realtime Countdown Timer */}
           <div className="relative mt-3 flex items-center gap-2.5 px-4 py-2 rounded-xl bg-black/75 border border-amber-500/40 shadow-inner backdrop-blur-md">
             <Timer className="w-4 h-4 text-amber-400 animate-pulse shrink-0" />
-            <span className="text-xs text-zinc-300 font-medium">Reopens in:</span>
+            <span className="text-xs text-zinc-300 font-medium">{isHeldByMe ? 'Hold ends in:' : 'Reopens in:'}</span>
             <span className="font-mono text-base sm:text-lg font-black text-amber-400 tracking-wider">
               {countdown.formattedTime}
             </span>
           </div>
 
-          {/* Helper note */}
-          <p className="relative mt-2 text-[11px] text-zinc-300 font-normal max-w-[320px] leading-tight text-center">
-            This ticket is currently in a checkout session. It will automatically reopen if payment is not completed.
-          </p>
+          {isHeldByMe ? (
+            <button
+              type="button"
+              id={`ticket-resume-payment-${listing.listingId}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                resumePayment();
+              }}
+              className="relative mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FF5A36] hover:bg-[#ff6b4a] text-white text-xs font-extrabold uppercase tracking-wider shadow-[0_4px_14px_rgba(255,90,54,0.35)] cursor-pointer"
+            >
+              Continue payment →
+            </button>
+          ) : (
+            /* Helper note */
+            <p className="relative mt-2 text-[11px] text-zinc-300 font-normal max-w-[320px] leading-tight text-center">
+              This ticket is currently in a checkout session. It will automatically reopen if payment is not completed.
+            </p>
+          )}
         </div>
       )}
 

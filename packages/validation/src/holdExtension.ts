@@ -7,6 +7,9 @@ export interface HoldExtensionInfo {
   holdExtensionCount?: number | null;
   maxHoldExtensions?: number | null;
   unlockAt?: string | null;
+  /** TC-PAY-15: sent by the backend; when present they decide the message (works after a page reload too). */
+  isRenewal?: boolean | null;
+  holdExtended?: boolean | null;
 }
 
 const timeOf = (iso?: string | null): string => {
@@ -26,6 +29,12 @@ export function holdExtensionMessage(hold: HoldExtensionInfo, previousCount?: nu
   const ends = timeOf(hold.unlockAt);
   const endsText = ends ? ` It ends at ${ends}.` : '';
 
+  if (hold.isRenewal === false) {
+    return 'Ticket reserved for 10 minutes! Please scan the VietQR code to pay.';
+  }
+  if (hold.isRenewal === true && !hold.holdExtended) {
+    return `This hold cannot be extended any more.${endsText} The amount and payment code stay the same.`;
+  }
   if (previousCount != null && count === previousCount && count >= max) {
     return `This hold cannot be extended any more.${endsText} The amount and payment code stay the same.`;
   }

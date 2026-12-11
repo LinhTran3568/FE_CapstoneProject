@@ -308,7 +308,12 @@ export const MarketplacePage: React.FC = () => {
 
   const handleBuy = (listing: MarketplaceListingDto, isIndividual = false, selectedIds: string[] = []) => {
     const rawStatus = (listing.listingStatus || '').toLowerCase();
-    if (rawStatus === 'transacting') {
+    // TC-PAY-15: the buyer holding this ticket may go back to their payment screen.
+    const heldByMe = Boolean(
+      listing.isHeldByMe ||
+      (listing.bundleId && listings.some((l) => l.bundleId === listing.bundleId && l.isHeldByMe))
+    );
+    if (rawStatus === 'transacting' && !heldByMe) {
       showToast('This ticket is currently in a checkout session. Please choose another ticket or check back later!', 'warning');
       return;
     }

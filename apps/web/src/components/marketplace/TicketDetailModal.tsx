@@ -14,6 +14,7 @@ import {
 import { MarketplaceListingDto } from '@ticketshield/types';
 import { formatEventDateTime, formatVND } from '../../utils/formatters';
 import { detectSeatAdjacency } from '../../utils/seatAdjacency';
+import { useResaleFeeConfig } from '../../hooks/useResaleFeeConfig';
 
 interface TicketDetailModalProps {
   listing: MarketplaceListingDto | null;
@@ -159,6 +160,14 @@ const TicketDetailModalContent: React.FC<TicketDetailModalContentProps> = ({
       ? activeSelectedTickets.reduce((sum, t) => sum + (t.price || 0), 0)
       : totalResalePrice;
   }, [isRetailAllowed, isBundle, activeSelectedTickets, totalResalePrice]);
+
+  // MKT-04: the buyer pays the resale price plus the buyer fee, so the total here must match the QR amount.
+  // Same rule as BuyTicketModal / the backend: the fee is worked out per ticket (minimum fee per ticket), then summed.
+  const { buyerFeePercent, calcBuyerFee, config: feeConfig } = useResaleFeeConfig();
+  const pricedTickets = isBundle ? activeSelectedTickets : displayTickets;
+  const dynamicBuyerFee = pricedTickets.reduce((sum, t) => sum + calcBuyerFee(t.price || 0).buyerFee, 0);
+  const isMinBuyerFeeApplied = pricedTickets.some((t) => calcBuyerFee(t.price || 0).isMinimumApplied);
+  const dynamicTotalPayable = dynamicResaleTotal + dynamicBuyerFee;
 
   const dynamicOriginalTotal = useMemo(() => {
     return isRetailAllowed && isBundle
@@ -547,15 +556,32 @@ const TicketDetailModalContent: React.FC<TicketDetailModalContentProps> = ({
                 </div>
               )}
 
+              <div className="flex items-center justify-between text-xs text-zinc-300">
+                <span>{isBundle ? `Ticket price (${currentSelectedCount} tickets):` : 'Ticket price:'}</span>
+                <span className="font-mono text-zinc-200">{formatVND(dynamicResaleTotal)}</span>
+              </div>
+
+              <div className="flex items-center justify-between text-xs text-zinc-300">
+                <span>
+                  Buyer protection fee{' '}
+                  <span className="text-zinc-500">
+                    {feeConfig ? (isMinBuyerFeeApplied ? '(Min Fee)' : `(${buyerFeePercent}%)`) : ''}
+                  </span>
+                </span>
+                <span className="font-mono text-amber-300">
+                  {feeConfig ? `+${formatVND(dynamicBuyerFee)}` : '—'}
+                </span>
+              </div>
+
               <div className="pt-1.5 border-t border-white/10 flex items-baseline justify-between">
                 <div>
                   <span className="text-xs sm:text-sm font-bold text-white block">
-                    {isBundle ? `Total Amount (${currentSelectedCount} tickets)` : 'Total Amount'}
+                    {isBundle ? `Total to pay (${currentSelectedCount} tickets)` : 'Total to pay'}
                   </span>
                 </div>
                 <div className="text-right">
                   <span className="text-xl sm:text-2xl font-black font-mono text-[#FF5A36]">
-                    {formatVND(dynamicResaleTotal)}
+                    {formatVND(dynamicTotalPayable)}
                   </span>
                 </div>
               </div>

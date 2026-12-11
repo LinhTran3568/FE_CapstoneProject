@@ -31,6 +31,8 @@ export interface BundleTicketCardProps {
   ctaLabel?: string;
   reserved?: boolean;
   reservedTimeLeft?: string;
+  /** TC-PAY-15: set when the signed-in buyer holds this combo; shows a button back to payment. */
+  onResume?: () => void;
   onView?: () => void;
   className?: string;
   backdropUrl?: string;
@@ -384,6 +386,7 @@ export function BundleTicketCard({
   ctaLabel = "VIEW & BUY",
   reserved = false,
   reservedTimeLeft,
+  onResume,
   onView,
   className = "",
   backdropUrl,
@@ -421,12 +424,25 @@ export function BundleTicketCard({
           <div className="text-center px-5">
             <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/60 bg-amber-500/15 px-3 py-1.5 text-[11px] font-black uppercase tracking-wider text-amber-200">
               <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
-              Reserved by another buyer
+              {onResume ? 'Reserved by you' : 'Reserved by another buyer'}
             </div>
             <div className="mt-3 font-mono text-xl font-black tracking-wider text-amber-400">
               {reservedTimeLeft || '10:00'}
             </div>
-            <p className="mt-1 text-[11px] text-zinc-300">Reopens automatically if payment is not completed.</p>
+            {onResume ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onResume();
+                }}
+                className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-[#FF5A1F] px-4 py-2 text-[11px] font-extrabold uppercase tracking-wider text-white shadow-[0_4px_14px_rgba(255,90,31,.35)] cursor-pointer"
+              >
+                Continue payment →
+              </button>
+            ) : (
+              <p className="mt-1 text-[11px] text-zinc-300">Reopens automatically if payment is not completed.</p>
+            )}
           </div>
         </div>
       )}
