@@ -225,6 +225,10 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
         : effectiveBundleListings.length)
     : 1;
 
+  // TC-PAY-15: this buyer already holds these tickets and is coming back to pay. Holding again keeps
+  // the amount and payment code and extends the hold once.
+  const isResuming = Boolean(listing.isHeldByMe || effectiveBundleListings.some((l) => l.isHeldByMe));
+
   const isPartialIndividualSelection =
     isIndividualPurchase &&
     explicitlySelectedListings.length > 0 &&
@@ -446,7 +450,19 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
                 {/* LEFT COLUMN (~64%): Event Details & Recipient Form */}
                 <div className="lg:col-span-7 p-6 space-y-4">
                   {/* Warning if listing is locked by another buyer */}
-                  {((listing.listingStatus || '').toLowerCase() === 'transacting') && (
+                  {isResuming && (
+                    <div
+                      id="checkout-resume-notice"
+                      className="p-2.5 rounded-lg bg-sky-500/10 border border-sky-500/30 flex items-center gap-2 text-sky-200 text-xs font-medium"
+                    >
+                      <Info className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                      <div>
+                        You are already holding this ticket. Continue to see the same QR code: the amount and
+                        payment code stay the same, and the hold is extended once if it has not been yet.
+                      </div>
+                    </div>
+                  )}
+                  {!isResuming && ((listing.listingStatus || '').toLowerCase() === 'transacting') && (
                     <div className="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center gap-2 text-amber-200 text-xs font-medium">
                       <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                       <div>
@@ -822,10 +838,10 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
               <button
                 type="submit"
                 form="buyer-info-form"
-                disabled={isHolding || isOwner || ((listing.listingStatus || '').toLowerCase() === 'transacting')}
+                disabled={isHolding || isOwner || (!isResuming && (listing.listingStatus || '').toLowerCase() === 'transacting')}
                 className="h-11 px-6 bg-[#ff5722] hover:bg-[#f4511e] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold text-xs sm:text-sm uppercase tracking-wider rounded-lg shadow-[0_4px_14px_rgba(255,87,34,0.35)] transition-all flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
               >
-                <span>{isOwner ? 'YOUR TICKET (LOCKED)' : 'Reserve & Pay'}</span>
+                <span>{isOwner ? 'YOUR TICKET (LOCKED)' : isResuming ? 'Continue payment' : 'Reserve & Pay'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             )}

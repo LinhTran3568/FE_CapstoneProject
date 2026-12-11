@@ -361,6 +361,8 @@ export interface ResaleListingDetailDto {
   sellerId: string;
   sellerFullName: string;
   unlockAt?: string | null;
+  /** TC-PAY-15: the signed-in viewer is the buyer holding this listing (can go back to payment). */
+  isHeldByMe?: boolean;
   serverNow?: string;
   createdAt: string;
 
@@ -402,6 +404,9 @@ export interface HoldListingForPurchaseResponse {
   /** D2: extensions used on this hold, and the most allowed (admin setting Hold_MaxExtensions). */
   holdExtensionCount?: number;
   maxHoldExtensions?: number;
+  /** TC-PAY-15: the buyer came back to their own open hold; holdExtended = this call moved its end time. */
+  isRenewal?: boolean;
+  holdExtended?: boolean;
 
   // Bundle support (FE-5.2.6 / BE-CORE-5.2.3)
   bundleId?: string | null;
