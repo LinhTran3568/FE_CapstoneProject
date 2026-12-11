@@ -18,6 +18,7 @@ import {
   User,
   ArrowLeftRight,
   Tags,
+  Headset,
 } from 'lucide-react';
 import { TicketShieldLogo } from '../../ui/TicketShieldLogo';
 import { AdminNotificationBell } from './AdminNotificationBell';
@@ -64,6 +65,7 @@ export const AdminLayout: React.FC = () => {
   useEffect(() => {
     const loaders = [
       () => import('../../../pages/DisputeConsolePage'),
+      () => import('../../../pages/StaffSupportConsolePage'),
       () => import('../../../pages/AdminProfilePage'),
       ...(isAdmin
         ? [
@@ -116,6 +118,14 @@ export const AdminLayout: React.FC = () => {
       icon: ShieldAlert,
       badge: openDisputesCount > 0 ? openDisputesCount : null,
       badgeColor: 'bg-[#DC2626] text-white',
+      adminOnly: false,
+    },
+    {
+      to: '/admin/support',
+      aliases: ['/admin/support'],
+      label: 'Support Queue',
+      icon: Headset,
+      badge: null,
       adminOnly: false,
     },
     {
@@ -193,6 +203,12 @@ export const AdminLayout: React.FC = () => {
       return [
         { label: portalPrefix, to: portalHome },
         { label: 'Dispute Resolution Console', to: '/admin/disputes' }
+      ];
+    }
+    if (p.startsWith('/admin/support')) {
+      return [
+        { label: portalPrefix, to: portalHome },
+        { label: 'Support Queue', to: '/admin/support' }
       ];
     }
     if (p.startsWith('/admin/profile') || p.startsWith('/profile')) {

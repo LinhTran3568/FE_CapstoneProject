@@ -10,9 +10,18 @@ import {
   ArrowRight,
   RotateCcw,
   Bot,
+  LifeBuoy,
 } from 'lucide-react';
-import { copilotApi } from '@ticketshield/api-client';
-import type { CopilotChatMessage, CopilotTicketItemDto } from '@ticketshield/types';
+import { copilotApi, supportApi } from '@ticketshield/api-client';
+import type {
+  CopilotChatMessage,
+  CopilotSupportActionDto,
+  CopilotTicketItemDto,
+  SupportRequestSummaryDto,
+} from '@ticketshield/types';
+import { useAuthStore } from '../../stores/authStore';
+import { isStaffRole } from '../../utils/staffRole';
+import { getUnreadSupportRequests, SUPPORT_SEEN_EVENT } from '../../utils/supportAttachments';
 import { TickyAvatar, type TickyState } from './TickyAvatar';
 
 interface ChatItem {
@@ -20,6 +29,7 @@ interface ChatItem {
   role: 'user' | 'assistant';
   content: string;
   suggestedTickets?: CopilotTicketItemDto[];
+  supportAction?: CopilotSupportActionDto | null;
   isStreaming?: boolean;
 }
 
@@ -44,10 +54,12 @@ export const AiTicketCopilot: React.FC = () => {
   const [messages, setMessages] = useState<ChatItem[]>([INITIAL_MESSAGE]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [unreadSupport, setUnreadSupport] = useState<SupportRequestSummaryDto | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const location = useLocation();
+  const { isAuthenticated, user } = useAuthStore();
 
   // Tự động thu gọn bubble sau 8s để không che chắn nội dung, hover vào sẽ hiện lại
   useEffect(() => {
@@ -59,6 +71,38 @@ export const AiTicketCopilot: React.FC = () => {
 
   // Hide in admin or dispute portal
   const isAdminOrDispute = location.pathname.startsWith('/admin') || location.pathname.startsWith('/disputes');
+  const isOnSupportPage = location.pathname.startsWith('/support');
+
+  useEffect(() => {
+    if (!isAuthenticated || isAdminOrDispute || isOnSupportPage || isStaffRole(user?.role)) {
+      setUnreadSupport(null);
+      return;
+    }
+
+    let cancelled = false;
+    const checkUnread = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const mine = await supportApi.getMine();
+        if (cancelled) return;
+        const unread = getUnreadSupportRequests(Array.isArray(mine) ? mine : []);
+        setUnreadSupport(unread[0] ?? null);
+      } catch {
+        // Silent background check
+      }
+    };
+
+    void checkUnread();
+    const timer = window.setInterval(() => void checkUnread(), 30_000);
+    const onSeen = () => void checkUnread();
+    window.addEventListener(SUPPORT_SEEN_EVENT, onSeen);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener(SUPPORT_SEEN_EVENT, onSeen);
+    };
+  }, [isAuthenticated, isAdminOrDispute, isOnSupportPage, user?.role]);
 
   useEffect(() => {
     if (isOpen) {
@@ -113,6 +157,7 @@ export const AiTicketCopilot: React.FC = () => {
                 ...msg,
                 content: chatRes.reply,
                 suggestedTickets: chatRes.suggestedTickets,
+                supportAction: chatRes.supportAction ?? null,
                 isStreaming: false,
               }
             : msg
@@ -229,16 +274,28 @@ export const AiTicketCopilot: React.FC = () => {
               transition={{ duration: 0.2 }}
               className="mb-[-34px] sm:mb-[-40px] z-50 pointer-events-auto ml-[7px]"
             >
-              <button
-                type="button"
-                onClick={handleToggleOpen}
-                className="px-3 py-1.5 rounded-full bg-[#0D1117]/95 border border-[#FF5A36]/50 text-white shadow-xl backdrop-blur-md flex items-center gap-1.5 hover:border-[#FF5A36] hover:scale-105 active:scale-95 transition-all cursor-pointer group"
-                title="Ask Ticky"
-              >
-                <span className="w-2 h-2 rounded-full bg-[#FF5A36] animate-pulse shrink-0" />
-                <span className="text-xs font-semibold text-white/95 tracking-wide">Ask Ticky</span>
-                <Sparkles className="w-3.5 h-3.5 text-[#FF5A36] shrink-0" />
-              </button>
+              {unreadSupport ? (
+                <button
+                  type="button"
+                  onClick={() => navigate(`/support?id=${unreadSupport.id}`)}
+                  className="px-3 py-1.5 rounded-full bg-[#FF5A36] text-white shadow-xl flex items-center gap-1.5 hover:bg-[#E04826] hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                  title={`Open support request ${unreadSupport.code}`}
+                >
+                  <LifeBuoy className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-xs font-semibold tracking-wide whitespace-nowrap">Support reply</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleToggleOpen}
+                  className="px-3 py-1.5 rounded-full bg-[#0D1117]/95 border border-[#FF5A36]/50 text-white shadow-xl backdrop-blur-md flex items-center gap-1.5 hover:border-[#FF5A36] hover:scale-105 active:scale-95 transition-all cursor-pointer group"
+                  title="Ask Ticky"
+                >
+                  <span className="w-2 h-2 rounded-full bg-[#FF5A36] animate-pulse shrink-0" />
+                  <span className="text-xs font-semibold text-white/95 tracking-wide">Ask Ticky</span>
+                  <Sparkles className="w-3.5 h-3.5 text-[#FF5A36] shrink-0" />
+                </button>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
@@ -308,6 +365,18 @@ export const AiTicketCopilot: React.FC = () => {
                   </button>
                 )}
                 <button
+                  type="button"
+                  onClick={() => {
+                    setIsOpen(false);
+                    navigate('/support');
+                  }}
+                  className="px-2 py-1 rounded-lg text-[11px] font-medium text-white/70 hover:text-white hover:bg-white/10 transition-colors flex items-center gap-1 cursor-pointer"
+                  title="Open Support Center"
+                >
+                  <LifeBuoy className="w-3.5 h-3.5 text-[#FF5A36]" />
+                  <span>Support</span>
+                </button>
+                <button
                   onClick={handleResetChat}
                   className="p-1.5 rounded-lg text-white/50 hover:text-white hover:bg-white/5 transition-colors"
                   title="New conversation"
@@ -350,6 +419,24 @@ export const AiTicketCopilot: React.FC = () => {
                       </span>
                     ) : null}
                   </div>
+
+                  {/* Support Handoff Action */}
+                  {msg.supportAction && (
+                    <div className="mt-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsOpen(false);
+                          navigate(msg.supportAction!.url);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FF5A36]/15 hover:bg-[#FF5A36]/25 border border-[#FF5A36]/40 text-xs font-semibold text-[#FF8A70] hover:text-white transition-colors cursor-pointer"
+                      >
+                        <LifeBuoy className="w-3.5 h-3.5" />
+                        <span>{msg.supportAction.label}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
 
                   {/* Render Suggested Ticket Cards */}
                   {msg.suggestedTickets && msg.suggestedTickets.length > 0 && (
