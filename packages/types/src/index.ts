@@ -299,6 +299,7 @@ export interface PurchasedTicketDto {
   escrowUnlockAt?: string | null;
   recipientName: string;
   recipientEmail: string;
+  recipientPhone?: string | null;
   qrCodeData: string;
   qrCodeImageUrl: string;
   purchasedAt: string;
@@ -378,9 +379,28 @@ export interface HoldListingForPurchaseRequest {
   recipientName?: string;
   recipientEmail?: string;
   recipientIdCard?: string;
+  recipientPhone?: string;
   privateAccessToken?: string;
   buyAsBundle?: boolean;
   selectedListingIds?: string[];
+}
+
+export interface ActiveVerificationSessionDto {
+  verificationId: string;
+  ticketCode: string;
+  state: string;
+  organizerId?: string | null;
+  originalPrice?: number | null;
+  priceCeiling?: number | null;
+  markupPercent?: number | null;
+  eventName?: string | null;
+  eventVenue?: string | null;
+  eventStartAt?: string | null;
+  tierName?: string | null;
+  seatZone?: string | null;
+  organizerName?: string | null;
+  expiresAt?: string | null;
+  updatedAt: string;
 }
 
 export interface HoldListingForPurchaseResponse {
@@ -751,6 +771,12 @@ export interface CopilotTicketItemDto {
   areSeatsAdjacent?: boolean | null;
 }
 
+export interface CopilotSupportActionDto {
+  category: string;
+  label: string;
+  url: string;
+}
+
 export interface CopilotChatResponse {
   reply: string;
   suggestedTickets?: CopilotTicketItemDto[];
@@ -758,7 +784,228 @@ export interface CopilotChatResponse {
   violationReason?: string | null;
   actionTaken?: string | null;
   isFallback?: boolean;
+  supportAction?: CopilotSupportActionDto | null;
 }
+
+// ============================================================
+// Customer Support (US-17.4)
+// ============================================================
+
+export enum SupportRequestCategory {
+  PaymentNotReflected = 0,
+  TicketLockedWhileListing = 1,
+  EmailNotReceived = 2,
+  SellerPayoutInquiry = 3,
+  BuyerRefundInquiry = 4,
+  Other = 5,
+}
+
+export enum SupportRequestStatus {
+  Open = 0,
+  InProgress = 1,
+  WaitingForUser = 2,
+  EscalatedToAdmin = 3,
+  Resolved = 4,
+  Closed = 5,
+}
+
+export enum SupportResolutionCode {
+  InformationProvided = 0,
+  EmailResent = 1,
+  TicketUnlocked = 2,
+  TransferMatched = 3,
+  RefundQueued = 4,
+  ConvertedToDispute = 5,
+  Duplicate = 6,
+  Invalid = 7,
+}
+
+export interface SupportRequestMessageDto {
+  id: string;
+  senderId?: string | null;
+  senderName: string;
+  senderRole: string;
+  content: string;
+  attachmentUrl?: string | null;
+  isInternal: boolean;
+  createdAt: string;
+}
+
+export interface SupportRequestSummaryDto {
+  id: string;
+  code: string;
+  category: SupportRequestCategory;
+  status: SupportRequestStatus;
+  subject: string;
+  paymentReference?: string | null;
+  relatedEscrowId?: string | null;
+  relatedListingId?: string | null;
+  relatedVerificationId?: string | null;
+  relatedDisputeId?: string | null;
+  userId: string;
+  customerName: string;
+  customerEmail: string;
+  assignedStaffId?: string | null;
+  assignedStaffName?: string | null;
+  escalatedToAdmin: boolean;
+  resolutionCode?: SupportResolutionCode | null;
+  emailResendCount: number;
+  reopenCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupportRequestDetailDto {
+  id: string;
+  code: string;
+  category: SupportRequestCategory;
+  status: SupportRequestStatus;
+  subject: string;
+  description: string;
+  paymentReference?: string | null;
+  relatedEscrowId?: string | null;
+  relatedListingId?: string | null;
+  relatedVerificationId?: string | null;
+  relatedDisputeId?: string | null;
+  attachmentUrl?: string | null;
+  userId: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone?: string | null;
+  assignedStaffId?: string | null;
+  assignedStaffName?: string | null;
+  escalatedToAdmin: boolean;
+  escalatedByStaffId?: string | null;
+  resolutionCode?: SupportResolutionCode | null;
+  resolutionSummary?: string | null;
+  closedReason?: string | null;
+  resolvedAt?: string | null;
+  closedAt?: string | null;
+  emailResendCount: number;
+  reopenCount: number;
+  buyerConfirmedDisputeConvert: boolean;
+  createdAt: string;
+  updatedAt: string;
+  messages: SupportRequestMessageDto[];
+}
+
+export interface StaffSupportTimelineStepDto {
+  label: string;
+  status: string;
+  timestamp?: string | null;
+  detail?: string | null;
+}
+
+export interface StaffSupportEscrowSummaryDto {
+  escrowId: string;
+  listingId: string;
+  eventName: string;
+  status: string;
+  paymentReference?: string | null;
+  totalBuyerPaid: number;
+  netSellerPayout: number;
+  unlockAt?: string | null;
+  transferredAt?: string | null;
+  transferReviewNote?: string | null;
+  newTicketCode?: string | null;
+  payoutStatus?: string | null;
+  payoutRetryCount: number;
+  payoutLastError?: string | null;
+  maskedPayoutAccount?: string | null;
+  payoutAccountName?: string | null;
+  isUnlockSoonWarning: boolean;
+}
+
+export interface StaffSupportIncomingTransferDto {
+  id: string;
+  sePayTransactionId: number;
+  bankReference: string;
+  amount: number;
+  amountDelta: number;
+  content: string;
+  matchStatus: string;
+  refundStatus: string;
+  transactionDate?: string | null;
+}
+
+export interface StaffSupportEmailRecordDto {
+  id: string;
+  recipientEmail: string;
+  subject: string;
+  status: string;
+  attemptCount: number;
+  maxAttempts: number;
+  lastError?: string | null;
+  nextRetryAt?: string | null;
+  sentAt?: string | null;
+}
+
+export interface StaffSupportVerificationDto {
+  verificationId: string;
+  ticketCode: string;
+  state: string;
+  ageMinutes: number;
+  minutesUntilAutoRelease: number;
+}
+
+export interface StaffSupportDisputeSummaryDto {
+  disputeId: string;
+  disputeCode: string;
+  status: string;
+  resolution?: string | null;
+  createdAt: string;
+}
+
+export interface StaffSupportActionEligibilityDto {
+  canResendEmail: boolean;
+  resendEmailDisabledReason?: string | null;
+  canUnlockTicket: boolean;
+  unlockTicketDisabledReason?: string | null;
+  canConvertToDispute: boolean;
+  convertToDisputeDisabledReason?: string | null;
+}
+
+export interface StaffSupportContext360Dto {
+  timeline: StaffSupportTimelineStepDto[];
+  escrow?: StaffSupportEscrowSummaryDto | null;
+  incomingTransfers: StaffSupportIncomingTransferDto[];
+  recentEmails: StaffSupportEmailRecordDto[];
+  activeVerifications: StaffSupportVerificationDto[];
+  relatedDispute?: StaffSupportDisputeSummaryDto | null;
+  customerTotalOrders: number;
+  customerTotalSupportRequests: number;
+  customerTotalDisputes: number;
+  eligibility: StaffSupportActionEligibilityDto;
+}
+
+export interface StaffSupportDetailDto {
+  request: SupportRequestDetailDto;
+  context: StaffSupportContext360Dto;
+}
+
+export interface CreateSupportRequestPayload {
+  category: SupportRequestCategory;
+  subject: string;
+  description: string;
+  relatedEscrowId?: string | null;
+  relatedListingId?: string | null;
+  relatedVerificationId?: string | null;
+  paymentReference?: string | null;
+  attachmentUrl?: string | null;
+}
+
+export interface ConvertSupportToDisputeResponse {
+  disputeId: string;
+  disputeCode: string;
+}
+
+export interface ResendSupportEmailResponse {
+  targetEmail: string;
+  delivered: boolean;
+  queuedForRetry: boolean;
+  errorMessage?: string | null;
+}
+
 
 
 

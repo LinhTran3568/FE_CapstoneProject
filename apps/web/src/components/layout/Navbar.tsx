@@ -20,7 +20,8 @@ import {
   Search,
   Building2,
   Sliders,
-  ReceiptText
+  ReceiptText,
+  LifeBuoy
 } from 'lucide-react';
 
 export const Navbar: React.FC = () => {
@@ -325,6 +326,15 @@ export const Navbar: React.FC = () => {
                       >
                         <Building2 className="w-4 h-4 text-emerald-400" />
                         <span>Payout Accounts</span>
+                      </Link>
+
+                      <Link
+                        to="/support"
+                        onClick={() => setUserDropdownOpen(false)}
+                        className="w-full px-3 py-2.5 rounded-xl text-xs font-mono text-[#CBD5E1] hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition-colors"
+                      >
+                        <LifeBuoy className="w-4 h-4 text-[#FF5A36]" />
+                        <span>Support</span>
                       </Link>
 
                       <Link

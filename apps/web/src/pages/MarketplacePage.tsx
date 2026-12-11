@@ -115,7 +115,15 @@ export const MarketplacePage: React.FC = () => {
     sorted.forEach((item) => {
       if (!item.bundleId || (item.bundleTotalTickets ?? 0) <= 1) return;
       const current = bundleRepresentatives.get(item.bundleId);
-      if (!current || (item.listingStatus || '').toLowerCase() === 'transacting') {
+      const itemStatus = (item.listingStatus || '').toLowerCase();
+      const currentStatus = (current?.listingStatus || '').toLowerCase();
+      if (!current) {
+        bundleRepresentatives.set(item.bundleId, item);
+      } else if (item.isBundleAllOrNothing === false) {
+        if (currentStatus !== 'verified' && itemStatus === 'verified') {
+          bundleRepresentatives.set(item.bundleId, item);
+        }
+      } else if (itemStatus === 'transacting') {
         bundleRepresentatives.set(item.bundleId, item);
       }
     });

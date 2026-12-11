@@ -1,7 +1,7 @@
 import { httpClient, API_CONFIG, TOKEN_STORAGE_KEY } from './client';
-import type { SellerListingDto, CancelResaleListingResponse } from '@ticketshield/types';
+import type { SellerListingDto, CancelResaleListingResponse, ActiveVerificationSessionDto } from '@ticketshield/types';
 
-export type { SellerListingDto, CancelResaleListingResponse };
+export type { SellerListingDto, CancelResaleListingResponse, ActiveVerificationSessionDto };
 
 export interface VerificationResult {
   verificationId: string;
@@ -101,6 +101,15 @@ export const resaleApi = {
    */
   getVerificationStatus: async (verificationId: string): Promise<VerificationResult> => {
     return await httpClient<VerificationResult>(`/ticket-verifications/${verificationId}`, {
+      method: 'GET',
+    });
+  },
+
+  /**
+   * Lấy danh sách phiên xác thực đang mở của người bán hiện tại để khôi phục nếu bị gián đoạn
+   */
+  getActiveVerificationSessions: async (): Promise<ActiveVerificationSessionDto[]> => {
+    return await httpClient<ActiveVerificationSessionDto[]>('/ticket-verifications/active', {
       method: 'GET',
     });
   },

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom';
 import { useUIStore } from '../stores/uiStore';
 import { resaleApi, bankAccountsApi, SellerListingDto, normalizeErrorMessage } from '@ticketshield/api-client';
-import { UserBankAccountDto, PurchasedTicketDto } from '@ticketshield/types';
+import { UserBankAccountDto, PurchasedTicketDto, ActiveVerificationSessionDto } from '@ticketshield/types';
 import { useMyTickets } from '../hooks/useMyTickets';
 import { useOrganizers } from '../hooks/useOrganizers';
 import { useResaleFeeConfig } from '../hooks/useResaleFeeConfig';
@@ -36,6 +36,8 @@ const DRAFT_STORAGE_KEY = 'ticketshield_sell_draft';
   const [currentStep, setCurrentStep] = useState<number>(1);
   const [isCancellingSession, setIsCancellingSession] = useState<boolean>(false);
   const [resumeDraftAvailable, setResumeDraftAvailable] = useState<boolean>(false);
+  const [activeSessions, setActiveSessions] = useState<ActiveVerificationSessionDto[]>([]);
+  const [isHandlingRecovery, setIsHandlingRecovery] = useState<boolean>(false);
 
   // Auto scroll to top when step changes
   useEffect(() => {
@@ -100,13 +102,29 @@ const DRAFT_STORAGE_KEY = 'ticketshield_sell_draft';
 
   // Auto restore unfinished draft session from localStorage on load with verification check
   useEffect(() => {
+    const loadActiveRecoverySessions = async () => {
+      try {
+        const list = await resaleApi.getActiveVerificationSessions();
+        const verified = (list || []).filter((s) => s.state === 'Verified');
+        if (verified.length > 0) {
+          setActiveSessions(verified);
+        }
+      } catch {
+        // Silent fallback if user is unauthenticated or offline
+      }
+    };
+
     const restoreDraft = async () => {
       try {
         const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
-        if (!raw) return;
+        if (!raw) {
+          await loadActiveRecoverySessions();
+          return;
+        }
         const d = JSON.parse(raw);
         if (!d.sessions?.length || d.currentStep <= 1 || d.currentStep >= 6) {
           localStorage.removeItem(DRAFT_STORAGE_KEY);
+          await loadActiveRecoverySessions();
           return;
         }
 
@@ -122,6 +140,7 @@ const DRAFT_STORAGE_KEY = 'ticketshield_sell_draft';
         if (!allValid) {
           localStorage.removeItem(DRAFT_STORAGE_KEY);
           showToast('Previous ticket verification session has expired. Please verify your ticket again.', 'warning');
+          await loadActiveRecoverySessions();
           return;
         }
 
@@ -158,6 +177,68 @@ const DRAFT_STORAGE_KEY = 'ticketshield_sell_draft';
 
     restoreDraft();
   }, [showToast]);
+
+  const handleResumeActiveSessions = useCallback(() => {
+    if (activeSessions.length === 0) return;
+
+    const restored: TicketSession[] = activeSessions.map((s) => {
+      const original = s.originalPrice && s.originalPrice > 0 ? s.originalPrice : 0;
+      const markup = s.markupPercent ?? 0;
+      const ceiling =
+        s.priceCeiling && s.priceCeiling > 0
+          ? s.priceCeiling
+          : original > 0
+            ? Math.trunc(original * (1 + markup / 100))
+            : Number.MAX_SAFE_INTEGER;
+      return {
+        code: s.ticketCode,
+        verificationId: s.verificationId,
+        originalPrice: original,
+        eventName: s.eventName ?? undefined,
+        eventVenue: s.eventVenue ?? undefined,
+        eventStartAt: s.eventStartAt ?? undefined,
+        tierName: s.tierName ?? undefined,
+        seatZone: s.seatZone ?? undefined,
+        organizerName: s.organizerName ?? undefined,
+        priceCeiling: ceiling,
+        markupPercent: markup,
+        locked: true,
+        expiresAt: s.expiresAt ? new Date(s.expiresAt).getTime() : null,
+      };
+    });
+
+    const initialPrices: Record<string, number> = {};
+    restored.forEach((s) => {
+      if (s.originalPrice > 0) {
+        initialPrices[s.code] = s.originalPrice;
+      }
+    });
+
+    setSessions(restored);
+    setTicketCode(restored.map((s) => s.code).join(', '));
+    setSelectedOrganizerId(activeSessions[0]?.organizerId || '');
+    setTicketPrices(initialPrices);
+    setActiveTicketIndex(0);
+    setPriceSubStep('pricing');
+    setCurrentStep(4);
+    setResumeDraftAvailable(true);
+    setActiveSessions([]);
+  }, [activeSessions]);
+
+  const handleDiscardActiveSessions = useCallback(async () => {
+    if (activeSessions.length === 0) return;
+    try {
+      setIsHandlingRecovery(true);
+      await Promise.allSettled(activeSessions.map((s) => resaleApi.closeVerification(s.verificationId)));
+      setActiveSessions([]);
+      showToast('Unfinished session discarded and tickets unlocked.', 'success');
+      fetchExistingListings();
+    } catch {
+      showToast('Could not discard session. Please try again.', 'error');
+    } finally {
+      setIsHandlingRecovery(false);
+    }
+  }, [activeSessions, showToast]);
 
   // Auto save draft session to localStorage on step change
   useEffect(() => {
@@ -1067,6 +1148,35 @@ const DRAFT_STORAGE_KEY = 'ticketshield_sell_draft';
           priceSubStep={priceSubStep}
           setPriceSubStep={setPriceSubStep}
         />
+
+        {currentStep === 1 && !resumeDraftAvailable && activeSessions.length > 0 && (
+          <div className="max-w-2xl mx-auto px-4 py-2.5 bg-[#0A131F]/90 border border-white/15 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="text-xs text-slate-200 flex flex-wrap items-center gap-1.5 min-w-0">
+              <span className="font-medium text-white">Verified session:</span>
+              <span className="px-2 py-0.5 bg-white/10 text-white font-mono font-semibold rounded text-[11px]">
+                {activeSessions.map((s) => s.ticketCode).join(', ')}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+              <button
+                type="button"
+                onClick={handleDiscardActiveSessions}
+                disabled={isHandlingRecovery}
+                className="px-3 py-1.5 bg-transparent hover:bg-white/10 text-slate-300 hover:text-white border border-white/15 rounded-lg text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {isHandlingRecovery ? 'Unlocking...' : 'Discard & Unlock'}
+              </button>
+              <button
+                type="button"
+                onClick={handleResumeActiveSessions}
+                disabled={isHandlingRecovery}
+                className="px-3 py-1.5 bg-[#FF5722] hover:bg-[#F4511E] text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Continue Pricing
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* STEP 1: ENTER TICKET CODE */}
         {currentStep === 1 && (

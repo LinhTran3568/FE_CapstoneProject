@@ -5,6 +5,8 @@ import GateScanTab from '../components/organizer/GateScanTab';
 import EventMediaTab from '../components/organizer/EventMediaTab';
 import { OrganizerDisputesTab } from '../components/organizer/OrganizerDisputesTab';
 import { AiVectorInspectionModal } from '../components/organizer/AiVectorInspectionModal';
+import { CreateOrganizerTicketModal } from '../components/organizer/CreateOrganizerTicketModal';
+import { OrganizerTicketInspectModal } from '../components/organizer/OrganizerTicketInspectModal';
 import {
   disputesApi,
   getMockOrganizerApiBase,
@@ -21,9 +23,14 @@ interface MockTicketDto {
   id: string;
   ticketCode: string;
   eventName: string;
+  eventStartAt?: string | null;
   seatZone: string;
   originalPrice: number;
   ownerEmail: string;
+  ownerName?: string | null;
+  ownerPhone?: string | null;
+  previousTicketCode?: string | null;
+  transferredAt?: string | null;
   status: string;
   createdAt: string;
 }
@@ -61,7 +68,8 @@ export const OrganizerPortalPage: React.FC = () => {
   const [tickets, setTickets] = useState<MockTicketDto[]>([]);
   const [otps, setOtps] = useState<MockOtpDto[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [isGenerating, setIsGenerating] = useState<boolean>(false);
+  const [isCreateTicketModalOpen, setIsCreateTicketModalOpen] = useState<boolean>(false);
+  const [inspectedTicketCode, setInspectedTicketCode] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [isConnected, setIsConnected] = useState<boolean>(true);
 
@@ -226,29 +234,6 @@ export const OrganizerPortalPage: React.FC = () => {
     setCopiedCode(text);
     showToast(`Copied ${label}: ${text}`, 'success');
     setTimeout(() => setCopiedCode(null), 2000);
-  };
-
-  const handleGenerateTicket = async () => {
-    try {
-      setIsGenerating(true);
-      const res = await fetch(`${ORGANIZER_API}/tickets/generate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({})
-      });
-
-      if (res.ok) {
-        const newTicket: MockTicketDto = await res.json();
-        showToast(`Generated new ticket: ${newTicket.ticketCode}`, 'success');
-        fetchInventory();
-      } else {
-        showToast('Could not generate new ticket', 'error');
-      }
-    } catch {
-      showToast('Failed to connect to organizer service', 'error');
-    } finally {
-      setIsGenerating(false);
-    }
   };
 
   const handleResetTicket = async (ticketCode: string) => {
@@ -837,12 +822,12 @@ export const OrganizerPortalPage: React.FC = () => {
 
               <div className="flex items-center gap-2">
                 <button
-                  onClick={handleGenerateTicket}
-                  disabled={isGenerating || !isConnected}
+                  onClick={() => setIsCreateTicketModalOpen(true)}
+                  disabled={!isConnected}
                   className="px-4 py-2 bg-[#FF5A36] hover:bg-[#FF7252] disabled:opacity-50 text-white text-xs font-bold font-display rounded-xl shadow-lg shadow-[#FF5A36]/20 transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Generate Sample Ticket</span>
+                  <span>Create Ticket</span>
                 </button>
 
                 <button
@@ -936,6 +921,7 @@ export const OrganizerPortalPage: React.FC = () => {
                     <tr className="border-b border-white/10 text-slate-400 font-mono uppercase text-[10px]">
                       <th className="pb-3 pl-2">Ticket Code</th>
                       <th className="pb-3">Event</th>
+                      <th className="pb-3">Event Date</th>
                       <th className="pb-3">Zone</th>
                       <th className="pb-3">Original Price</th>
                       <th className="pb-3">Owner Email</th>
@@ -946,7 +932,7 @@ export const OrganizerPortalPage: React.FC = () => {
                   <tbody className="divide-y divide-white/5">
                     {tickets.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="py-8 text-center text-slate-500">
+                        <td colSpan={8} className="py-8 text-center text-slate-500">
                           No tickets in inventory.
                         </td>
                       </tr>
@@ -971,6 +957,17 @@ export const OrganizerPortalPage: React.FC = () => {
                               </div>
                             </td>
                             <td className="py-3 text-slate-300">{t.eventName}</td>
+                            <td className="py-3 text-slate-400 font-mono text-[11px]">
+                              {t.eventStartAt
+                                ? new Date(t.eventStartAt).toLocaleString('vi-VN', {
+                                    day: '2-digit',
+                                    month: '2-digit',
+                                    year: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })
+                                : '—'}
+                            </td>
                             <td className="py-3 text-slate-400 font-mono text-[11px]">{t.seatZone}</td>
                             <td className="py-3 font-mono font-bold text-[#FF5A36]">
                               {Number(t.originalPrice).toLocaleString('en-US')} ₫
@@ -982,16 +979,24 @@ export const OrganizerPortalPage: React.FC = () => {
                               </span>
                             </td>
                             <td className="py-3 text-right pr-2">
-                              {t.status !== 'VALID' ? (
+                              <div className="inline-flex items-center justify-end gap-1.5">
                                 <button
-                                  onClick={() => handleResetTicket(t.ticketCode)}
-                                  className="px-2.5 py-1 bg-white/5 hover:bg-emerald-500/20 text-slate-300 hover:text-emerald-300 border border-white/10 hover:border-emerald-500/30 rounded-lg text-[10px] font-mono transition-all cursor-pointer"
+                                  onClick={() => setInspectedTicketCode(t.ticketCode)}
+                                  className="px-2.5 py-1 bg-white/5 hover:bg-white/15 text-slate-200 border border-white/10 rounded-lg text-[10px] font-mono inline-flex items-center gap-1 transition-all cursor-pointer"
+                                  title="Inspect ticket lineage and dates"
                                 >
-                                  Reset to Valid
+                                  <Eye className="w-3 h-3" />
+                                  <span>Inspect</span>
                                 </button>
-                              ) : (
-                                <span className="text-[10px] text-slate-600 font-mono">-</span>
-                              )}
+                                {t.status !== 'VALID' && (
+                                  <button
+                                    onClick={() => handleResetTicket(t.ticketCode)}
+                                    className="px-2.5 py-1 bg-white/5 hover:bg-emerald-500/20 text-slate-300 hover:text-emerald-300 border border-white/10 hover:border-emerald-500/30 rounded-lg text-[10px] font-mono transition-all cursor-pointer"
+                                  >
+                                    Reset to Valid
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -1020,6 +1025,23 @@ export const OrganizerPortalPage: React.FC = () => {
           isOpen={!!inspectedLog}
           onClose={() => setInspectedLog(null)}
           log={inspectedLog}
+        />
+
+        <CreateOrganizerTicketModal
+          isOpen={isCreateTicketModalOpen}
+          apiBase={ORGANIZER_API}
+          onClose={() => setIsCreateTicketModalOpen(false)}
+          onCreated={(msg) => {
+            showToast(msg, 'success');
+            fetchInventory();
+          }}
+          onError={(msg) => showToast(msg, 'error')}
+        />
+
+        <OrganizerTicketInspectModal
+          ticketCode={inspectedTicketCode}
+          apiBase={ORGANIZER_API}
+          onClose={() => setInspectedTicketCode(null)}
         />
 
       </div>

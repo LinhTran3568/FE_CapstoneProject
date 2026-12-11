@@ -37,6 +37,8 @@ const OrganizerPortalPage = lazyNamed(() => import('../pages/OrganizerPortalPage
 const PayoutAccountsPage = lazyNamed(() => import('../pages/PayoutAccountsPage'), 'PayoutAccountsPage');
 const PrivateListingPage = lazyNamed(() => import('../pages/PrivateListingPage'), 'PrivateListingPage');
 const DisputeConsolePage = lazyNamed(() => import('../pages/DisputeConsolePage'), 'DisputeConsolePage');
+const SupportCenterPage = lazyNamed(() => import('../pages/SupportCenterPage'), 'SupportCenterPage');
+const StaffSupportConsolePage = lazyNamed(() => import('../pages/StaffSupportConsolePage'), 'StaffSupportConsolePage');
 const AdminConfigPage = lazyNamed(() => import('../pages/AdminConfigPage'), 'AdminConfigPage');
 const AdminDashboardPage = lazyNamed(() => import('../pages/AdminDashboardPage'), 'AdminDashboardPage');
 const AdminUsersPage = lazyNamed(() => import('../pages/AdminUsersPage'), 'AdminUsersPage');
@@ -118,6 +120,7 @@ export const AppRoutes: React.FC = () => {
           <Route path="/sell-ticket" element={<SellTicketPage />} />
           <Route path="/my-listings" element={<MyListingsPage />} />
           <Route path="/my-tickets" element={<MyTicketsPage />} />
+          <Route path="/support" element={<SupportCenterPage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
         </Route>
       </Route>
@@ -135,6 +138,7 @@ export const AppRoutes: React.FC = () => {
         <Route element={<AdminLayout />}>
           <Route path="/disputes/console" element={<DisputeConsolePage />} />
           <Route path="/admin/disputes" element={<DisputeConsolePage />} />
+          <Route path="/admin/support" element={<StaffSupportConsolePage />} />
           <Route path="/admin/profile" element={<AdminProfilePage />} />
         </Route>
       </Route>
