@@ -95,15 +95,19 @@ const TicketDetailModalContent: React.FC<TicketDetailModalContentProps> = ({
 
   const displayTickets = useMemo(() => {
     if (effectiveBundleListings.length > 1) {
-      return effectiveBundleListings.map((item, idx) => ({
-        id: item.listingId || `ticket-${idx}`,
-        ticketIndex: idx + 1,
-        tierName: item.tierName || listing.tierName || 'VIP ZONE',
-        seatZone: item.seatZone || `Seat #${idx + 1}`,
-        originalPrice: item.originalPrice || perTicketOriginalPrice,
-        price: item.resalePrice || perTicketResalePrice,
-        code: item.maskedTicketCode || `AT*******${String(idx + 1).padStart(2, '0')}`,
-      }));
+      return effectiveBundleListings.map((item, idx) => {
+        const status = (item.listingStatus || 'Verified').toLowerCase();
+        return {
+          id: item.listingId || `ticket-${idx}`,
+          ticketIndex: idx + 1,
+          tierName: item.tierName || listing.tierName || 'VIP ZONE',
+          seatZone: item.seatZone || `Seat #${idx + 1}`,
+          originalPrice: item.originalPrice || perTicketOriginalPrice,
+          price: item.resalePrice || perTicketResalePrice,
+          code: item.maskedTicketCode || `AT*******${String(idx + 1).padStart(2, '0')}`,
+          isReserved: status === 'transacting' || status === 'sold',
+        };
+      });
     }
 
     return [
@@ -115,6 +119,7 @@ const TicketDetailModalContent: React.FC<TicketDetailModalContentProps> = ({
         originalPrice: listing.originalPrice,
         price: listing.resalePrice,
         code: listing.maskedTicketCode || 'AT*******99',
+        isReserved: isTransacting || isSold,
       },
     ];
   }, [
@@ -145,14 +150,18 @@ const TicketDetailModalContent: React.FC<TicketDetailModalContentProps> = ({
     }
   }, [isOpen, listing?.listingId]);
 
+  const selectableTickets = useMemo(() => {
+    return displayTickets.filter((t) => !t.isReserved);
+  }, [displayTickets]);
+
   const activeSelectedTickets = useMemo(() => {
     return isRetailAllowed && isBundle
-      ? displayTickets.filter((t) => selectedIds.includes(t.id))
+      ? displayTickets.filter((t) => !t.isReserved && selectedIds.includes(t.id))
       : displayTickets;
   }, [isRetailAllowed, isBundle, displayTickets, selectedIds]);
 
   const currentSelectedCount = activeSelectedTickets.length;
-  const isAllSelected = isBundle && currentSelectedCount === displayTickets.length && displayTickets.length > 0;
+  const isAllSelected = isBundle && selectableTickets.length > 0 && currentSelectedCount === selectableTickets.length;
 
   const dynamicResaleTotal = useMemo(() => {
     return isRetailAllowed && isBundle
@@ -170,11 +179,13 @@ const TicketDetailModalContent: React.FC<TicketDetailModalContentProps> = ({
     if (isAllSelected) {
       setSelectedIds([]);
     } else {
-      setSelectedIds(displayTickets.map((t) => t.id));
+      setSelectedIds(selectableTickets.map((t) => t.id));
     }
   };
 
   const handleToggleTicket = (ticketId: string) => {
+    const target = displayTickets.find((t) => t.id === ticketId);
+    if (target?.isReserved) return;
     setSelectedIds((prev) =>
       prev.includes(ticketId)
         ? prev.filter((id) => id !== ticketId)
@@ -324,7 +335,8 @@ const TicketDetailModalContent: React.FC<TicketDetailModalContentProps> = ({
               {/* Authentic Ticket Stubs: Chuẩn Marketplace TicketCard với viền cam toàn phần, SVG Contours & Paper texture */}
               <div className="space-y-3">
                 {displayTickets.map((t) => {
-                  const isSelected = isRetailAllowed && isBundle ? selectedIds.includes(t.id) : true;
+                  const isReservedTicket = t.isReserved;
+                  const isSelected = isRetailAllowed && isBundle ? (!isReservedTicket && selectedIds.includes(t.id)) : true;
                   // A backend masked code can contain an arbitrary number of `*`.
                   // Keep the stub readable and bounded regardless of that input.
                   const compactCode = t.code.length > 14
@@ -334,12 +346,16 @@ const TicketDetailModalContent: React.FC<TicketDetailModalContentProps> = ({
                     <div
                       key={t.id}
                       onClick={() => {
-                        if (isRetailAllowed && isBundle) {
+                        if (isRetailAllowed && isBundle && !isReservedTicket) {
                           handleToggleTicket(t.id);
                         }
                       }}
                       className={`group relative isolate w-full h-[140px] sm:h-[148px] select-none transition-transform duration-150 ease-out ${
-                        isRetailAllowed && isBundle ? 'cursor-pointer hover:-translate-y-0.5' : ''
+                        isReservedTicket
+                          ? 'opacity-55 cursor-not-allowed'
+                          : isRetailAllowed && isBundle
+                            ? 'cursor-pointer hover:-translate-y-0.5'
+                            : ''
                       }`}
                     >
                       {/* ================= MASKED TICKET CONTAINER (Cutout Notches via CSS Mask at 65%) ================= */}
@@ -426,7 +442,7 @@ const TicketDetailModalContent: React.FC<TicketDetailModalContentProps> = ({
                             </div>
 
                             {/* Checkbox on the right stub */}
-                            {isRetailAllowed && isBundle && (
+                            {isRetailAllowed && isBundle && !isReservedTicket && (
                               <div
                                 className={`w-5 h-5 sm:w-6 sm:h-6 rounded-lg border-2 flex items-center justify-center transition-colors duration-150 ${
                                   isSelected
@@ -436,6 +452,11 @@ const TicketDetailModalContent: React.FC<TicketDetailModalContentProps> = ({
                               >
                                 {isSelected && <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3.5] text-white" />}
                               </div>
+                            )}
+                            {isRetailAllowed && isBundle && isReservedTicket && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-800 border border-amber-500/40 font-mono text-[9px] font-bold uppercase">
+                                RESERVED
+                              </span>
                             )}
                           </div>
 
@@ -463,8 +484,14 @@ const TicketDetailModalContent: React.FC<TicketDetailModalContentProps> = ({
                           <div className="flex items-center justify-between text-[9px] font-mono border-t border-slate-300/60 pt-1">
                             <span className="text-slate-500 font-bold">TICKET #{t.ticketIndex}</span>
                             {isRetailAllowed && isBundle && (
-                              <span className={isSelected ? 'text-[#FF5A36] font-extrabold' : 'text-slate-500 font-medium group-hover:text-[#FF5A36] transition-colors'}>
-                                {isSelected ? 'SELECTED' : 'SELECT'}
+                              <span className={
+                                isReservedTicket
+                                  ? 'text-amber-700 font-bold'
+                                  : isSelected
+                                    ? 'text-[#FF5A36] font-extrabold'
+                                    : 'text-slate-500 font-medium group-hover:text-[#FF5A36] transition-colors'
+                              }>
+                                {isReservedTicket ? 'RESERVED' : isSelected ? 'SELECTED' : 'SELECT'}
                               </span>
                             )}
                           </div>

@@ -204,7 +204,11 @@ export const BuyTicketModal: React.FC<BuyTicketModalProps> = ({
         .filter((item): item is MarketplaceListingDto => Boolean(item))
     : [];
   const matchedBundleListings: MarketplaceListingDto[] = (!isIndividualPurchase && allListings && listing.bundleId)
-    ? allListings.filter((l) => l.bundleId === listing.bundleId)
+    ? allListings.filter(
+        (l) =>
+          l.bundleId === listing.bundleId &&
+          (listing.isBundleAllOrNothing === false ? (l.listingStatus || '').toLowerCase() === 'verified' : true)
+      )
     : [];
 
   const effectiveBundleListings: MarketplaceListingDto[] =
