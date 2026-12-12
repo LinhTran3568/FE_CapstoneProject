@@ -16,6 +16,7 @@ import {
   ScanLine,
   ChevronRight,
   CreditCard,
+  Headset,
 } from 'lucide-react-native';
 import { theme } from '../../src/theme';
 import { useAuthStore } from '../../src/stores/authStore';
@@ -144,7 +145,7 @@ export default function MobileProfileScreen() {
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.menuRow, styles.noBorderBottom]}
+          style={styles.menuRow}
           onPress={() => router.push('/payout-accounts')}
           activeOpacity={0.7}
         >
@@ -154,6 +155,21 @@ export default function MobileProfileScreen() {
           <View style={styles.menuTextSlot}>
             <Text style={styles.menuTitle}>Payout Accounts</Text>
             <Text style={styles.menuDesc}>Bank accounts for resale disbursements</Text>
+          </View>
+          <ChevronRight size={18} color={theme.colors.textMuted} />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.menuRow, styles.noBorderBottom]}
+          onPress={() => router.push('/support')}
+          activeOpacity={0.7}
+        >
+          <View style={[styles.menuIconSlot, { backgroundColor: theme.colors.infoLight }]}>
+            <Headset size={18} color={theme.colors.info} />
+          </View>
+          <View style={styles.menuTextSlot}>
+            <Text style={styles.menuTitle}>Support Requests</Text>
+            <Text style={styles.menuDesc}>Get help with orders, tickets & payouts</Text>
           </View>
           <ChevronRight size={18} color={theme.colors.textMuted} />
         </TouchableOpacity>

@@ -75,6 +75,7 @@ function AuthNavigationCoordinator() {
         <Stack.Screen name="ticket/[id]" options={{ title: 'Digital Pass' }} />
         <Stack.Screen name="verify" options={{ title: 'Verify Ticket' }} />
         <Stack.Screen name="payout-accounts" options={{ title: 'Payout Accounts' }} />
+        <Stack.Screen name="support" options={{ title: 'Support Requests' }} />
       </Stack>
       {isAuthenticated && segments[0] === '(tabs)' && <TicketChat />}
     </>

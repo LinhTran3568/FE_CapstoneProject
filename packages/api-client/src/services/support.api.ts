@@ -111,14 +111,28 @@ export const supportApi = {
   updateStaffStatus: async (
     id: string,
     payload: {
-      action: 'Claim' | 'Release' | 'WaitForUser' | 'Escalate' | 'Return' | 'Resolve';
+      action:
+        | 'Claim'
+        | 'Release'
+        | 'RequestUserInfo'
+        | 'WaitForUser'
+        | 'Escalate'
+        | 'ReturnFromEscalation'
+        | 'Return'
+        | 'Resolve';
       reason?: string;
       resolutionCode?: SupportResolutionCode;
     }
   ): Promise<SupportRequestDetailDto> => {
+    const normalizedAction =
+      payload.action === 'WaitForUser'
+        ? 'RequestUserInfo'
+        : payload.action === 'Return'
+          ? 'ReturnFromEscalation'
+          : payload.action;
     return httpClient<SupportRequestDetailDto>(`/staff/support-requests/${id}/status`, {
       method: 'PATCH',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, action: normalizedAction }),
     });
   },
 
