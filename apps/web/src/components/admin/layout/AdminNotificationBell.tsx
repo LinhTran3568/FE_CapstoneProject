@@ -6,16 +6,22 @@ import {
   Bell,
   CheckCheck,
   Clock,
+  Headset,
   RefreshCw,
   ShieldAlert,
 } from 'lucide-react';
 import {
   adminApi,
   disputesApi,
+  supportApi,
   type AdminAttentionItemDto,
   type AdminTransactionDto,
   type DisputeListItemDto,
 } from '@ticketshield/api-client';
+import {
+  SupportRequestStatus,
+  type SupportRequestSummaryDto,
+} from '@ticketshield/types';
 import { Pill, escrowTone } from '../AdminOpsUi';
 import { formatMoney, moneyNeverArrived } from '../../../utils/adminOps';
 import { formatEventDateTime } from '../../../utils/formatters';
@@ -27,7 +33,7 @@ const POLL_INTERVAL_MS = 30_000;
 
 interface FeedItem {
   id: string;
-  kind: 'dispute' | 'transaction';
+  kind: 'dispute' | 'support' | 'transaction';
   title: string;
   detail: string;
   amount?: string;
@@ -40,13 +46,15 @@ interface FeedItem {
 export const AdminNotificationBell: React.FC<{
   isAdmin: boolean;
   onOpenDisputesCount?: (count: number) => void;
-}> = ({ isAdmin, onOpenDisputesCount }) => {
+  onOpenSupportCount?: (count: number) => void;
+}> = ({ isAdmin, onOpenDisputesCount, onOpenSupportCount }) => {
   const location = useLocation();
   const containerRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [attentionItems, setAttentionItems] = useState<AdminAttentionItemDto[]>([]);
   const [openDisputes, setOpenDisputes] = useState<DisputeListItemDto[]>([]);
+  const [openSupport, setOpenSupport] = useState<SupportRequestSummaryDto[]>([]);
   const [recentTx, setRecentTx] = useState<AdminTransactionDto[]>([]);
   const [seenAt, setSeenAt] = useState<number>(() => {
     const raw = localStorage.getItem(SEEN_STORAGE_KEY);
@@ -56,12 +64,15 @@ export const AdminNotificationBell: React.FC<{
 
   const onOpenDisputesCountRef = useRef(onOpenDisputesCount);
   onOpenDisputesCountRef.current = onOpenDisputesCount;
+  const onOpenSupportCountRef = useRef(onOpenSupportCount);
+  onOpenSupportCountRef.current = onOpenSupportCount;
 
   const fetchNotifications = useCallback(async () => {
     setLoading(true);
     try {
-      const [disputesRes, attentionRes, txRes] = await Promise.allSettled([
+      const [disputesRes, supportRes, attentionRes, txRes] = await Promise.allSettled([
         disputesApi.getDisputes('OPEN'),
+        supportApi.getStaffQueue(),
         isAdmin ? adminApi.getAttention() : Promise.resolve(null),
         isAdmin ? adminApi.getTransactions({ page: 1, size: 10 }) : Promise.resolve(null),
       ]);
@@ -69,6 +80,17 @@ export const AdminNotificationBell: React.FC<{
       if (disputesRes.status === 'fulfilled' && disputesRes.value) {
         setOpenDisputes((disputesRes.value.items ?? []).slice(0, 5));
         onOpenDisputesCountRef.current?.(disputesRes.value.openCount ?? 0);
+      }
+
+      if (supportRes.status === 'fulfilled' && Array.isArray(supportRes.value)) {
+        const active = supportRes.value.filter(
+          (r) =>
+            r.status === SupportRequestStatus.Open ||
+            r.status === SupportRequestStatus.InProgress ||
+            r.status === SupportRequestStatus.EscalatedToAdmin
+        );
+        setOpenSupport(active.slice(0, 5));
+        onOpenSupportCountRef.current?.(active.length);
       }
 
       if (attentionRes.status === 'fulfilled' && attentionRes.value) {
@@ -135,6 +157,27 @@ export const AdminNotificationBell: React.FC<{
       to: '/admin/disputes',
     }));
 
+    const supportFeed: FeedItem[] = openSupport.map((s) => ({
+      id: `support-${s.id}`,
+      kind: 'support',
+      title: s.subject || 'Support request',
+      detail: `${s.code} · ${s.customerName || s.customerEmail || 'Customer'}`.trim(),
+      statusLabel:
+        s.status === SupportRequestStatus.EscalatedToAdmin
+          ? 'Escalated'
+          : s.status === SupportRequestStatus.InProgress
+            ? 'In Progress'
+            : 'Open Support',
+      statusTone:
+        s.status === SupportRequestStatus.EscalatedToAdmin
+          ? 'rose'
+          : s.status === SupportRequestStatus.InProgress
+            ? 'amber'
+            : 'sky',
+      timestamp: s.updatedAt || s.createdAt,
+      to: '/admin/support',
+    }));
+
     const txFeed: FeedItem[] = recentTx.map((tx) => ({
       id: `tx-${tx.escrowId}`,
       kind: 'transaction',
@@ -147,10 +190,10 @@ export const AdminNotificationBell: React.FC<{
       to: `/admin/transactions?keyword=${encodeURIComponent(tx.newTicketCode || tx.originalTicketCode)}`,
     }));
 
-    return [...disputeFeed, ...txFeed]
+    return [...disputeFeed, ...supportFeed, ...txFeed]
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-      .slice(0, 8);
-  }, [openDisputes, recentTx]);
+      .slice(0, 10);
+  }, [openDisputes, openSupport, recentTx]);
 
   const unreadFeedCount = useMemo(
     () =>
@@ -289,11 +332,15 @@ export const AdminNotificationBell: React.FC<{
                             className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
                               item.kind === 'dispute'
                                 ? 'bg-rose-50 border-rose-200 text-rose-600'
-                                : 'bg-slate-50 border-[#E5EAF0] text-[#475467]'
+                                : item.kind === 'support'
+                                  ? 'bg-sky-50 border-sky-200 text-sky-600'
+                                  : 'bg-slate-50 border-[#E5EAF0] text-[#475467]'
                             }`}
                           >
                             {item.kind === 'dispute' ? (
                               <ShieldAlert className="w-3.5 h-3.5" />
+                            ) : item.kind === 'support' ? (
+                              <Headset className="w-3.5 h-3.5" />
                             ) : (
                               <ArrowLeftRight className="w-3.5 h-3.5" />
                             )}
@@ -336,24 +383,31 @@ export const AdminNotificationBell: React.FC<{
           </div>
 
           {/* Footer */}
-          {isAdmin && (
-            <div className="px-4 py-2.5 border-t border-[#E5EAF0] bg-[#FAFBFD] flex items-center justify-between text-[11px]">
+          <div className="px-4 py-2.5 border-t border-[#E5EAF0] bg-[#FAFBFD] flex items-center justify-between text-[11px]">
+            <Link
+              to="/admin/support"
+              onClick={() => setOpen(false)}
+              className="font-semibold text-[#101722] hover:text-[#F45135]"
+            >
+              Support queue
+            </Link>
+            <Link
+              to="/admin/disputes"
+              onClick={() => setOpen(false)}
+              className="font-semibold text-[#667085] hover:text-[#101722]"
+            >
+              Dispute console
+            </Link>
+            {isAdmin && (
               <Link
                 to="/admin/transactions"
                 onClick={() => setOpen(false)}
-                className="font-semibold text-[#101722] hover:text-[#F45135]"
-              >
-                View all transactions
-              </Link>
-              <Link
-                to="/admin/disputes"
-                onClick={() => setOpen(false)}
                 className="font-semibold text-[#667085] hover:text-[#101722]"
               >
-                Dispute console
+                Transactions
               </Link>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       )}
     </div>

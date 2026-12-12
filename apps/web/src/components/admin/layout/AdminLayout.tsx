@@ -40,8 +40,9 @@ export const AdminLayout: React.FC = () => {
   // Profile dropdown state
   const [profileDropdownOpen, setProfileDropdownOpen] = useState<boolean>(false);
 
-  // Open disputes badge count
+  // Open disputes & support badge counts
   const [openDisputesCount, setOpenDisputesCount] = useState<number>(0);
+  const [openSupportCount, setOpenSupportCount] = useState<number>(0);
 
   useEffect(() => {
     localStorage.setItem('ticketshield_admin_sidebar_collapsed', String(isCollapsed));
@@ -125,7 +126,8 @@ export const AdminLayout: React.FC = () => {
       aliases: ['/admin/support'],
       label: 'Support Queue',
       icon: Headset,
-      badge: null,
+      badge: openSupportCount > 0 ? openSupportCount : null,
+      badgeColor: 'bg-[#F45135] text-white',
       adminOnly: false,
     },
     {
@@ -432,6 +434,7 @@ export const AdminLayout: React.FC = () => {
             <AdminNotificationBell
               isAdmin={isAdmin}
               onOpenDisputesCount={setOpenDisputesCount}
+              onOpenSupportCount={setOpenSupportCount}
             />
 
             {/* Administrator Profile Menu */}
