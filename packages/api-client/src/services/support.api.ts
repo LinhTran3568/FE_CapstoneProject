@@ -119,15 +119,9 @@ export const supportApi = {
       resolutionCode?: SupportResolutionCode;
     }
   ): Promise<SupportRequestDetailDto> => {
-    const normalizedAction =
-      payload.action === 'WaitForUser'
-        ? 'RequestUserInfo'
-        : payload.action === 'Return'
-          ? 'ReturnFromEscalation'
-          : payload.action;
     return httpClient<SupportRequestDetailDto>(`/staff/support-requests/${id}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ ...payload, action: normalizedAction }),
+      body: JSON.stringify(payload),
     });
   },
 
