@@ -100,3 +100,58 @@ test('coalesces overlapping refreshes and a full refresh takes precedence', asyn
   await pending;
   assert.deepEqual(render().detail.messages.map(message => message.id), ['01', '02', '03']);
 });
+
+
+const SupportRequestStatus = { Open: 0, InProgress: 1, EscalatedToAdmin: 3, Resolved: 4, Closed: 5 };
+const { outputText: chatModule } = ts.transpileModule(
+  fs.readFileSync(path.join(__dirname, '../utils/supportChat.ts'), 'utf8'),
+  { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }
+);
+const chatExports = {};
+new Function('require', 'exports', chatModule)(name => {
+  assert.equal(name, '@ticketshield/types');
+  return { SupportRequestStatus };
+}, chatExports);
+const { buildSupportChat } = chatExports;
+const resolvedAt = '2026-12-14T08:30:00Z';
+const earlier = '2026-12-14T07:00:00Z';
+const later = '2026-12-14T09:00:00Z';
+function chatMessage(id, createdAt, senderRole = 'Moderator', content = 'Ticket email resent.') {
+  return { id, createdAt, senderRole, content, isInternal: false };
+}
+
+test('puts the two actions on the latest resolve message even if earlier staff and customer messages have identical text', () => {
+  const chat = buildSupportChat({
+    status: SupportRequestStatus.Resolved, resolvedAt, resolutionSummary: 'Ticket email resent.',
+    messages: [
+      chatMessage('previous-resolution', earlier),
+      chatMessage('customer', resolvedAt, 'Customer'),
+      { ...chatMessage('internal', resolvedAt), isInternal: true },
+      chatMessage('current-resolution', resolvedAt),
+    ],
+  });
+  assert.equal(chat.resolutionActionId, 'current-resolution');
+  assert.deepEqual(chat.lines.map(message => message.id), ['previous-resolution', 'customer', 'current-resolution']);
+});
+
+test('inserts a legacy resolution into the thread at the resolution time and removes actions when the request closes', () => {
+  const ticket = {
+    status: SupportRequestStatus.Resolved, resolvedAt, resolutionSummary: 'Ticket email resent.',
+    messages: [chatMessage('earlier', earlier), chatMessage('later', later, 'Admin', 'Follow-up')],
+  };
+  const chat = buildSupportChat(ticket);
+  assert.deepEqual(chat.lines.map(message => message.id), ['earlier', 'resolution-summary', 'later']);
+  assert.equal(chat.resolutionActionId, 'resolution-summary');
+  const closed = buildSupportChat({ ...ticket, status: SupportRequestStatus.Closed });
+  assert.equal(closed.resolutionActionId, undefined);
+  assert.deepEqual(closed.lines, chat.lines);
+});
+
+test('retains the existing public outcome without duplicating it after reopening', () => {
+  const chat = buildSupportChat({
+    status: SupportRequestStatus.Open, resolvedAt: null, resolutionSummary: 'Ticket email resent.',
+    messages: [chatMessage('resolved-reply', resolvedAt)],
+  });
+  assert.deepEqual(chat.lines.map(message => message.id), ['resolved-reply']);
+  assert.equal(chat.resolutionActionId, undefined);
+});

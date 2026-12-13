@@ -1,5 +1,5 @@
 import { useSupportDetail } from '../hooks/useSupportDetail';
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Plus,
@@ -14,6 +14,7 @@ import {
   ExternalLink,
   X,
   ChevronDown,
+  ArrowDown,
   Check,
 } from 'lucide-react';
 import { supportApi, ordersApi, type BuyerOrderDto } from '@ticketshield/api-client';
@@ -33,6 +34,7 @@ import {
   markSupportRequestSeen,
 } from '../utils/supportAttachments';
 import { useSupportSignalR } from '../hooks/useSupportSignalR';
+import { buildSupportChat } from '../utils/supportChat';
 
 const CATEGORY_OPTIONS: { value: SupportRequestCategory; label: string; key: string }[] = [
   { value: SupportRequestCategory.PaymentNotReflected, label: 'Payment not reflected', key: 'PaymentNotReflected' },
@@ -103,7 +105,14 @@ export const SupportCenterPage: React.FC = () => {
   const [actionLoading, setActionLoading] = useState(false);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chatViewportRef = useRef<HTMLDivElement>(null);
+  const openedThreadRef = useRef<string | null>(null);
+  const [showLatestMessages, setShowLatestMessages] = useState(false);
+
+  const updateScrollIndicator = useCallback(() => {
+    const view = chatViewportRef.current;
+    setShowLatestMessages(Boolean(view && view.scrollHeight - view.clientHeight - view.scrollTop > 48));
+  }, []);
 
   const loadList = useCallback(async () => {
     try {
@@ -213,9 +222,28 @@ export const SupportCenterPage: React.FC = () => {
     },
   });
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [detail?.messages.length, detail?.status]);
+  const { lines: chatLines, resolutionActionId } = useMemo(() => buildSupportChat(detail), [detail]);
+  const visibleThreadId = !showCreate && !loadingDetail && actionId ? actionId : null;
+
+  useLayoutEffect(() => {
+    const view = chatViewportRef.current;
+    if (!view || !visibleThreadId) {
+      openedThreadRef.current = null;
+      setShowLatestMessages(false);
+      return;
+    }
+
+    if (openedThreadRef.current !== visibleThreadId) {
+      openedThreadRef.current = visibleThreadId;
+      view.scrollTop = view.scrollHeight;
+    }
+    updateScrollIndicator();
+  }, [visibleThreadId, chatLines, resolutionActionId, updateScrollIndicator]);
+
+  const jumpToLatestMessages = () => {
+    const view = chatViewportRef.current;
+    if (view) view.scrollTo({ top: view.scrollHeight, behavior: 'smooth' });
+  };
 
   const uploadFiles = async (files: File[], target: 'create' | 'reply') => {
     if (target === 'reply' && !actionId) return;
@@ -316,7 +344,6 @@ export const SupportCenterPage: React.FC = () => {
       setReplyAttachments([]);
       await loadDetail(actionId, false);
       await loadList();
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     } catch (err: any) {
       if (!isCurrent()) return;
       void loadDetail(actionId, false);
@@ -778,7 +805,7 @@ export const SupportCenterPage: React.FC = () => {
                   <h2 className="text-base font-semibold text-white mt-1 truncate">{detail.subject}</h2>
                   <div className="text-xs text-white/45 mt-0.5">
                     {CATEGORY_OPTIONS.find((c) => c.value === detail.category)?.label}
-                    {canReply && detail.autoCloseAt ? ` - Auto-closes ${formatDateTime(detail.autoCloseAt)} if inactive` : ''}
+                    {detail.autoCloseAt ? ` - Auto-closes ${formatDateTime(detail.autoCloseAt)} if inactive` : ''}
                   </div>
                 </div>
 
@@ -798,115 +825,109 @@ export const SupportCenterPage: React.FC = () => {
               </div>
 
               {/* Messages */}
-              <div className="flex-1 overflow-y-auto p-5 space-y-3">
-                {/* Initial description & attachments */}
-                {detail.description && (
-                  <div className="flex flex-col items-end">
-                    <div className="text-[11px] text-white/45 mb-1 px-1">
-                      {detail.customerName} · {formatDateTime(detail.createdAt)}
-                    </div>
-                    <div className="max-w-[82%] rounded-2xl rounded-br-sm px-4 py-2.5 text-sm bg-[#FF5A36]/90 text-white whitespace-pre-wrap break-words">
-                      {detail.description}
-                      {parseAttachmentUrls(detail.attachmentUrl).length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-2">
-                          {parseAttachmentUrls(detail.attachmentUrl).map((url, idx) => (
-                            <img
-                              key={idx}
-                              src={url}
-                              alt="Attachment"
-                              onClick={() => setPreviewImageUrl(url)}
-                              className="w-24 h-24 rounded-xl object-cover border border-white/25 cursor-zoom-in hover:opacity-90"
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                <div className="text-center text-[11px] text-white/40 py-1">
-                  Request received · {formatDateTime(detail.createdAt)}
-                </div>
-
-                {detail.messages
-                  .filter((msg) => !msg.isInternal && msg.senderRole !== 'System')
-                  .map((msg) => {
-                  const isMine = msg.senderRole === 'Customer';
-                  const images = parseAttachmentUrls(msg.attachmentUrl);
-                  const showText = !(images.length > 0 && msg.content.trim() === IMAGE_ONLY_PLACEHOLDER);
-
-                  return (
-                    <div key={msg.id} className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
+              <div className="relative flex min-h-0 flex-1 flex-col">
+                <div
+                  ref={chatViewportRef}
+                  onScroll={updateScrollIndicator}
+                  className="min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-12 space-y-3"
+                >
+                  {/* Initial description & attachments */}
+                  {detail.description && (
+                    <div className="flex flex-col items-end">
                       <div className="text-[11px] text-white/45 mb-1 px-1">
-                        {isMine ? msg.senderName : 'Support'} · {formatDateTime(msg.createdAt)}
+                        {detail.customerName} · {formatDateTime(detail.createdAt)}
                       </div>
-                      <div
-                        className={`max-w-[82%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap break-words ${
-                          isMine
-                            ? 'bg-[#FF5A36] text-white rounded-br-sm'
-                            : 'bg-white/[0.06] border border-white/10 text-white/90 rounded-bl-sm'
-                        }`}
-                      >
-                        {showText && <div>{msg.content}</div>}
-                        {images.length > 0 && (
-                          <div className={`${showText ? 'mt-2' : ''} flex flex-wrap gap-2`}>
-                            {images.map((url, idx) => (
+                      <div className="max-w-[82%] rounded-2xl rounded-br-sm px-4 py-2.5 text-sm bg-[#FF5A36]/90 text-white whitespace-pre-wrap break-words">
+                        {detail.description}
+                        {parseAttachmentUrls(detail.attachmentUrl).length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {parseAttachmentUrls(detail.attachmentUrl).map((url, idx) => (
                               <img
                                 key={idx}
                                 src={url}
                                 alt="Attachment"
                                 onClick={() => setPreviewImageUrl(url)}
-                                className="w-24 h-24 rounded-xl object-cover border border-white/20 cursor-zoom-in hover:opacity-90"
+                                className="w-24 h-24 rounded-xl object-cover border border-white/25 cursor-zoom-in hover:opacity-90"
                               />
                             ))}
                           </div>
                         )}
                       </div>
                     </div>
-                  );
-                })}
-                <div ref={messagesEndRef} />
-              </div>
+                  )}
 
-              {/* Resolution Confirmation / Closed Footer */}
-              {detail.resolutionSummary?.trim() && !detail.messages.some(message =>
-                !message.isInternal && (message.senderRole === 'Admin' || message.senderRole === 'Moderator') &&
-                message.content.trim() === detail.resolutionSummary?.trim()
-              ) && (
-                <div className="px-5 py-3 text-sm text-white/90 whitespace-pre-wrap border-t border-white/10">
-                  {detail.resolutionSummary}
-                </div>
-              )}
-              {detail.status === SupportRequestStatus.Resolved && (
-                <div className="px-5 py-3.5 border-t border-white/10 bg-white/[0.03] space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="text-xs text-white/70">
-                      Marked as resolved.
-                      {detail.autoCloseAt ? ` Closes automatically on ${formatDateTime(detail.autoCloseAt)} if no action is taken.` : ''}
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={actionLoading}
-                        onClick={() => void handleCustomerAction('ConfirmClosed')}
-                        className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Confirm Resolved
-                      </button>
-                      {(detail.canReopen ?? detail.reopenCount < 2) && (
-                        <button
-                          type="button"
-                          disabled={actionLoading}
-                          onClick={() => void handleCustomerAction('Reopen')}
-                          className="px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" /> Still Need Help
-                        </button>
-                      )}
-                    </div>
+                  <div className="text-center text-[11px] text-white/40 py-1">
+                    Request received · {formatDateTime(detail.createdAt)}
                   </div>
+
+                  {chatLines.map((msg) => {
+                    const isMine = msg.senderRole === 'Customer';
+                    const images = parseAttachmentUrls(msg.attachmentUrl);
+                    const showText = !(images.length > 0 && msg.content.trim() === IMAGE_ONLY_PLACEHOLDER);
+
+                    return (
+                      <div key={msg.id} className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
+                        <div className="text-[11px] text-white/45 mb-1 px-1">
+                          {isMine ? msg.senderName : 'Support'} · {formatDateTime(msg.createdAt)}
+                        </div>
+                        <div
+                          className={`max-w-[82%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap break-words ${
+                            isMine
+                              ? 'bg-[#FF5A36] text-white rounded-br-sm'
+                              : 'bg-white/[0.06] border border-white/10 text-white/90 rounded-bl-sm'
+                          }`}
+                        >
+                          {showText && <div>{msg.content}</div>}
+                          {images.length > 0 && (
+                            <div className={`${showText ? 'mt-2' : ''} flex flex-wrap gap-2`}>
+                              {images.map((url, idx) => (
+                                <img
+                                  key={idx}
+                                  src={url}
+                                  alt="Attachment"
+                                  onClick={() => setPreviewImageUrl(url)}
+                                  className="w-24 h-24 rounded-xl object-cover border border-white/20 cursor-zoom-in hover:opacity-90"
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        {msg.id === resolutionActionId && (
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={actionLoading}
+                              onClick={() => void handleCustomerAction('ConfirmClosed')}
+                              className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Confirm Resolved
+                            </button>
+                            {(detail.canReopen ?? detail.reopenCount < 2) && (
+                              <button
+                                type="button"
+                                disabled={actionLoading}
+                                onClick={() => void handleCustomerAction('Reopen')}
+                                className="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 disabled:opacity-50 text-white/90 text-xs font-medium cursor-pointer flex items-center gap-1.5"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" /> Still Need Help
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-              )}
+                {showLatestMessages && (
+                  <button
+                    type="button"
+                    onClick={jumpToLatestMessages}
+                    className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-white/15 bg-[#1C222B] hover:bg-[#252D38] px-3 py-1.5 text-white text-xs font-medium shadow-md cursor-pointer flex items-center gap-1.5"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" /> Latest messages
+                  </button>
+                )}
+              </div>
 
               {detail.status === SupportRequestStatus.Closed && (
                 <div className="px-5 py-3.5 border-t border-white/10 bg-white/[0.02] flex flex-wrap items-center justify-between gap-3">
