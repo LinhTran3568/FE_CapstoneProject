@@ -215,8 +215,27 @@ export const attentionLine = (item: AdminAttentionItemDto, now: Date): Attention
         detail: 'The seller is reminded every day; paid as soon as the account is added',
         to: '/admin/transactions?stage=Held',
       };
+    case 'openSupportRequests':
+      return {
+        key: item.key,
+        title: `${plural(item.count, 'escalated support request', 'escalated support requests')} waiting for Admin`,
+        detail: 'Escalated by Moderator for Admin review',
+        to: '/admin/support',
+      };
+    case 'failedEmails':
+      return {
+        key: item.key,
+        title: `${plural(item.count, 'failed email', 'failed emails')} in outbox`,
+        detail: 'Check support requests to resend failed customer emails',
+        to: '/admin/support',
+      };
     default:
-      return { key: item.key, title: `${item.count} ${item.key} · ${money}`, detail: when, to: '/admin/transactions' };
+      return {
+        key: item.key,
+        title: item.amount > 0 ? `${item.count} ${item.key} · ${money}` : `${item.count} ${item.key}`,
+        detail: when,
+        to: '/admin/transactions',
+      };
   }
 };
 

@@ -28,6 +28,11 @@
     },
     "plugins": [
       "expo-router",
+      ["expo-image-picker", {
+        "photosPermission": "Choose images to attach to your support request.",
+        "cameraPermission": false,
+        "microphonePermission": false
+      }],
       "@react-native-google-signin/google-signin",
       [
         "expo-build-properties",

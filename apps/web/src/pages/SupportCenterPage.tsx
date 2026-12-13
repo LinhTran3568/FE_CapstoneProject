@@ -1,3 +1,4 @@
+import { useSupportDetail } from '../hooks/useSupportDetail';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -12,8 +13,10 @@ import {
   AlertTriangle,
   ExternalLink,
   X,
+  ChevronDown,
+  Check,
 } from 'lucide-react';
-import { supportApi } from '@ticketshield/api-client';
+import { supportApi, ordersApi, type BuyerOrderDto } from '@ticketshield/api-client';
 import {
   SupportRequestCategory,
   SupportRequestStatus,
@@ -29,6 +32,7 @@ import {
   extractClipboardImages,
   markSupportRequestSeen,
 } from '../utils/supportAttachments';
+import { useSupportSignalR } from '../hooks/useSupportSignalR';
 
 const CATEGORY_OPTIONS: { value: SupportRequestCategory; label: string; key: string }[] = [
   { value: SupportRequestCategory.PaymentNotReflected, label: 'Payment not reflected', key: 'PaymentNotReflected' },
@@ -42,8 +46,7 @@ const CATEGORY_OPTIONS: { value: SupportRequestCategory; label: string; key: str
 const STATUS_META: Record<SupportRequestStatus, { label: string; className: string }> = {
   [SupportRequestStatus.Open]: { label: 'Open', className: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
   [SupportRequestStatus.InProgress]: { label: 'In Progress', className: 'bg-amber-500/15 text-amber-300 border-amber-500/30' },
-  [SupportRequestStatus.WaitingForUser]: { label: 'Waiting for you', className: 'bg-purple-500/15 text-purple-300 border-purple-500/30' },
-  [SupportRequestStatus.EscalatedToAdmin]: { label: 'Escalated', className: 'bg-orange-500/15 text-orange-300 border-orange-500/30' },
+  [SupportRequestStatus.EscalatedToAdmin]: { label: 'In Progress', className: 'bg-amber-500/15 text-amber-300 border-amber-500/30' },
   [SupportRequestStatus.Resolved]: { label: 'Resolved', className: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
   [SupportRequestStatus.Closed]: { label: 'Closed', className: 'bg-white/10 text-white/60 border-white/15' },
 };
@@ -74,17 +77,21 @@ export const SupportCenterPage: React.FC = () => {
   const { showToast } = useUIStore();
 
   const [requests, setRequests] = useState<SupportRequestSummaryDto[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<SupportRequestDetailDto | null>(null);
   const [loadingList, setLoadingList] = useState(true);
-  const [loadingDetail, setLoadingDetail] = useState(false);
 
   // Create form state
   const [showCreate, setShowCreate] = useState(false);
   const [category, setCategory] = useState<SupportRequestCategory>(SupportRequestCategory.PaymentNotReflected);
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
+  const [selectedOrderId, setSelectedOrderId] = useState('');
   const [paymentReference, setPaymentReference] = useState('');
+  const [myOrders, setMyOrders] = useState<BuyerOrderDto[]>([]);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
+  const [orderDropdownOpen, setOrderDropdownOpen] = useState(false);
+  const categoryDropdownRef = useRef<HTMLDivElement>(null);
+  const orderDropdownRef = useRef<HTMLDivElement>(null);
   const [createAttachments, setCreateAttachments] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -96,7 +103,6 @@ export const SupportCenterPage: React.FC = () => {
   const [actionLoading, setActionLoading] = useState(false);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
 
-  const lastMessageAtRef = useRef<string | undefined>(undefined);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const loadList = useCallback(async () => {
@@ -110,35 +116,19 @@ export const SupportCenterPage: React.FC = () => {
     }
   }, [showToast]);
 
-  const loadDetail = useCallback(async (id: string, incremental = false) => {
-    if (!incremental) setLoadingDetail(true);
-    try {
-      const after = incremental ? lastMessageAtRef.current : undefined;
-      const incoming = await supportApi.getDetail(id, after);
-      if (incoming) {
-        markSupportRequestSeen(incoming.id, incoming.updatedAt);
-        setDetail((prev) => {
-          if (!incremental || !prev || prev.id !== incoming.id) {
-            return incoming;
-          }
-          if (incoming.messages.length === 0) {
-            return { ...incoming, messages: prev.messages };
-          }
-          const existingIds = new Set(prev.messages.map((m) => m.id));
-          const merged = [...prev.messages, ...incoming.messages.filter((m) => !existingIds.has(m.id))];
-          return { ...incoming, messages: merged };
-        });
-        const allMsgs = incoming.messages;
-        if (allMsgs.length > 0) {
-          lastMessageAtRef.current = allMsgs[allMsgs.length - 1].createdAt;
-        }
-      }
-    } catch {
-      if (!incremental) showToast('Failed to load request details.', 'error');
-    } finally {
-      if (!incremental) setLoadingDetail(false);
-    }
-  }, [showToast]);
+  const reportDetailError = useCallback(() => showToast('Failed to load request details.', 'error'), [showToast]);
+  const { selectedId, detail, loadingDetail, loadDetail, select, captureSelection, actionId } =
+    useSupportDetail(detailAdapter, markDetailSeen, reportDetailError);
+
+  const setSelectedId = useCallback((id: string | null) => {
+    if (!select(id)) return;
+    setReplyText('');
+    setReplyAttachments([]);
+    setUploading(false);
+    setPreviewImageUrl(null);
+    setSendingReply(false);
+    setActionLoading(false);
+  }, [select]);
 
   useEffect(() => {
     void loadList();
@@ -157,39 +147,79 @@ export const SupportCenterPage: React.FC = () => {
     }
     if (catParam || refParam) {
       setCategory(parseCategoryParam(catParam));
-      if (refParam) setPaymentReference(refParam);
+      if (refParam) {
+        setSelectedOrderId('__manual__');
+        setPaymentReference(refParam);
+      }
       setShowCreate(true);
       setSelectedId(null);
       setSearchParams({}, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, setSelectedId]);
+
+  // Load customer's recent orders for the optional Related Order dropdown
+  useEffect(() => {
+    if (!showCreate) return;
+    let active = true;
+    setLoadingOrders(true);
+    ordersApi
+      .getMyOrders({ page: 1, size: 20 })
+      .then((res) => {
+        if (active) setMyOrders(res?.orders?.items ?? []);
+      })
+      .catch(() => {
+        // Non-blocking: customer can still submit without selecting an order
+      })
+      .finally(() => {
+        if (active) setLoadingOrders(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [showCreate]);
 
   useEffect(() => {
-    if (!selectedId) {
-      setDetail(null);
-      lastMessageAtRef.current = undefined;
-      return;
-    }
-    lastMessageAtRef.current = undefined;
-    void loadDetail(selectedId, false);
-  }, [selectedId, loadDetail]);
+    if (!orderDropdownOpen && !categoryDropdownOpen) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (orderDropdownRef.current && !orderDropdownRef.current.contains(event.target as Node)) {
+        setOrderDropdownOpen(false);
+      }
+      if (categoryDropdownRef.current && !categoryDropdownRef.current.contains(event.target as Node)) {
+        setCategoryDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [orderDropdownOpen, categoryDropdownOpen]);
 
-  // 10s incremental polling, paused when tab hidden or ticket is Resolved/Closed
+  // Realtime SignalR subscription (/hubs/support) with per-request coalescing & catch-up
+  useSupportSignalR({
+    enabled: true,
+    onBatch: (batch) => {
+      void loadList();
+      if (!selectedId) return;
+      const target = batch.items.find((x) => x.requestId === selectedId.toLowerCase());
+      if (target) {
+        void loadDetail(selectedId, !target.requiresFullRefresh);
+      } else if (batch.hasWildcard) {
+        void loadDetail(selectedId, false);
+      }
+    },
+    onCatchUp: () => {
+      void loadList();
+      if (selectedId) {
+        void loadDetail(selectedId, false);
+      }
+    },
+  });
+
   useEffect(() => {
-    if (!selectedId || !detail) return;
-    if (detail.status === SupportRequestStatus.Resolved || detail.status === SupportRequestStatus.Closed) {
-      return;
-    }
-
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
-      void loadDetail(selectedId, true);
-    }, 10_000);
-
-    return () => window.clearInterval(timer);
-  }, [selectedId, detail?.status, loadDetail]);
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [detail?.messages.length, detail?.status]);
 
   const uploadFiles = async (files: File[], target: 'create' | 'reply') => {
+    if (target === 'reply' && !actionId) return;
+    const isCurrent = captureSelection();
     const current = target === 'create' ? createAttachments : replyAttachments;
     const remaining = MAX_SUPPORT_IMAGES - current.length;
     if (remaining <= 0) {
@@ -202,18 +232,20 @@ export const SupportCenterPage: React.FC = () => {
     try {
       const uploadedUrls: string[] = [];
       for (const file of batch) {
-        const res = await supportApi.uploadAttachment(file);
+        const form = new FormData();
+        form.append('file', file);
+        const res = await supportApi.uploadAttachment(form);
         uploadedUrls.push(res.url);
       }
       if (target === 'create') {
         setCreateAttachments((prev) => [...prev, ...uploadedUrls].slice(0, MAX_SUPPORT_IMAGES));
-      } else {
+      } else if (isCurrent()) {
         setReplyAttachments((prev) => [...prev, ...uploadedUrls].slice(0, MAX_SUPPORT_IMAGES));
       }
     } catch (err: any) {
       showToast(err?.message || 'Upload failed.', 'error');
     } finally {
-      setUploading(false);
+      if (target === 'create' || isCurrent()) setUploading(false);
     }
   };
 
@@ -233,11 +265,21 @@ export const SupportCenterPage: React.FC = () => {
 
     setSubmitting(true);
     try {
+      const selectedOrder =
+        selectedOrderId && selectedOrderId !== '__manual__'
+          ? myOrders.find((o) => o.orderId === selectedOrderId)
+          : undefined;
+      const effectiveRef =
+        selectedOrder?.paymentReference?.trim() ||
+        (selectedOrderId === '__manual__' ? paymentReference.trim() : '') ||
+        null;
+
       const created = await supportApi.create({
         category,
         subject: subject.trim(),
         description: description.trim(),
-        paymentReference: paymentReference.trim() || null,
+        relatedEscrowId: selectedOrder?.orderId ?? null,
+        paymentReference: effectiveRef,
         attachmentUrl: serializeAttachmentUrls(createAttachments),
       });
 
@@ -245,6 +287,7 @@ export const SupportCenterPage: React.FC = () => {
       showToast(`Request ${created.code} created.`, 'success');
       setSubject('');
       setDescription('');
+      setSelectedOrderId('');
       setPaymentReference('');
       setCreateAttachments([]);
       setShowCreate(false);
@@ -259,41 +302,48 @@ export const SupportCenterPage: React.FC = () => {
 
   const handleReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedId || (!replyText.trim() && replyAttachments.length === 0)) return;
+    if (!actionId || (!replyText.trim() && replyAttachments.length === 0)) return;
 
+    const isCurrent = captureSelection();
     setSendingReply(true);
     try {
-      await supportApi.reply(selectedId, {
+      await supportApi.reply(actionId, {
         content: replyText.trim() || IMAGE_ONLY_PLACEHOLDER,
         attachmentUrl: serializeAttachmentUrls(replyAttachments),
       });
+      if (!isCurrent()) return;
       setReplyText('');
       setReplyAttachments([]);
-      await loadDetail(selectedId, false);
+      await loadDetail(actionId, false);
       await loadList();
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     } catch (err: any) {
+      if (!isCurrent()) return;
+      void loadDetail(actionId, false);
       showToast(err?.message || 'Failed to send reply.', 'error');
     } finally {
-      setSendingReply(false);
+      if (isCurrent()) setSendingReply(false);
     }
   };
 
   const handleCustomerAction = async (
-    action: 'Cancel' | 'ConfirmClosed' | 'Reopen' | 'ConfirmDisputeConvert'
+    action: 'Cancel' | 'ConfirmClosed' | 'Reopen'
   ) => {
-    if (!selectedId) return;
+    if (!actionId) return;
+    const isCurrent = captureSelection();
     setActionLoading(true);
     try {
-      const updated = await supportApi.performCustomerAction(selectedId, { action });
-      markSupportRequestSeen(updated.id, updated.updatedAt);
-      setDetail(updated);
+      await supportApi.performCustomerAction(actionId, { action });
+      if (!isCurrent()) return;
+      await loadDetail(actionId, false);
       await loadList();
       showToast('Request updated.', 'success');
     } catch (err: any) {
+      if (!isCurrent()) return;
+      void loadDetail(actionId, false);
       showToast(err?.message || 'Action failed.', 'error');
     } finally {
-      setActionLoading(false);
+      if (isCurrent()) setActionLoading(false);
     }
   };
 
@@ -443,32 +493,192 @@ export const SupportCenterPage: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
+                <div ref={categoryDropdownRef} className="relative">
                   <label className="block text-xs font-medium text-white/70 mb-1.5">Category</label>
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(Number(e.target.value) as SupportRequestCategory)}
-                    className="w-full rounded-xl bg-white/5 border border-white/10 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF5A36]"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCategoryDropdownOpen((open) => !open);
+                      setOrderDropdownOpen(false);
+                    }}
+                    className={`w-full rounded-xl bg-white/5 border px-3 py-2.5 text-sm text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                      categoryDropdownOpen
+                        ? 'border-[#FF5A36] bg-white/[0.08]'
+                        : 'border-white/10 hover:border-white/20'
+                    }`}
                   >
-                    {CATEGORY_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value} className="bg-[#0D1117]">
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+                    <span className="truncate text-white">
+                      {CATEGORY_OPTIONS.find((opt) => opt.value === category)?.label ?? 'Select category'}
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-white/50 shrink-0 transition-transform ${
+                        categoryDropdownOpen ? 'rotate-180 text-[#FF5A36]' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {categoryDropdownOpen && (
+                    <div className="absolute right-0 left-0 mt-1.5 z-30 rounded-xl bg-[#121721] border border-white/15 shadow-2xl overflow-hidden">
+                      <div className="max-h-64 overflow-y-auto divide-y divide-white/[0.06]">
+                        {CATEGORY_OPTIONS.map((opt) => {
+                          const isSelected = opt.value === category;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => {
+                                setCategory(opt.value);
+                                setCategoryDropdownOpen(false);
+                              }}
+                              className={`w-full px-3.5 py-2.5 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#FF5A36]/15 text-white font-medium'
+                                  : 'text-white/80 hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="truncate">{opt.label}</span>
+                              {isSelected && <Check className="w-3.5 h-3.5 text-[#FF5A36] shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                <div>
+                <div ref={orderDropdownRef} className="relative">
                   <label className="block text-xs font-medium text-white/70 mb-1.5">
-                    Transfer Reference (optional)
+                    Related Order (optional)
                   </label>
-                  <input
-                    type="text"
-                    value={paymentReference}
-                    onChange={(e) => setPaymentReference(e.target.value)}
-                    placeholder="e.g. TS1234ABCD"
-                    className="w-full rounded-xl bg-white/5 border border-white/10 px-3 py-2.5 text-sm text-white placeholder-white/30 focus:outline-none focus:border-[#FF5A36]"
-                  />
+                  {(() => {
+                    const selectedOrder =
+                      selectedOrderId && selectedOrderId !== '__manual__'
+                        ? myOrders.find((o) => o.orderId === selectedOrderId)
+                        : undefined;
+                    const triggerLabel = loadingOrders
+                      ? 'Loading orders...'
+                      : selectedOrderId === '__manual__'
+                      ? 'Manual transfer reference'
+                      : selectedOrder
+                      ? `${selectedOrder.tickets?.[0]?.ticketCode || selectedOrder.ticketCode || selectedOrder.paymentReference || selectedOrder.orderCode} · ${selectedOrder.eventName}`
+                      : 'None (general inquiry)';
+
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setOrderDropdownOpen((open) => !open)}
+                          className={`w-full rounded-xl bg-white/5 border px-3 py-2.5 text-sm text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                            orderDropdownOpen
+                              ? 'border-[#FF5A36] bg-white/[0.08]'
+                              : 'border-white/10 hover:border-white/20'
+                          }`}
+                        >
+                          <span className={`truncate ${selectedOrder || selectedOrderId === '__manual__' ? 'text-white' : 'text-white/60'}`}>
+                            {triggerLabel}
+                          </span>
+                          <ChevronDown
+                            className={`w-4 h-4 text-white/50 shrink-0 transition-transform ${
+                              orderDropdownOpen ? 'rotate-180 text-[#FF5A36]' : ''
+                            }`}
+                          />
+                        </button>
+
+                        {orderDropdownOpen && (
+                          <div className="absolute right-0 left-0 mt-1.5 z-30 rounded-xl bg-[#121721] border border-white/15 shadow-2xl overflow-hidden">
+                            <div className="max-h-64 overflow-y-auto divide-y divide-white/[0.06]">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedOrderId('');
+                                  setPaymentReference('');
+                                  setOrderDropdownOpen(false);
+                                }}
+                                className={`w-full px-3.5 py-2.5 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                  selectedOrderId === ''
+                                    ? 'bg-[#FF5A36]/15 text-white font-medium'
+                                    : 'text-white/75 hover:bg-white/[0.06]'
+                                }`}
+                              >
+                                <span>None (general inquiry)</span>
+                                {selectedOrderId === '' && <Check className="w-3.5 h-3.5 text-[#FF5A36] shrink-0" />}
+                              </button>
+
+                              {myOrders.map((ord) => {
+                                const codeLabel =
+                                  ord.tickets?.[0]?.ticketCode ||
+                                  ord.ticketCode ||
+                                  ord.paymentReference ||
+                                  ord.orderCode;
+                                const zoneLabel = ord.seatZone || ord.tierName;
+                                const isSelected = selectedOrderId === ord.orderId;
+
+                                return (
+                                  <button
+                                    key={ord.orderId}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedOrderId(ord.orderId);
+                                      setPaymentReference(ord.paymentReference ?? '');
+                                      setOrderDropdownOpen(false);
+                                    }}
+                                    className={`w-full px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
+                                      isSelected
+                                        ? 'bg-[#FF5A36]/15'
+                                        : 'hover:bg-white/[0.06]'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-mono text-xs font-semibold text-white truncate">
+                                        {codeLabel}
+                                      </span>
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-white/10 text-white/75">
+                                          {ord.status}
+                                        </span>
+                                        {isSelected && <Check className="w-3.5 h-3.5 text-[#FF5A36]" />}
+                                      </div>
+                                    </div>
+                                    <div className="text-[11px] text-white/55 truncate mt-0.5">
+                                      {ord.eventName}
+                                      {zoneLabel ? ` · ${zoneLabel}` : ''}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedOrderId('__manual__');
+                                  setOrderDropdownOpen(false);
+                                }}
+                                className={`w-full px-3.5 py-2.5 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                  selectedOrderId === '__manual__'
+                                    ? 'bg-[#FF5A36]/15 text-white font-medium'
+                                    : 'text-white/75 hover:bg-white/[0.06]'
+                                }`}
+                              >
+                                <span>Enter transfer reference manually...</span>
+                                {selectedOrderId === '__manual__' && (
+                                  <Check className="w-3.5 h-3.5 text-[#FF5A36] shrink-0" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                  {selectedOrderId === '__manual__' && (
+                    <input
+                      type="text"
+                      value={paymentReference}
+                      onChange={(e) => setPaymentReference(e.target.value)}
+                      placeholder="e.g. TS1234ABCD"
+                      className="mt-2 w-full rounded-xl bg-white/5 border border-white/10 px-3 py-2 text-sm text-white placeholder-white/30 focus:outline-none focus:border-[#FF5A36]"
+                    />
+                  )}
                 </div>
               </div>
 
@@ -541,7 +751,7 @@ export const SupportCenterPage: React.FC = () => {
                 New Request
               </button>
             </div>
-          ) : loadingDetail || !detail ? (
+          ) : loadingDetail || !detail || !actionId ? (
             <div className="flex-1 flex items-center justify-center">
               <Loader2 className="w-6 h-6 text-[#FF5A36] animate-spin" />
             </div>
@@ -568,50 +778,12 @@ export const SupportCenterPage: React.FC = () => {
                   <h2 className="text-base font-semibold text-white mt-1 truncate">{detail.subject}</h2>
                   <div className="text-xs text-white/45 mt-0.5">
                     {CATEGORY_OPTIONS.find((c) => c.value === detail.category)?.label}
-                    {detail.assignedStaffName ? ` · Assigned to ${detail.assignedStaffName}` : ''}
+                    {canReply && detail.autoCloseAt ? ` - Auto-closes ${formatDateTime(detail.autoCloseAt)} if inactive` : ''}
                   </div>
                 </div>
 
                 {/* Customer Actions */}
                 <div className="flex items-center gap-2 flex-wrap">
-                  {detail.relatedEscrowId &&
-                    !detail.relatedDisputeId &&
-                    !detail.buyerConfirmedDisputeConvert &&
-                    canReply && (
-                      <button
-                        type="button"
-                        disabled={actionLoading}
-                        onClick={() => void handleCustomerAction('ConfirmDisputeConvert')}
-                        className="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-200 text-xs font-medium cursor-pointer"
-                      >
-                        Approve Dispute Conversion
-                      </button>
-                    )}
-
-                  {detail.status === SupportRequestStatus.Resolved && (
-                    <button
-                      type="button"
-                      disabled={actionLoading}
-                      onClick={() => void handleCustomerAction('ConfirmClosed')}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-200 text-xs font-medium flex items-center gap-1 cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Confirm Closed
-                    </button>
-                  )}
-
-                  {(detail.status === SupportRequestStatus.Resolved ||
-                    detail.status === SupportRequestStatus.Closed) &&
-                    detail.reopenCount < 2 && (
-                      <button
-                        type="button"
-                        disabled={actionLoading}
-                        onClick={() => void handleCustomerAction('Reopen')}
-                        className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-medium flex items-center gap-1 cursor-pointer"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" /> Reopen
-                      </button>
-                    )}
-
                   {canReply && (
                     <button
                       type="button"
@@ -652,14 +824,13 @@ export const SupportCenterPage: React.FC = () => {
                   </div>
                 )}
 
-                {detail.messages.map((msg) => {
-                  if (msg.senderRole === 'System') {
-                    return (
-                      <div key={msg.id} className="text-center text-[11px] text-white/40 py-1">
-                        {msg.content} · {formatDateTime(msg.createdAt)}
-                      </div>
-                    );
-                  }
+                <div className="text-center text-[11px] text-white/40 py-1">
+                  Request received · {formatDateTime(detail.createdAt)}
+                </div>
+
+                {detail.messages
+                  .filter((msg) => !msg.isInternal && msg.senderRole !== 'System')
+                  .map((msg) => {
                   const isMine = msg.senderRole === 'Customer';
                   const images = parseAttachmentUrls(msg.attachmentUrl);
                   const showText = !(images.length > 0 && msg.content.trim() === IMAGE_ONLY_PLACEHOLDER);
@@ -667,7 +838,7 @@ export const SupportCenterPage: React.FC = () => {
                   return (
                     <div key={msg.id} className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
                       <div className="text-[11px] text-white/45 mb-1 px-1">
-                        {msg.senderName} · {formatDateTime(msg.createdAt)}
+                        {isMine ? msg.senderName : 'Support'} · {formatDateTime(msg.createdAt)}
                       </div>
                       <div
                         className={`max-w-[82%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap break-words ${
@@ -696,6 +867,64 @@ export const SupportCenterPage: React.FC = () => {
                 })}
                 <div ref={messagesEndRef} />
               </div>
+
+              {/* Resolution Confirmation / Closed Footer */}
+              {detail.resolutionSummary?.trim() && !detail.messages.some(message =>
+                !message.isInternal && (message.senderRole === 'Admin' || message.senderRole === 'Moderator') &&
+                message.content.trim() === detail.resolutionSummary?.trim()
+              ) && (
+                <div className="px-5 py-3 text-sm text-white/90 whitespace-pre-wrap border-t border-white/10">
+                  {detail.resolutionSummary}
+                </div>
+              )}
+              {detail.status === SupportRequestStatus.Resolved && (
+                <div className="px-5 py-3.5 border-t border-white/10 bg-white/[0.03] space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-xs text-white/70">
+                      Marked as resolved.
+                      {detail.autoCloseAt ? ` Closes automatically on ${formatDateTime(detail.autoCloseAt)} if no action is taken.` : ''}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={actionLoading}
+                        onClick={() => void handleCustomerAction('ConfirmClosed')}
+                        className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Confirm Resolved
+                      </button>
+                      {(detail.canReopen ?? detail.reopenCount < 2) && (
+                        <button
+                          type="button"
+                          disabled={actionLoading}
+                          onClick={() => void handleCustomerAction('Reopen')}
+                          className="px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" /> Still Need Help
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {detail.status === SupportRequestStatus.Closed && (
+                <div className="px-5 py-3.5 border-t border-white/10 bg-white/[0.02] flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs text-white/50">
+                    Request closed{detail.closedAt ? ` · ${formatDateTime(detail.closedAt)}` : ''}.
+                  </div>
+                  {detail.canReopen && (
+                    <button
+                      type="button"
+                      disabled={actionLoading}
+                      onClick={() => void handleCustomerAction('Reopen')}
+                      className="px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> Reopen
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Reply Bar with Multi-Image Paste */}
               {canReply && (
@@ -770,5 +999,16 @@ export const SupportCenterPage: React.FC = () => {
     </div>
   );
 };
+
+const detailAdapter = {
+  fetch: supportApi.getDetail,
+  id: (detail: SupportRequestDetailDto) => detail.id,
+  messages: (detail: SupportRequestDetailDto) => detail.messages,
+  withMessages: (detail: SupportRequestDetailDto, messages: SupportRequestDetailDto["messages"]) => ({ ...detail, messages }),
+};
+
+function markDetailSeen(detail: SupportRequestDetailDto) {
+  markSupportRequestSeen(detail.id, detail.updatedAt);
+}
 
 export default SupportCenterPage;

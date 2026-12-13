@@ -675,10 +675,19 @@ export default function MobileOrdersScreen() {
             activeOpacity={0.8}
           >
             <ShieldAlert size={14} color={theme.colors.danger} />
-            <Text style={styles.reportOrderBtnText}>Report Issue</Text>
+            <Text style={styles.reportOrderBtnText}>Open Dispute</Text>
           </TouchableOpacity>
         ) : null}
       </View>
+      <TouchableOpacity style={styles.viewPassBtn} onPress={() => router.push({
+        pathname: '/support/new',
+        params: item.type === 'BUY' && item.escrowId
+          ? { order: item.escrowId, event: item.eventName, ref: item.purchasedTicket?.paymentReference ?? '' }
+          : {},
+      })}>
+        <Text style={styles.viewPassBtnText}>Get support</Text>
+        <ArrowRight size={14} color={theme.colors.primary} />
+      </TouchableOpacity>
     </View>
   );
 

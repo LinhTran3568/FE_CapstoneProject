@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -22,6 +22,7 @@ import type {
 import { useAuthStore } from '../../stores/authStore';
 import { isStaffRole } from '../../utils/staffRole';
 import { getUnreadSupportRequests, SUPPORT_SEEN_EVENT } from '../../utils/supportAttachments';
+import { useSupportSignalR } from '../../hooks/useSupportSignalR';
 import { TickyAvatar, type TickyState } from './TickyAvatar';
 
 interface ChatItem {
@@ -73,36 +74,50 @@ export const AiTicketCopilot: React.FC = () => {
   const isAdminOrDispute = location.pathname.startsWith('/admin') || location.pathname.startsWith('/disputes');
   const isOnSupportPage = location.pathname.startsWith('/support');
 
+  const shouldTrackUnreadSupport =
+    isAuthenticated && !isAdminOrDispute && !isOnSupportPage && !isStaffRole(user?.role);
+
+  const checkUnreadSupport = useCallback(async () => {
+    if (!shouldTrackUnreadSupport) {
+      setUnreadSupport(null);
+      return;
+    }
+    try {
+      const mine = await supportApi.getMine();
+      const unread = getUnreadSupportRequests(Array.isArray(mine) ? mine : []);
+      setUnreadSupport(unread[0] ?? null);
+    } catch {
+      // Silent background check
+    }
+  }, [shouldTrackUnreadSupport]);
+
   useEffect(() => {
-    if (!isAuthenticated || isAdminOrDispute || isOnSupportPage || isStaffRole(user?.role)) {
+    if (!shouldTrackUnreadSupport) {
       setUnreadSupport(null);
       return;
     }
 
-    let cancelled = false;
-    const checkUnread = async () => {
-      if (document.visibilityState !== 'visible') return;
-      try {
-        const mine = await supportApi.getMine();
-        if (cancelled) return;
-        const unread = getUnreadSupportRequests(Array.isArray(mine) ? mine : []);
-        setUnreadSupport(unread[0] ?? null);
-      } catch {
-        // Silent background check
+    void checkUnreadSupport();
+    const onSeen = () => void checkUnreadSupport();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void checkUnreadSupport();
       }
     };
-
-    void checkUnread();
-    const timer = window.setInterval(() => void checkUnread(), 30_000);
-    const onSeen = () => void checkUnread();
     window.addEventListener(SUPPORT_SEEN_EVENT, onSeen);
+    document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
-      cancelled = true;
-      window.clearInterval(timer);
       window.removeEventListener(SUPPORT_SEEN_EVENT, onSeen);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [isAuthenticated, isAdminOrDispute, isOnSupportPage, user?.role]);
+  }, [shouldTrackUnreadSupport, checkUnreadSupport]);
+
+  useSupportSignalR({
+    enabled: shouldTrackUnreadSupport,
+    onBatch: () => void checkUnreadSupport(),
+    onCatchUp: () => void checkUnreadSupport(),
+  });
 
   useEffect(() => {
     if (isOpen) {

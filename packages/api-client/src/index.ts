@@ -14,3 +14,4 @@ export * from './services/organizerStore.api';
 export * from './services/orders.api';
 export * from './services/copilot.api';
 export * from './services/support.api';
+export * from './utils/supportAttachments';

@@ -1,3 +1,4 @@
+import { useSupportDetail } from '../hooks/useSupportDetail';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -40,6 +41,7 @@ import {
   serializeAttachmentUrls,
   extractClipboardImages,
 } from '../utils/supportAttachments';
+import { useSupportSignalR } from '../hooks/useSupportSignalR';
 
 const CATEGORY_LABELS: Record<SupportRequestCategory, string> = {
   [SupportRequestCategory.PaymentNotReflected]: 'Payment not reflected',
@@ -53,8 +55,7 @@ const CATEGORY_LABELS: Record<SupportRequestCategory, string> = {
 const STATUS_META: Record<SupportRequestStatus, { label: string; className: string }> = {
   [SupportRequestStatus.Open]: { label: 'Open', className: 'bg-sky-50 text-sky-700 border-sky-200' },
   [SupportRequestStatus.InProgress]: { label: 'In Progress', className: 'bg-amber-50 text-amber-700 border-amber-200' },
-  [SupportRequestStatus.WaitingForUser]: { label: 'Waiting User', className: 'bg-purple-50 text-purple-700 border-purple-200' },
-  [SupportRequestStatus.EscalatedToAdmin]: { label: 'Escalated', className: 'bg-orange-50 text-orange-700 border-orange-200' },
+  [SupportRequestStatus.EscalatedToAdmin]: { label: 'Pending Admin', className: 'bg-orange-50 text-orange-700 border-orange-200' },
   [SupportRequestStatus.Resolved]: { label: 'Resolved', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   [SupportRequestStatus.Closed]: { label: 'Closed', className: 'bg-slate-100 text-slate-600 border-slate-200' },
 };
@@ -63,7 +64,6 @@ const RESOLUTION_OPTIONS: { value: SupportResolutionCode; label: string; adminMo
   { value: SupportResolutionCode.InformationProvided, label: 'Information provided' },
   { value: SupportResolutionCode.EmailResent, label: 'Email resent' },
   { value: SupportResolutionCode.TicketUnlocked, label: 'Ticket unlocked' },
-  { value: SupportResolutionCode.ConvertedToDispute, label: 'Converted to dispute' },
   { value: SupportResolutionCode.Duplicate, label: 'Duplicate' },
   { value: SupportResolutionCode.Invalid, label: 'Invalid' },
   { value: SupportResolutionCode.TransferMatched, label: 'Transfer matched (Admin)', adminMoneyOnly: true },
@@ -100,14 +100,14 @@ export const StaffSupportConsolePage: React.FC = () => {
   const isAdmin = isAdminRole(user?.role);
 
   const [queue, setQueue] = useState<SupportRequestSummaryDto[]>([]);
-  const [statusFilter, setStatusFilter] = useState<SupportRequestStatus | ''>('');
+  const [statusFilter, setStatusFilter] = useState<SupportRequestStatus | ''>(() =>
+    isAdmin ? SupportRequestStatus.EscalatedToAdmin : ''
+  );
+  const hasInitializedAdminFilterRef = useRef(isAdmin);
   const [categoryFilter, setCategoryFilter] = useState<SupportRequestCategory | ''>('');
   const [search, setSearch] = useState('');
   const [loadingQueue, setLoadingQueue] = useState(true);
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<StaffSupportDetailDto | null>(null);
-  const [loadingDetail, setLoadingDetail] = useState(false);
   const [contextTab, setContextTab] = useState<'overview' | 'logs'>('overview');
 
   // Composer
@@ -122,8 +122,11 @@ export const StaffSupportConsolePage: React.FC = () => {
   const [inspectTicketCode, setInspectTicketCode] = useState<string | null>(null);
   const organizerApiBase = getMockOrganizerApiBase();
 
-  // Modals (Unlock, Convert, Escalate, Resolve)
-  const [activeModal, setActiveModal] = useState<null | 'unlock' | 'convert' | 'escalate' | 'resolve'>(null);
+  // Modals (EmailList, SendTicketEmail, Unlock, Release, Escalate, Return, Resolve)
+  const [activeModal, setActiveModal] = useState<
+    null | 'emailList' | 'sendTicketEmail' | 'unlock' | 'release' | 'escalate' | 'return' | 'resolve'
+  >(null);
+  const [selectedEmailRecordId, setSelectedEmailRecordId] = useState('');
   const [selectedUnlockVerificationId, setSelectedUnlockVerificationId] = useState('');
   const [modalReason, setModalReason] = useState('');
   const [resolutionCode, setResolutionCode] = useState<SupportResolutionCode>(
@@ -131,7 +134,6 @@ export const StaffSupportConsolePage: React.FC = () => {
   );
   const [actionBusy, setActionBusy] = useState(false);
 
-  const lastMsgAtRef = useRef<string | undefined>(undefined);
 
   const loadQueue = useCallback(async () => {
     try {
@@ -148,72 +150,64 @@ export const StaffSupportConsolePage: React.FC = () => {
     }
   }, [statusFilter, categoryFilter, search, showToast]);
 
-  const loadDetail = useCallback(
-    async (id: string, incremental = false) => {
-      if (!incremental) setLoadingDetail(true);
-      try {
-        const after = incremental ? lastMsgAtRef.current : undefined;
-        const incoming = await supportApi.getStaffDetail(id, after);
-        if (incoming) {
-          setDetail((prev) => {
-            if (!incremental || !prev || prev.request.id !== incoming.request.id) {
-              return incoming;
-            }
-            const existingIds = new Set(prev.request.messages.map((m) => m.id));
-            const merged = [
-              ...prev.request.messages,
-              ...incoming.request.messages.filter((m) => !existingIds.has(m.id)),
-            ];
-            return {
-              ...incoming,
-              request: { ...incoming.request, messages: merged },
-            };
-          });
-          const msgs = incoming.request.messages;
-          if (msgs.length > 0) {
-            lastMsgAtRef.current = msgs[msgs.length - 1].createdAt;
-          }
-        }
-      } catch {
-        if (!incremental) showToast('Failed to load ticket context.', 'error');
-      } finally {
-        if (!incremental) setLoadingDetail(false);
-      }
-    },
-    [showToast]
-  );
+  const reportDetailError = useCallback(() => showToast('Failed to load request details.', 'error'), [showToast]);
+  const { selectedId, detail, loadingDetail, loadDetail, select, captureSelection, actionId } =
+    useSupportDetail(detailAdapter, undefined, reportDetailError);
+
+  const setSelectedId = useCallback((id: string | null) => {
+    if (!select(id)) return;
+    setReplyText('');
+    setReplyAttachments([]);
+    setUploading(false);
+    setPreviewImageUrl(null);
+    setSending(false);
+    setActionBusy(false);
+    setIsInternalNote(false);
+    setRevealContact(false);
+    setContextTab('overview');
+    setInspectTicketCode(null);
+    setInspectInput('');
+    setActiveModal(null);
+    setSelectedEmailRecordId('');
+    setSelectedUnlockVerificationId('');
+    setModalReason('');
+  }, [select]);
+
+  useEffect(() => {
+    if (isAdmin && !hasInitializedAdminFilterRef.current) {
+      hasInitializedAdminFilterRef.current = true;
+      setStatusFilter(SupportRequestStatus.EscalatedToAdmin);
+    }
+  }, [isAdmin]);
 
   useEffect(() => {
     void loadQueue();
   }, [loadQueue]);
 
-  useEffect(() => {
-    if (!selectedId) {
-      setDetail(null);
-      lastMsgAtRef.current = undefined;
-      return;
-    }
-    setRevealContact(false);
-    setContextTab('overview');
-    setReplyAttachments([]);
-    lastMsgAtRef.current = undefined;
-    void loadDetail(selectedId, false);
-  }, [selectedId, loadDetail]);
-
-  // 10s incremental polling when visible
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
-      if (!selectedId) {
-        void loadQueue();
-      } else if (detail && detail.request.status !== SupportRequestStatus.Closed) {
-        void loadDetail(selectedId, true);
+  // Realtime SignalR subscription (/hubs/support) with per-request coalescing & catch-up
+  useSupportSignalR({
+    enabled: true,
+    onBatch: (batch) => {
+      void loadQueue();
+      if (!selectedId) return;
+      const target = batch.items.find((x) => x.requestId === selectedId.toLowerCase());
+      if (target) {
+        void loadDetail(selectedId, !target.requiresFullRefresh);
+      } else if (batch.hasWildcard) {
+        void loadDetail(selectedId, false);
       }
-    }, 10_000);
-    return () => window.clearInterval(timer);
-  }, [selectedId, detail?.request.status, loadQueue, loadDetail]);
+    },
+    onCatchUp: () => {
+      void loadQueue();
+      if (selectedId) {
+        void loadDetail(selectedId, false);
+      }
+    },
+  });
 
   const uploadStaffImages = async (files: File[]) => {
+    if (!actionId || (!isInternalNote && !detail?.context.eligibility.canReplyPublic)) return;
+    const isCurrent = captureSelection();
     const remaining = MAX_SUPPORT_IMAGES - replyAttachments.length;
     if (remaining <= 0) {
       showToast(`Maximum ${MAX_SUPPORT_IMAGES} images per message.`, 'warning');
@@ -223,14 +217,17 @@ export const StaffSupportConsolePage: React.FC = () => {
     try {
       const uploaded: string[] = [];
       for (const file of files.slice(0, remaining)) {
-        const res = await supportApi.uploadAttachment(file);
+        const form = new FormData();
+        form.append('file', file);
+        const res = await supportApi.uploadAttachment(form);
         uploaded.push(res.url);
       }
+      if (!isCurrent()) return;
       setReplyAttachments((prev) => [...prev, ...uploaded].slice(0, MAX_SUPPORT_IMAGES));
     } catch (err: any) {
       showToast(err?.message || 'Upload failed.', 'error');
     } finally {
-      setUploading(false);
+      if (isCurrent()) setUploading(false);
     }
   };
 
@@ -243,55 +240,75 @@ export const StaffSupportConsolePage: React.FC = () => {
 
   const handleStaffReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedId || (!replyText.trim() && replyAttachments.length === 0)) return;
+    if (!actionId || !detail || (!isInternalNote && !detail.context.eligibility.canReplyPublic) ||
+        (!replyText.trim() && replyAttachments.length === 0)) return;
+    const isCurrent = captureSelection();
     setSending(true);
     try {
-      await supportApi.staffReply(selectedId, {
+      await supportApi.staffReply(actionId, {
         content: replyText.trim() || IMAGE_ONLY_PLACEHOLDER,
         attachmentUrl: serializeAttachmentUrls(replyAttachments),
         isInternal: isInternalNote,
       });
+      if (!isCurrent()) return;
       setReplyText('');
       setReplyAttachments([]);
-      await loadDetail(selectedId, false);
+      await loadDetail(actionId, false);
       await loadQueue();
     } catch (err: any) {
+      if (!isCurrent()) return;
+      void loadDetail(actionId, false);
       showToast(err?.message || 'Reply failed.', 'error');
     } finally {
-      setSending(false);
+      if (isCurrent()) setSending(false);
     }
   };
 
   const runStatusAction = async (
-    action: 'Claim' | 'Release' | 'WaitForUser' | 'Escalate' | 'Return' | 'Resolve',
+    action: 'Claim' | 'Release' | 'Escalate' | 'ReturnFromEscalation' | 'Resolve',
     reason?: string,
     resCode?: SupportResolutionCode
   ) => {
-    if (!selectedId) return;
+    if (!actionId) return;
+    const isCurrent = captureSelection();
     setActionBusy(true);
     try {
-      await supportApi.updateStaffStatus(selectedId, {
+      await supportApi.updateStaffStatus(actionId, {
         action,
         reason,
         resolutionCode: resCode,
       });
+      if (!isCurrent()) return;
       showToast(`Status updated (${action}).`, 'success');
       setActiveModal(null);
       setModalReason('');
-      await loadDetail(selectedId, false);
+      await loadDetail(actionId, false);
       await loadQueue();
     } catch (err: any) {
+      if (!isCurrent()) return;
+      void loadDetail(actionId, false);
       showToast(err?.message || 'Status update failed.', 'error');
     } finally {
-      setActionBusy(false);
+      if (isCurrent()) setActionBusy(false);
     }
   };
 
-  const handleResendEmail = async (emailRecordId?: string) => {
-    if (!selectedId) return;
+  const openEmailListModal = () => {
+    const resendable = (detail?.context.recentEmails ?? []).filter((e) => e.canResend);
+    setSelectedEmailRecordId(resendable.length === 1 ? resendable[0].id : '');
+    setActiveModal('emailList');
+  };
+
+  const handleResendEmailRecord = async (emailRecordId: string) => {
+    if (!actionId || !detail?.context.recentEmails.some(email => email.id === emailRecordId && email.canResend)) return;
+    const isCurrent = captureSelection();
     setActionBusy(true);
     try {
-      const res = await supportApi.resendEmail(selectedId, emailRecordId);
+      const res = await supportApi.resendEmail(actionId, {
+        mode: 'ResendRecord',
+        emailRecordId,
+      });
+      if (!isCurrent()) return;
       if (res?.delivered) {
         showToast(`Email delivered to ${res.targetEmail}.`, 'success');
       } else {
@@ -300,71 +317,96 @@ export const StaffSupportConsolePage: React.FC = () => {
           'error'
         );
       }
-      await loadDetail(selectedId, false);
+      setActiveModal(null);
+      setSelectedEmailRecordId('');
+      await loadDetail(actionId, false);
     } catch (err: any) {
+      if (!isCurrent()) return;
+      void loadDetail(actionId, false);
       showToast(err?.message || 'Resend failed.', 'error');
     } finally {
-      setActionBusy(false);
+      if (isCurrent()) setActionBusy(false);
+    }
+  };
+
+  const handleSendIssuedTicketEmail = async () => {
+    const target = detail?.context.eligibility.issuedTicketEmailTarget;
+    if (!actionId || !detail?.context.eligibility.canSendIssuedTicketEmail || !target) return;
+    const isCurrent = captureSelection();
+    setActionBusy(true);
+    try {
+      const res = await supportApi.resendEmail(actionId, {
+        mode: 'SendIssuedTicket',
+        escrowId: target.escrowId,
+      });
+      if (!isCurrent()) return;
+      if (res?.delivered) {
+        showToast(`Ticket email delivered to ${res.targetEmail}.`, 'success');
+      } else {
+        showToast(
+          `SMTP delivery failed — queued for automatic retry${res?.errorMessage ? `: ${res.errorMessage}` : '.'}`,
+          'error'
+        );
+      }
+      setActiveModal(null);
+      await loadDetail(actionId, false);
+    } catch (err: any) {
+      if (!isCurrent()) return;
+      void loadDetail(actionId, false);
+      showToast(err?.message || 'Send ticket email failed.', 'error');
+    } finally {
+      if (isCurrent()) setActionBusy(false);
     }
   };
 
   const openUnlockModal = (explicitVerificationId?: string) => {
     const active = detail?.context.activeVerifications ?? [];
+    const unlockable = active.filter((v) => v.canUnlock);
     const defaultId =
       explicitVerificationId ??
-      (active.length === 1 ? active[0].verificationId : '') ??
-      detail?.request.relatedVerificationId ??
-      '';
+      (unlockable.length === 1 ? unlockable[0].verificationId : '');
     setSelectedUnlockVerificationId(defaultId);
     setModalReason('');
     setActiveModal('unlock');
   };
 
   const handleUnlockTicket = async () => {
-    if (!selectedId || !modalReason.trim()) return;
-    const active = detail?.context.activeVerifications ?? [];
-    const targetVerif = selectedUnlockVerificationId || (active.length === 0 ? detail?.request.relatedVerificationId : '');
-    if (active.length > 0 && !targetVerif) {
+    if (!actionId || !detail?.context.eligibility.canUnlockTicket || !modalReason.trim()) return;
+    const targetVerif = selectedUnlockVerificationId;
+    if (!detail.context.activeVerifications.some(session => session.verificationId === targetVerif && session.canUnlock)) {
       showToast('Please select the exact ticket lock to unlock.', 'error');
       return;
     }
+    const isCurrent = captureSelection();
     setActionBusy(true);
     try {
-      const msg = await supportApi.forceReleaseVerification(selectedId, {
-        verificationId: targetVerif || null,
+      const msg = await supportApi.forceReleaseVerification(actionId, {
+        verificationId: targetVerif,
         reason: modalReason.trim(),
       });
+      if (!isCurrent()) return;
       showToast(msg || 'Ticket unlocked.', 'success');
       setActiveModal(null);
       setSelectedUnlockVerificationId('');
       setModalReason('');
-      await loadDetail(selectedId, false);
+      await loadDetail(actionId, false);
     } catch (err: any) {
+      if (!isCurrent()) return;
+      void loadDetail(actionId, false);
       showToast(err?.message || 'Unlock failed.', 'error');
     } finally {
-      setActionBusy(false);
+      if (isCurrent()) setActionBusy(false);
     }
   };
 
-  const handleConvertToDispute = async () => {
-    if (!selectedId || !modalReason.trim()) return;
-    setActionBusy(true);
-    try {
-      const created = await supportApi.convertToDispute(selectedId, { reason: modalReason.trim() });
-      showToast(`Dispute ${created.disputeCode} opened.`, 'success');
-      setActiveModal(null);
-      setModalReason('');
-      await loadDetail(selectedId, false);
-      await loadQueue();
-    } catch (err: any) {
-      showToast(err?.message || 'Conversion failed.', 'error');
-    } finally {
-      setActionBusy(false);
-    }
-  };
-
-  const req = detail?.request;
-  const ctx = detail?.context;
+  const req = actionId ? detail?.request : undefined;
+  const ctx = actionId ? detail?.context : undefined;
+  const isOwner = Boolean(
+    req?.assignedStaffId && user?.id && req.assignedStaffId.toLowerCase() === user.id.toLowerCase()
+  );
+  const canSelfApproveMoney = Boolean(
+    !req?.escalatedByStaffId || !user?.id || req.escalatedByStaffId.toLowerCase() !== user.id.toLowerCase()
+  );
 
   // ── View 1: Clean Full-Width Queue List ──
   if (!selectedId) {
@@ -544,6 +586,9 @@ export const StaffSupportConsolePage: React.FC = () => {
                   {CATEGORY_LABELS[req.category]}
                   {req.paymentReference ? ` · Ref: ${req.paymentReference}` : ''}
                   {req.assignedStaffName ? ` · Owner: ${req.assignedStaffName}` : ''}
+                  {req.autoCloseAt
+                    ? ` · Auto-closes ${formatDateTime(req.autoCloseAt)}`
+                    : ''}
                 </div>
               </div>
 
@@ -559,50 +604,35 @@ export const StaffSupportConsolePage: React.FC = () => {
                   </button>
                 )}
 
-                {req.status === SupportRequestStatus.InProgress && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={() => void runStatusAction('Release')}
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium flex items-center gap-1 cursor-pointer"
-                    >
-                      <UserMinus className="w-3.5 h-3.5" /> Release
-                    </button>
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={() => void runStatusAction('WaitForUser')}
-                      className="px-2.5 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-700 text-xs font-medium cursor-pointer"
-                    >
-                      Wait for User
-                    </button>
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={() => {
-                        setModalReason('');
-                        setActiveModal('escalate');
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-700 text-xs font-medium flex items-center gap-1 cursor-pointer"
-                    >
-                      <ArrowUpRight className="w-3.5 h-3.5" /> Escalate
-                    </button>
-                  </>
+                {req.status === SupportRequestStatus.InProgress && isOwner && (
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => {
+                      setModalReason('');
+                      setActiveModal('escalate');
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-700 text-xs font-medium flex items-center gap-1 cursor-pointer"
+                  >
+                    <ArrowUpRight className="w-3.5 h-3.5" /> Escalate
+                  </button>
                 )}
 
                 {req.status === SupportRequestStatus.EscalatedToAdmin && isAdmin && (
                   <button
                     type="button"
                     disabled={actionBusy}
-                    onClick={() => void runStatusAction('Return', 'Returned by Admin for follow-up')}
+                    onClick={() => {
+                      setModalReason('');
+                      setActiveModal('return');
+                    }}
                     className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium cursor-pointer"
                   >
-                    Return
+                    Return to Staff
                   </button>
                 )}
 
-                {(req.status === SupportRequestStatus.InProgress ||
+                {((req.status === SupportRequestStatus.InProgress && isOwner) ||
                   (req.status === SupportRequestStatus.EscalatedToAdmin && isAdmin)) && (
                   <button
                     type="button"
@@ -736,6 +766,9 @@ export const StaffSupportConsolePage: React.FC = () => {
                   />
                   <span>Internal note (hidden from customer)</span>
                 </label>
+                {!isInternalNote && !ctx.eligibility.canReplyPublic && (
+                  <p className="text-xs text-slate-600">{ctx.eligibility.publicReplyDisabledReason}</p>
+                )}
 
                 <div className="flex items-center gap-2">
                   <label
@@ -748,7 +781,7 @@ export const StaffSupportConsolePage: React.FC = () => {
                       multiple
                       accept="image/png,image/jpeg,image/webp"
                       className="hidden"
-                      disabled={uploading || replyAttachments.length >= MAX_SUPPORT_IMAGES}
+                      disabled={uploading || (!isInternalNote && !ctx.eligibility.canReplyPublic) || replyAttachments.length >= MAX_SUPPORT_IMAGES}
                       onChange={(e) => {
                         const list = Array.from(e.target.files ?? []);
                         if (list.length > 0) void uploadStaffImages(list);
@@ -766,7 +799,7 @@ export const StaffSupportConsolePage: React.FC = () => {
                         ? 'Add internal note (Ctrl+V to paste images)...'
                         : 'Reply to customer (Ctrl+V to paste images)...'
                     }
-                    disabled={sending}
+                    disabled={sending || (!isInternalNote && !ctx.eligibility.canReplyPublic)}
                     className={`flex-1 rounded-lg border px-3.5 py-2 text-sm focus:outline-none ${
                       isInternalNote
                         ? 'bg-amber-50 border-amber-300 text-amber-950'
@@ -775,7 +808,7 @@ export const StaffSupportConsolePage: React.FC = () => {
                   />
                   <button
                     type="submit"
-                    disabled={(!replyText.trim() && replyAttachments.length === 0) || sending || uploading}
+                    disabled={(!isInternalNote && !ctx.eligibility.canReplyPublic) || (!replyText.trim() && replyAttachments.length === 0) || sending || uploading}
                     className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-sm font-medium cursor-pointer"
                   >
                     {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
@@ -893,45 +926,59 @@ export const StaffSupportConsolePage: React.FC = () => {
                     </form>
                   </div>
 
-                  {/* Compact Quick Actions (reasons in tooltip) */}
-                  <div className="pt-3 border-t border-slate-100 space-y-2">
+                  {/* Compact Quick Actions (Ultra-Lean: Resend Ticket Email, Unlock Stuck Ticket, Open Transactions) */}
+                  <div className="pt-3 border-t border-slate-100 space-y-2.5">
                     <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Actions</h3>
 
-                    <button
-                      type="button"
-                      disabled={!ctx.eligibility.canResendEmail || actionBusy}
-                      title={ctx.eligibility.resendEmailDisabledReason || 'Resend latest email'}
-                      onClick={() => void handleResendEmail()}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-45 text-left text-xs font-medium text-slate-800 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                      <span>Resend email ({req.emailResendCount}/3)</span>
-                    </button>
+                    {(() => {
+                      const canSendTicket = ctx.eligibility.canSendIssuedTicketEmail;
+                      const canResendRecord = ctx.eligibility.canResendEmail;
+                      const canSendAny = canSendTicket || canResendRecord;
+                      const disabledReason =
+                        ctx.eligibility.sendIssuedTicketEmailDisabledReason ||
+                        ctx.eligibility.resendEmailDisabledReason ||
+                        'No linked order or transaction email to resend.';
 
-                    <button
-                      type="button"
-                      disabled={!ctx.eligibility.canUnlockTicket || actionBusy}
-                      title={ctx.eligibility.unlockTicketDisabledReason || 'Release stuck verification lock'}
-                      onClick={() => openUnlockModal()}
-                      className="w-full px-3 py-2 rounded-lg border border-amber-200 bg-amber-50/60 hover:bg-amber-50 disabled:opacity-45 text-left text-xs font-medium text-amber-900 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      <Unlock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                      <span>Unlock stuck ticket</span>
-                    </button>
+                      return (
+                        <div className="space-y-1">
+                          <button
+                            type="button"
+                            disabled={!canSendAny || actionBusy}
+                            title={canSendAny ? 'Resend ticket or transaction email' : disabledReason}
+                            onClick={() => {
+                              if (canSendTicket) {
+                                setActiveModal('sendTicketEmail');
+                              } else {
+                                openEmailListModal();
+                              }
+                            }}
+                            className="w-full px-3 py-2 rounded-lg border border-sky-200 bg-sky-50/60 hover:bg-sky-50 disabled:opacity-45 text-left text-xs font-medium text-sky-900 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            <Mail className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                            <span>Resend ticket email ({req.emailResendCount}/3)</span>
+                          </button>
+                          {!canSendAny && (
+                            <div className="text-[11px] text-slate-500 px-1">{disabledReason}</div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
-                    <button
-                      type="button"
-                      disabled={!ctx.eligibility.canConvertToDispute || actionBusy}
-                      title={ctx.eligibility.convertToDisputeDisabledReason || 'Convert to Dispute'}
-                      onClick={() => {
-                        setModalReason('');
-                        setActiveModal('convert');
-                      }}
-                      className="w-full px-3 py-2 rounded-lg border border-rose-200 bg-rose-50/60 hover:bg-rose-50 disabled:opacity-45 text-left text-xs font-medium text-rose-800 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                      <span>Convert to Dispute</span>
-                    </button>
+                    <div className="space-y-1">
+                      <button
+                        type="button"
+                        disabled={!ctx.eligibility.canUnlockTicket || actionBusy}
+                        title={ctx.eligibility.unlockTicketDisabledReason || 'Release stuck verification lock'}
+                        onClick={() => openUnlockModal()}
+                        className="w-full px-3 py-2 rounded-lg border border-amber-200 bg-amber-50/60 hover:bg-amber-50 disabled:opacity-45 text-left text-xs font-medium text-amber-900 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <Unlock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span>Unlock stuck ticket</span>
+                      </button>
+                      {!ctx.eligibility.canUnlockTicket && ctx.eligibility.unlockTicketDisabledReason && (
+                        <div className="text-[11px] text-slate-500 px-1">{ctx.eligibility.unlockTicketDisabledReason}</div>
+                      )}
+                    </div>
                   </div>
 
                   {/* Order & Payout */}
@@ -1059,8 +1106,8 @@ export const StaffSupportConsolePage: React.FC = () => {
                               </button>
                               <button
                                 type="button"
-                                disabled={!ctx.eligibility.canUnlockTicket || actionBusy}
-                                title={ctx.eligibility.unlockTicketDisabledReason || `Unlock ${v.ticketCode}`}
+                                disabled={!v.canUnlock || actionBusy}
+                                title={v.unlockDisabledReason || `Unlock ${v.ticketCode}`}
                                 onClick={() => openUnlockModal(v.verificationId)}
                                 className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-[11px] font-semibold text-amber-900 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                               >
@@ -1072,6 +1119,9 @@ export const StaffSupportConsolePage: React.FC = () => {
                             <Clock className="w-3 h-3" /> {v.state} · {v.ageMinutes}m ago · Auto-release in{' '}
                             {v.minutesUntilAutoRelease}m
                           </div>
+                          {!v.canUnlock && v.unlockDisabledReason && (
+                            <div className="text-[11px] text-rose-600">{v.unlockDisabledReason}</div>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -1104,25 +1154,30 @@ export const StaffSupportConsolePage: React.FC = () => {
                                 {em.status}
                               </span>
                             </div>
+                            <div className="text-[11px] text-slate-500">
+                              {em.maskedRecipientEmail}
+                              {em.orderReference ? ` · Order ${em.orderReference}` : ''}
+                              {' · '}
+                              {formatDateTime(em.sentAt ?? em.createdAt)}
+                            </div>
                             <div className="text-[11px] text-slate-500 flex items-center justify-between gap-2">
                               <span>
                                 Attempts {em.attemptCount}/{em.maxAttempts}
-                                {em.sentAt ? ` · Sent ${formatDateTime(em.sentAt)}` : ''}
+                                {!em.isLinked ? ' · View only' : ''}
                               </span>
                               <button
                                 type="button"
-                                disabled={actionBusy || req.emailResendCount >= 3}
-                                title={
-                                  req.emailResendCount >= 3
-                                    ? 'Maximum 3 email resends per request reached'
-                                    : 'Resend this exact email'
-                                }
-                                onClick={() => void handleResendEmail(em.id)}
+                                disabled={actionBusy || !em.canResend}
+                                title={em.resendDisabledReason || 'Resend this exact email'}
+                                onClick={() => void handleResendEmailRecord(em.id)}
                                 className="px-2 py-0.5 rounded bg-white hover:bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed shrink-0"
                               >
                                 Resend
                               </button>
                             </div>
+                            {!em.canResend && em.resendDisabledReason && (
+                              <div className="text-[11px] text-slate-500">{em.resendDisabledReason}</div>
+                            )}
                             {em.lastError && <div className="text-rose-600 text-[11px] break-words">{em.lastError}</div>}
                           </div>
                         );
@@ -1146,15 +1201,95 @@ export const StaffSupportConsolePage: React.FC = () => {
       )}
 
       {/* Confirmation Modals */}
-      {activeModal && (
+      {activeModal && actionId && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-4">
             <h3 className="text-base font-bold text-slate-900">
+              {activeModal === 'emailList' && `Select Email to Resend (${req?.emailResendCount ?? 0}/3)`}
+              {activeModal === 'sendTicketEmail' && `Send Ticket by Email (${req?.emailResendCount ?? 0}/3)`}
               {activeModal === 'unlock' && 'Confirm Ticket Unlock'}
-              {activeModal === 'convert' && 'Convert Support Request to Dispute'}
+              {activeModal === 'release' && 'Return Request to Queue'}
               {activeModal === 'escalate' && 'Escalate to Admin'}
+              {activeModal === 'return' && 'Return Request to Staff'}
               {activeModal === 'resolve' && 'Resolve Support Request'}
             </h3>
+
+            {activeModal === 'emailList' && ctx && (
+              <div className="space-y-2 max-h-72 overflow-y-auto">
+                {ctx.recentEmails.length === 0 ? (
+                  <div className="text-xs text-slate-500 py-4 text-center">No email records found.</div>
+                ) : (
+                  ctx.recentEmails.map((em) => {
+                    const selected = selectedEmailRecordId === em.id;
+                    return (
+                      <label
+                        key={em.id}
+                        className={`block rounded-lg border p-2.5 text-xs transition-colors ${
+                          !em.canResend
+                            ? 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed'
+                            : selected
+                            ? 'bg-slate-900/5 border-slate-900 cursor-pointer'
+                            : 'bg-white border-slate-200 hover:bg-slate-50 cursor-pointer'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2">
+                          <input
+                            type="radio"
+                            name="resendEmailRecord"
+                            disabled={!em.canResend}
+                            checked={selected}
+                            onChange={() => setSelectedEmailRecordId(em.id)}
+                            className="mt-0.5"
+                          />
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-slate-900 break-words">{em.subject}</span>
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 shrink-0">
+                                {em.status}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {em.maskedRecipientEmail}
+                              {em.orderReference ? ` · Order ${em.orderReference}` : ''}
+                              {' · '}
+                              {formatDateTime(em.sentAt ?? em.createdAt)}
+                            </div>
+                            {!em.canResend && em.resendDisabledReason && (
+                              <div className="text-[11px] text-slate-500">{em.resendDisabledReason}</div>
+                            )}
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+            )}
+
+            {activeModal === 'sendTicketEmail' && ctx?.eligibility.issuedTicketEmailTarget && (
+              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Ticket Code</span>
+                  <span className="font-mono font-semibold text-slate-900">
+                    {ctx.eligibility.issuedTicketEmailTarget.ticketCode}
+                  </span>
+                </div>
+                {ctx.eligibility.issuedTicketEmailTarget.paymentReference && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Order Reference</span>
+                    <span className="font-mono font-semibold text-slate-900">
+                      {ctx.eligibility.issuedTicketEmailTarget.paymentReference}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Recipient</span>
+                  <span className="font-mono text-slate-900">
+                    {ctx.eligibility.issuedTicketEmailTarget.maskedRecipientEmail}
+                  </span>
+                </div>
+              </div>
+            )}
 
             {activeModal === 'unlock' && ctx && ctx.activeVerifications.length > 0 && (
               <div>
@@ -1169,8 +1304,9 @@ export const StaffSupportConsolePage: React.FC = () => {
                   >
                     <option value="">-- Select exact ticket code to unlock --</option>
                     {ctx.activeVerifications.map((v) => (
-                      <option key={v.verificationId} value={v.verificationId}>
+                      <option key={v.verificationId} value={v.verificationId} disabled={!v.canUnlock}>
                         {v.ticketCode} · {v.state} ({v.ageMinutes}m ago)
+                        {!v.canUnlock && v.unlockDisabledReason ? ` — ${v.unlockDisabledReason}` : ''}
                       </option>
                     ))}
                   </select>
@@ -1196,7 +1332,7 @@ export const StaffSupportConsolePage: React.FC = () => {
                   {RESOLUTION_OPTIONS.filter(
                     (opt) =>
                       !opt.adminMoneyOnly ||
-                      (isAdmin && req?.status === SupportRequestStatus.EscalatedToAdmin)
+                      (isAdmin && req?.status === SupportRequestStatus.EscalatedToAdmin && canSelfApproveMoney)
                   ).map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
@@ -1206,18 +1342,34 @@ export const StaffSupportConsolePage: React.FC = () => {
               </div>
             )}
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                {activeModal === 'resolve' ? 'Resolution Summary' : 'Reason (required)'}
-              </label>
-              <textarea
-                rows={3}
-                value={modalReason}
-                onChange={(e) => setModalReason(e.target.value)}
-                placeholder="Enter audit reason..."
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-slate-400"
-              />
-            </div>
+            {activeModal !== 'emailList' && activeModal !== 'sendTicketEmail' && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {activeModal === 'resolve'
+                    ? 'Resolution Message (sent to customer)'
+                    : activeModal === 'return'
+                    ? 'Guidance for Staff (required)'
+                    : activeModal === 'release'
+                    ? 'Handoff Note (optional)'
+                    : 'Reason (required)'}
+                </label>
+                <textarea
+                  rows={3}
+                  value={modalReason}
+                  onChange={(e) => setModalReason(e.target.value)}
+                  placeholder={
+                    activeModal === 'resolve'
+                      ? 'Explain the resolution clearly for the customer...'
+                      : activeModal === 'return'
+                      ? 'Provide internal instructions for the assigned staff...'
+                      : activeModal === 'release'
+                      ? 'Short handoff note for the next staff member (optional)...'
+                      : 'Enter audit reason...'
+                  }
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-slate-400"
+                />
+              </div>
+            )}
 
             <div className="flex justify-end gap-2">
               <button
@@ -1231,20 +1383,28 @@ export const StaffSupportConsolePage: React.FC = () => {
                 type="button"
                 disabled={
                   actionBusy ||
-                  !modalReason.trim() ||
-                  (activeModal === 'unlock' && (ctx?.activeVerifications.length ?? 0) > 0 && !selectedUnlockVerificationId)
+                  (activeModal === 'emailList' && !selectedEmailRecordId) ||
+                  (activeModal === 'sendTicketEmail' && !ctx?.eligibility.issuedTicketEmailTarget) ||
+                  (activeModal !== 'release' &&
+                    activeModal !== 'emailList' &&
+                    activeModal !== 'sendTicketEmail' &&
+                    !modalReason.trim()) ||
+                  (activeModal === 'unlock' && !selectedUnlockVerificationId)
                 }
                 onClick={() => {
-                  if (activeModal === 'unlock') void handleUnlockTicket();
-                  else if (activeModal === 'convert') void handleConvertToDispute();
+                  if (activeModal === 'emailList') void handleResendEmailRecord(selectedEmailRecordId);
+                  else if (activeModal === 'sendTicketEmail') void handleSendIssuedTicketEmail();
+                  else if (activeModal === 'unlock') void handleUnlockTicket();
+                  else if (activeModal === 'release')
+                    void runStatusAction('Release', modalReason.trim() || 'Returned to queue');
                   else if (activeModal === 'escalate') void runStatusAction('Escalate', modalReason.trim());
+                  else if (activeModal === 'return')
+                    void runStatusAction('ReturnFromEscalation', modalReason.trim());
                   else if (activeModal === 'resolve')
                     void runStatusAction('Resolve', modalReason.trim(), resolutionCode);
                 }}
                 className={`px-4 py-2 rounded-lg text-xs font-semibold text-white disabled:opacity-45 cursor-pointer ${
-                  activeModal === 'convert'
-                    ? 'bg-rose-600 hover:bg-rose-700'
-                    : activeModal === 'unlock'
+                  activeModal === 'unlock'
                     ? 'bg-amber-600 hover:bg-amber-700'
                     : 'bg-slate-900 hover:bg-slate-800'
                 }`}
@@ -1286,6 +1446,13 @@ export const StaffSupportConsolePage: React.FC = () => {
       )}
     </div>
   );
+};
+
+const detailAdapter = {
+  fetch: supportApi.getStaffDetail,
+  id: (detail: StaffSupportDetailDto) => detail.request.id,
+  messages: (detail: StaffSupportDetailDto) => detail.request.messages,
+  withMessages: (detail: StaffSupportDetailDto, messages: StaffSupportDetailDto["request"]["messages"]) => ({ ...detail, request: { ...detail.request, messages } }),
 };
 
 export default StaffSupportConsolePage;

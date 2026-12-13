@@ -1,5 +1,4 @@
 import type {
-  ConvertSupportToDisputeResponse,
   CreateSupportRequestPayload,
   ResendSupportEmailResponse,
   StaffSupportDetailDto,
@@ -22,9 +21,7 @@ export const supportApi = {
     });
   },
 
-  uploadAttachment: async (file: File): Promise<{ url: string }> => {
-    const formData = new FormData();
-    formData.append('file', file);
+  uploadAttachment: async (formData: FormData): Promise<{ url: string }> => {
     const { data } = await axiosClient.post<ApiResponse<{ url: string }>>(
       '/support-requests/upload-attachment',
       formData,
@@ -42,16 +39,19 @@ export const supportApi = {
     });
   },
 
-  getDetail: async (id: string, after?: string): Promise<SupportRequestDetailDto> => {
-    const qs = after ? `?after=${encodeURIComponent(after)}` : '';
-    return httpClient<SupportRequestDetailDto>(`/support-requests/${id}${qs}`, {
+  getDetail: async (id: string, after?: string, afterId?: string): Promise<SupportRequestDetailDto> => {
+    const qs = new URLSearchParams();
+    if (after) qs.append('after', after);
+    if (afterId) qs.append('afterId', afterId);
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return httpClient<SupportRequestDetailDto>(`/support-requests/${id}${query}`, {
       method: 'GET',
     });
   },
 
   reply: async (
     id: string,
-    payload: { content: string; attachmentUrl?: string | null; confirmDisputeConvert?: boolean }
+    payload: { content: string; attachmentUrl?: string | null }
   ): Promise<SupportRequestMessageDto> => {
     return httpClient<SupportRequestMessageDto>(`/support-requests/${id}/messages`, {
       method: 'POST',
@@ -61,7 +61,7 @@ export const supportApi = {
 
   performCustomerAction: async (
     id: string,
-    payload: { action: 'Cancel' | 'ConfirmClosed' | 'Reopen' | 'ConfirmDisputeConvert'; reason?: string }
+    payload: { action: 'Cancel' | 'ConfirmClosed' | 'Reopen'; reason?: string }
   ): Promise<SupportRequestDetailDto> => {
     return httpClient<SupportRequestDetailDto>(`/support-requests/${id}/actions`, {
       method: 'POST',
@@ -91,9 +91,12 @@ export const supportApi = {
     });
   },
 
-  getStaffDetail: async (id: string, after?: string): Promise<StaffSupportDetailDto> => {
-    const qs = after ? `?after=${encodeURIComponent(after)}` : '';
-    return httpClient<StaffSupportDetailDto>(`/staff/support-requests/${id}${qs}`, {
+  getStaffDetail: async (id: string, after?: string, afterId?: string): Promise<StaffSupportDetailDto> => {
+    const qs = new URLSearchParams();
+    if (after) qs.append('after', after);
+    if (afterId) qs.append('afterId', afterId);
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return httpClient<StaffSupportDetailDto>(`/staff/support-requests/${id}${query}`, {
       method: 'GET',
     });
   },
@@ -111,15 +114,7 @@ export const supportApi = {
   updateStaffStatus: async (
     id: string,
     payload: {
-      action:
-        | 'Claim'
-        | 'Release'
-        | 'RequestUserInfo'
-        | 'WaitForUser'
-        | 'Escalate'
-        | 'ReturnFromEscalation'
-        | 'Return'
-        | 'Resolve';
+      action: 'Claim' | 'Release' | 'Escalate' | 'ReturnFromEscalation' | 'Resolve';
       reason?: string;
       resolutionCode?: SupportResolutionCode;
     }
@@ -136,10 +131,21 @@ export const supportApi = {
     });
   },
 
-  resendEmail: async (id: string, emailRecordId?: string): Promise<ResendSupportEmailResponse> => {
+  resendEmail: async (
+    id: string,
+    payload: {
+      mode: 'ResendRecord' | 'SendIssuedTicket';
+      emailRecordId?: string | null;
+      escrowId?: string | null;
+    }
+  ): Promise<ResendSupportEmailResponse> => {
     return httpClient<ResendSupportEmailResponse>(`/staff/support-requests/${id}/actions/resend-email`, {
       method: 'POST',
-      body: JSON.stringify({ emailRecordId: emailRecordId ?? null }),
+      body: JSON.stringify({
+        mode: payload.mode,
+        emailRecordId: payload.emailRecordId ?? null,
+        escrowId: payload.escrowId ?? null,
+      }),
     });
   },
 
@@ -151,18 +157,5 @@ export const supportApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-  },
-
-  convertToDispute: async (
-    id: string,
-    payload: { reason: string }
-  ): Promise<ConvertSupportToDisputeResponse> => {
-    return httpClient<ConvertSupportToDisputeResponse>(
-      `/staff/support-requests/${id}/actions/convert-to-dispute`,
-      {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      }
-    );
   },
 };
