@@ -1,5 +1,5 @@
 import { useSupportDetail } from '../hooks/useSupportDetail';
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Search,
@@ -42,6 +42,7 @@ import {
   extractClipboardImages,
 } from '../utils/supportAttachments';
 import { useSupportSignalR } from '../hooks/useSupportSignalR';
+import { sortSupportQueue, type SupportQueueSort } from '../utils/supportQueueOrder';
 
 const CATEGORY_LABELS: Record<SupportRequestCategory, string> = {
   [SupportRequestCategory.PaymentNotReflected]: 'Payment not reflected',
@@ -106,6 +107,8 @@ export const StaffSupportConsolePage: React.FC = () => {
   const hasInitializedAdminFilterRef = useRef(isAdmin);
   const [categoryFilter, setCategoryFilter] = useState<SupportRequestCategory | ''>('');
   const [search, setSearch] = useState('');
+  const [queueSort, setQueueSort] = useState<SupportQueueSort>('newest');
+  const orderedQueue = useMemo(() => sortSupportQueue(queue, queueSort), [queue, queueSort]);
   const [loadingQueue, setLoadingQueue] = useState(true);
 
   const [contextTab, setContextTab] = useState<'overview' | 'logs'>('overview');
@@ -463,6 +466,16 @@ export const StaffSupportConsolePage: React.FC = () => {
               </option>
             ))}
           </select>
+          <select
+            aria-label="Sort support queue"
+            value={queueSort}
+            onChange={(e) => setQueueSort(e.target.value as SupportQueueSort)}
+            className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-700"
+          >
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="updated">Recently updated</option>
+          </select>
         </div>
 
         {/* Full-width Queue Table */}
@@ -484,11 +497,11 @@ export const StaffSupportConsolePage: React.FC = () => {
                     <th className="px-4 py-3">Category</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3">Owner</th>
-                    <th className="px-4 py-3 text-right">Updated</th>
+                    <th className="px-4 py-3 text-right">{queueSort === 'updated' ? 'Updated' : 'Created'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
-                  {queue.map((item) => {
+                  {orderedQueue.map((item) => {
                     const st = STATUS_META[item.status] ?? STATUS_META[SupportRequestStatus.Open];
                     return (
                       <tr
@@ -517,7 +530,7 @@ export const StaffSupportConsolePage: React.FC = () => {
                           {item.assignedStaffName || 'Unassigned'}
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-400 text-right whitespace-nowrap">
-                          {formatDateTime(item.updatedAt)}
+                          {formatDateTime(queueSort === 'updated' ? item.updatedAt : item.createdAt)}
                         </td>
                       </tr>
                     );

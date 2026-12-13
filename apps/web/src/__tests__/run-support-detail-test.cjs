@@ -155,3 +155,21 @@ test('retains the existing public outcome without duplicating it after reopening
   assert.deepEqual(chat.lines.map(message => message.id), ['resolved-reply']);
   assert.equal(chat.resolutionActionId, undefined);
 });
+
+
+test('sorts all returned queue rows by creation time or activity without modifying the server response', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../utils/supportQueueOrder.ts'), 'utf8');
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
+  const exports = {};
+  new Function('exports', outputText)(exports);
+  const { sortSupportQueue } = exports;
+  const queue = [
+    { id: 'older', status: 3, createdAt: '2026-12-14T08:00:00Z', updatedAt: '2026-12-14T09:30:00Z' },
+    { id: 'newer-b', status: 0, createdAt: '2026-12-14T16:00:00+07:00', updatedAt: '2026-12-14T09:00:00Z' },
+    { id: 'newer-a', status: 0, createdAt: '2026-12-14T09:00:00Z', updatedAt: '2026-12-14T09:00:00Z' },
+  ];
+  assert.deepEqual(sortSupportQueue(queue, 'newest').map(row => row.id), ['newer-a', 'newer-b', 'older']);
+  assert.deepEqual(sortSupportQueue(queue, 'oldest').map(row => row.id), ['older', 'newer-a', 'newer-b']);
+  assert.deepEqual(sortSupportQueue(queue, 'updated').map(row => row.id), ['older', 'newer-a', 'newer-b']);
+  assert.deepEqual(queue.map(row => row.id), ['older', 'newer-b', 'newer-a']);
+});
