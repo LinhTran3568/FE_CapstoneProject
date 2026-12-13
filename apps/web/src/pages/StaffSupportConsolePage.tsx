@@ -626,30 +626,17 @@ export const StaffSupportConsolePage: React.FC = () => {
                 )}
 
                 {req.status === SupportRequestStatus.InProgress && isOwner && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={() => {
-                        setModalReason('');
-                        setActiveModal('release');
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium flex items-center gap-1 cursor-pointer"
-                    >
-                      <UserMinus className="w-3.5 h-3.5" /> Return to Queue
-                    </button>
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={() => {
-                        setModalReason('');
-                        setActiveModal('escalate');
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-700 text-xs font-medium flex items-center gap-1 cursor-pointer"
-                    >
-                      <ArrowUpRight className="w-3.5 h-3.5" /> Escalate
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => {
+                      setModalReason('');
+                      setActiveModal('escalate');
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-700 text-xs font-medium flex items-center gap-1 cursor-pointer"
+                  >
+                    <ArrowUpRight className="w-3.5 h-3.5" /> Escalate
+                  </button>
                 )}
 
                 {req.status === SupportRequestStatus.EscalatedToAdmin && isAdmin && (
@@ -957,46 +944,43 @@ export const StaffSupportConsolePage: React.FC = () => {
                     </form>
                   </div>
 
-                  {/* Compact Quick Actions with explicit inline disabled reasons */}
+                  {/* Compact Quick Actions (Ultra-Lean: Resend Ticket Email, Unlock Stuck Ticket, Open Transactions) */}
                   <div className="pt-3 border-t border-slate-100 space-y-2.5">
                     <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Actions</h3>
 
-                    <div className="space-y-1">
-                      <button
-                        type="button"
-                        disabled={!ctx.eligibility.canResendEmail || actionBusy}
-                        title={ctx.eligibility.resendEmailDisabledReason || 'Choose a linked email to resend'}
-                        onClick={openEmailListModal}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-45 text-left text-xs font-medium text-slate-800 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-                      >
-                        <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                        <span>Resend email ({req.emailResendCount}/3)</span>
-                      </button>
-                      {!ctx.eligibility.canResendEmail && ctx.eligibility.resendEmailDisabledReason && (
-                        <div className="text-[11px] text-slate-500 px-1">{ctx.eligibility.resendEmailDisabledReason}</div>
-                      )}
-                    </div>
+                    {(() => {
+                      const canSendTicket = ctx.eligibility.canSendIssuedTicketEmail;
+                      const canResendRecord = ctx.eligibility.canResendEmail;
+                      const canSendAny = canSendTicket || canResendRecord;
+                      const disabledReason =
+                        ctx.eligibility.sendIssuedTicketEmailDisabledReason ||
+                        ctx.eligibility.resendEmailDisabledReason ||
+                        'No linked order or transaction email to resend.';
 
-                    {ctx.eligibility.issuedTicketEmailTarget && (
-                      <div className="space-y-1">
-                        <button
-                          type="button"
-                          disabled={!ctx.eligibility.canSendIssuedTicketEmail || actionBusy}
-                          title={ctx.eligibility.sendIssuedTicketEmailDisabledReason || 'Send issued ticket by email'}
-                          onClick={() => setActiveModal('sendTicketEmail')}
-                          className="w-full px-3 py-2 rounded-lg border border-sky-200 bg-sky-50/60 hover:bg-sky-50 disabled:opacity-45 text-left text-xs font-medium text-sky-900 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-                        >
-                          <Mail className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                          <span>Send ticket by email ({req.emailResendCount}/3)</span>
-                        </button>
-                        {!ctx.eligibility.canSendIssuedTicketEmail &&
-                          ctx.eligibility.sendIssuedTicketEmailDisabledReason && (
-                            <div className="text-[11px] text-slate-500 px-1">
-                              {ctx.eligibility.sendIssuedTicketEmailDisabledReason}
-                            </div>
+                      return (
+                        <div className="space-y-1">
+                          <button
+                            type="button"
+                            disabled={!canSendAny || actionBusy}
+                            title={canSendAny ? 'Resend ticket or transaction email' : disabledReason}
+                            onClick={() => {
+                              if (canSendTicket) {
+                                setActiveModal('sendTicketEmail');
+                              } else {
+                                openEmailListModal();
+                              }
+                            }}
+                            className="w-full px-3 py-2 rounded-lg border border-sky-200 bg-sky-50/60 hover:bg-sky-50 disabled:opacity-45 text-left text-xs font-medium text-sky-900 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            <Mail className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                            <span>Resend ticket email ({req.emailResendCount}/3)</span>
+                          </button>
+                          {!canSendAny && (
+                            <div className="text-[11px] text-slate-500 px-1">{disabledReason}</div>
                           )}
-                      </div>
-                    )}
+                        </div>
+                      );
+                    })()}
 
                     <div className="space-y-1">
                       <button
@@ -1011,25 +995,6 @@ export const StaffSupportConsolePage: React.FC = () => {
                       </button>
                       {!ctx.eligibility.canUnlockTicket && ctx.eligibility.unlockTicketDisabledReason && (
                         <div className="text-[11px] text-slate-500 px-1">{ctx.eligibility.unlockTicketDisabledReason}</div>
-                      )}
-                    </div>
-
-                    <div className="space-y-1">
-                      <button
-                        type="button"
-                        disabled={!ctx.eligibility.canConvertToDispute || actionBusy}
-                        title={ctx.eligibility.convertToDisputeDisabledReason || 'Convert to Dispute'}
-                        onClick={() => {
-                          setModalReason('');
-                          setActiveModal('convert');
-                        }}
-                        className="w-full px-3 py-2 rounded-lg border border-rose-200 bg-rose-50/60 hover:bg-rose-50 disabled:opacity-45 text-left text-xs font-medium text-rose-800 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-                      >
-                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                        <span>Convert to Dispute</span>
-                      </button>
-                      {!ctx.eligibility.canConvertToDispute && ctx.eligibility.convertToDisputeDisabledReason && (
-                        <div className="text-[11px] text-slate-500 px-1">{ctx.eligibility.convertToDisputeDisabledReason}</div>
                       )}
                     </div>
                   </div>

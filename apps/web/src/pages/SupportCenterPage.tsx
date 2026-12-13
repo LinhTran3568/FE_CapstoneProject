@@ -12,8 +12,10 @@ import {
   AlertTriangle,
   ExternalLink,
   X,
+  ChevronDown,
+  Check,
 } from 'lucide-react';
-import { supportApi } from '@ticketshield/api-client';
+import { supportApi, ordersApi, type BuyerOrderDto } from '@ticketshield/api-client';
 import {
   SupportRequestCategory,
   SupportRequestStatus,
@@ -84,7 +86,14 @@ export const SupportCenterPage: React.FC = () => {
   const [category, setCategory] = useState<SupportRequestCategory>(SupportRequestCategory.PaymentNotReflected);
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
+  const [selectedOrderId, setSelectedOrderId] = useState('');
   const [paymentReference, setPaymentReference] = useState('');
+  const [myOrders, setMyOrders] = useState<BuyerOrderDto[]>([]);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
+  const [orderDropdownOpen, setOrderDropdownOpen] = useState(false);
+  const categoryDropdownRef = useRef<HTMLDivElement>(null);
+  const orderDropdownRef = useRef<HTMLDivElement>(null);
   const [createAttachments, setCreateAttachments] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -159,12 +168,50 @@ export const SupportCenterPage: React.FC = () => {
     }
     if (catParam || refParam) {
       setCategory(parseCategoryParam(catParam));
-      if (refParam) setPaymentReference(refParam);
+      if (refParam) {
+        setSelectedOrderId('__manual__');
+        setPaymentReference(refParam);
+      }
       setShowCreate(true);
       setSelectedId(null);
       setSearchParams({}, { replace: true });
     }
   }, [searchParams, setSearchParams]);
+
+  // Load customer's recent orders for the optional Related Order dropdown
+  useEffect(() => {
+    if (!showCreate) return;
+    let active = true;
+    setLoadingOrders(true);
+    ordersApi
+      .getMyOrders({ page: 1, size: 20 })
+      .then((res) => {
+        if (active) setMyOrders(res?.orders?.items ?? []);
+      })
+      .catch(() => {
+        // Non-blocking: customer can still submit without selecting an order
+      })
+      .finally(() => {
+        if (active) setLoadingOrders(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [showCreate]);
+
+  useEffect(() => {
+    if (!orderDropdownOpen && !categoryDropdownOpen) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (orderDropdownRef.current && !orderDropdownRef.current.contains(event.target as Node)) {
+        setOrderDropdownOpen(false);
+      }
+      if (categoryDropdownRef.current && !categoryDropdownRef.current.contains(event.target as Node)) {
+        setCategoryDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [orderDropdownOpen, categoryDropdownOpen]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -245,11 +292,21 @@ export const SupportCenterPage: React.FC = () => {
 
     setSubmitting(true);
     try {
+      const selectedOrder =
+        selectedOrderId && selectedOrderId !== '__manual__'
+          ? myOrders.find((o) => o.orderId === selectedOrderId)
+          : undefined;
+      const effectiveRef =
+        selectedOrder?.paymentReference?.trim() ||
+        (selectedOrderId === '__manual__' ? paymentReference.trim() : '') ||
+        null;
+
       const created = await supportApi.create({
         category,
         subject: subject.trim(),
         description: description.trim(),
-        paymentReference: paymentReference.trim() || null,
+        relatedEscrowId: selectedOrder?.orderId ?? null,
+        paymentReference: effectiveRef,
         attachmentUrl: serializeAttachmentUrls(createAttachments),
       });
 
@@ -257,6 +314,7 @@ export const SupportCenterPage: React.FC = () => {
       showToast(`Request ${created.code} created.`, 'success');
       setSubject('');
       setDescription('');
+      setSelectedOrderId('');
       setPaymentReference('');
       setCreateAttachments([]);
       setShowCreate(false);
@@ -455,32 +513,192 @@ export const SupportCenterPage: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
+                <div ref={categoryDropdownRef} className="relative">
                   <label className="block text-xs font-medium text-white/70 mb-1.5">Category</label>
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(Number(e.target.value) as SupportRequestCategory)}
-                    className="w-full rounded-xl bg-white/5 border border-white/10 px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF5A36]"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCategoryDropdownOpen((open) => !open);
+                      setOrderDropdownOpen(false);
+                    }}
+                    className={`w-full rounded-xl bg-white/5 border px-3 py-2.5 text-sm text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                      categoryDropdownOpen
+                        ? 'border-[#FF5A36] bg-white/[0.08]'
+                        : 'border-white/10 hover:border-white/20'
+                    }`}
                   >
-                    {CATEGORY_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value} className="bg-[#0D1117]">
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+                    <span className="truncate text-white">
+                      {CATEGORY_OPTIONS.find((opt) => opt.value === category)?.label ?? 'Select category'}
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-white/50 shrink-0 transition-transform ${
+                        categoryDropdownOpen ? 'rotate-180 text-[#FF5A36]' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {categoryDropdownOpen && (
+                    <div className="absolute right-0 left-0 mt-1.5 z-30 rounded-xl bg-[#121721] border border-white/15 shadow-2xl overflow-hidden">
+                      <div className="max-h-64 overflow-y-auto divide-y divide-white/[0.06]">
+                        {CATEGORY_OPTIONS.map((opt) => {
+                          const isSelected = opt.value === category;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => {
+                                setCategory(opt.value);
+                                setCategoryDropdownOpen(false);
+                              }}
+                              className={`w-full px-3.5 py-2.5 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#FF5A36]/15 text-white font-medium'
+                                  : 'text-white/80 hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="truncate">{opt.label}</span>
+                              {isSelected && <Check className="w-3.5 h-3.5 text-[#FF5A36] shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                <div>
+                <div ref={orderDropdownRef} className="relative">
                   <label className="block text-xs font-medium text-white/70 mb-1.5">
-                    Transfer Reference (optional)
+                    Related Order (optional)
                   </label>
-                  <input
-                    type="text"
-                    value={paymentReference}
-                    onChange={(e) => setPaymentReference(e.target.value)}
-                    placeholder="e.g. TS1234ABCD"
-                    className="w-full rounded-xl bg-white/5 border border-white/10 px-3 py-2.5 text-sm text-white placeholder-white/30 focus:outline-none focus:border-[#FF5A36]"
-                  />
+                  {(() => {
+                    const selectedOrder =
+                      selectedOrderId && selectedOrderId !== '__manual__'
+                        ? myOrders.find((o) => o.orderId === selectedOrderId)
+                        : undefined;
+                    const triggerLabel = loadingOrders
+                      ? 'Loading orders...'
+                      : selectedOrderId === '__manual__'
+                      ? 'Manual transfer reference'
+                      : selectedOrder
+                      ? `${selectedOrder.tickets?.[0]?.ticketCode || selectedOrder.ticketCode || selectedOrder.paymentReference || selectedOrder.orderCode} · ${selectedOrder.eventName}`
+                      : 'None (general inquiry)';
+
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setOrderDropdownOpen((open) => !open)}
+                          className={`w-full rounded-xl bg-white/5 border px-3 py-2.5 text-sm text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                            orderDropdownOpen
+                              ? 'border-[#FF5A36] bg-white/[0.08]'
+                              : 'border-white/10 hover:border-white/20'
+                          }`}
+                        >
+                          <span className={`truncate ${selectedOrder || selectedOrderId === '__manual__' ? 'text-white' : 'text-white/60'}`}>
+                            {triggerLabel}
+                          </span>
+                          <ChevronDown
+                            className={`w-4 h-4 text-white/50 shrink-0 transition-transform ${
+                              orderDropdownOpen ? 'rotate-180 text-[#FF5A36]' : ''
+                            }`}
+                          />
+                        </button>
+
+                        {orderDropdownOpen && (
+                          <div className="absolute right-0 left-0 mt-1.5 z-30 rounded-xl bg-[#121721] border border-white/15 shadow-2xl overflow-hidden">
+                            <div className="max-h-64 overflow-y-auto divide-y divide-white/[0.06]">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedOrderId('');
+                                  setPaymentReference('');
+                                  setOrderDropdownOpen(false);
+                                }}
+                                className={`w-full px-3.5 py-2.5 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                  selectedOrderId === ''
+                                    ? 'bg-[#FF5A36]/15 text-white font-medium'
+                                    : 'text-white/75 hover:bg-white/[0.06]'
+                                }`}
+                              >
+                                <span>None (general inquiry)</span>
+                                {selectedOrderId === '' && <Check className="w-3.5 h-3.5 text-[#FF5A36] shrink-0" />}
+                              </button>
+
+                              {myOrders.map((ord) => {
+                                const codeLabel =
+                                  ord.tickets?.[0]?.ticketCode ||
+                                  ord.ticketCode ||
+                                  ord.paymentReference ||
+                                  ord.orderCode;
+                                const zoneLabel = ord.seatZone || ord.tierName;
+                                const isSelected = selectedOrderId === ord.orderId;
+
+                                return (
+                                  <button
+                                    key={ord.orderId}
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedOrderId(ord.orderId);
+                                      setPaymentReference(ord.paymentReference ?? '');
+                                      setOrderDropdownOpen(false);
+                                    }}
+                                    className={`w-full px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
+                                      isSelected
+                                        ? 'bg-[#FF5A36]/15'
+                                        : 'hover:bg-white/[0.06]'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-mono text-xs font-semibold text-white truncate">
+                                        {codeLabel}
+                                      </span>
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-white/10 text-white/75">
+                                          {ord.status}
+                                        </span>
+                                        {isSelected && <Check className="w-3.5 h-3.5 text-[#FF5A36]" />}
+                                      </div>
+                                    </div>
+                                    <div className="text-[11px] text-white/55 truncate mt-0.5">
+                                      {ord.eventName}
+                                      {zoneLabel ? ` · ${zoneLabel}` : ''}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedOrderId('__manual__');
+                                  setOrderDropdownOpen(false);
+                                }}
+                                className={`w-full px-3.5 py-2.5 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                  selectedOrderId === '__manual__'
+                                    ? 'bg-[#FF5A36]/15 text-white font-medium'
+                                    : 'text-white/75 hover:bg-white/[0.06]'
+                                }`}
+                              >
+                                <span>Enter transfer reference manually...</span>
+                                {selectedOrderId === '__manual__' && (
+                                  <Check className="w-3.5 h-3.5 text-[#FF5A36] shrink-0" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                  {selectedOrderId === '__manual__' && (
+                    <input
+                      type="text"
+                      value={paymentReference}
+                      onChange={(e) => setPaymentReference(e.target.value)}
+                      placeholder="e.g. TS1234ABCD"
+                      className="mt-2 w-full rounded-xl bg-white/5 border border-white/10 px-3 py-2 text-sm text-white placeholder-white/30 focus:outline-none focus:border-[#FF5A36]"
+                    />
+                  )}
                 </div>
               </div>
 
@@ -585,17 +803,6 @@ export const SupportCenterPage: React.FC = () => {
 
                 {/* Customer Actions */}
                 <div className="flex items-center gap-2 flex-wrap">
-                  {detail.canApproveDisputeConversion && (
-                      <button
-                        type="button"
-                        disabled={actionLoading}
-                        onClick={() => void handleCustomerAction('ConfirmDisputeConvert')}
-                        className="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-200 text-xs font-medium cursor-pointer"
-                      >
-                        Approve Dispute Conversion
-                      </button>
-                    )}
-
                   {canReply && (
                     <button
                       type="button"
