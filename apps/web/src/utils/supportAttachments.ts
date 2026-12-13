@@ -70,14 +70,10 @@ export function getUnreadSupportRequests(items: SupportRequestSummaryDto[]): Sup
   const seen = readSeenMap();
   return items.filter((item) => {
     if (item.status === SupportRequestStatus.Closed) return false;
-    const hasStaffActivity =
-      Boolean(item.assignedStaffId) ||
-      item.status === SupportRequestStatus.InProgress ||
-      item.status === SupportRequestStatus.WaitingForUser ||
-      item.status === SupportRequestStatus.Resolved;
-    if (!hasStaffActivity) return false;
+    const publicStaffActivityAt = item.lastPublicStaffActivityAt;
+    if (!publicStaffActivityAt) return false;
     const seenAt = seen[item.id];
     if (!seenAt) return true;
-    return new Date(item.updatedAt).getTime() > new Date(seenAt).getTime();
+    return new Date(publicStaffActivityAt).getTime() > new Date(seenAt).getTime();
   });
 }

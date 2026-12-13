@@ -29,6 +29,7 @@ import {
   extractClipboardImages,
   markSupportRequestSeen,
 } from '../utils/supportAttachments';
+import { useSupportSignalR } from '../hooks/useSupportSignalR';
 
 const CATEGORY_OPTIONS: { value: SupportRequestCategory; label: string; key: string }[] = [
   { value: SupportRequestCategory.PaymentNotReflected, label: 'Payment not reflected', key: 'PaymentNotReflected' },
@@ -42,8 +43,7 @@ const CATEGORY_OPTIONS: { value: SupportRequestCategory; label: string; key: str
 const STATUS_META: Record<SupportRequestStatus, { label: string; className: string }> = {
   [SupportRequestStatus.Open]: { label: 'Open', className: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
   [SupportRequestStatus.InProgress]: { label: 'In Progress', className: 'bg-amber-500/15 text-amber-300 border-amber-500/30' },
-  [SupportRequestStatus.WaitingForUser]: { label: 'Waiting for you', className: 'bg-purple-500/15 text-purple-300 border-purple-500/30' },
-  [SupportRequestStatus.EscalatedToAdmin]: { label: 'Escalated', className: 'bg-orange-500/15 text-orange-300 border-orange-500/30' },
+  [SupportRequestStatus.EscalatedToAdmin]: { label: 'In Progress', className: 'bg-amber-500/15 text-amber-300 border-amber-500/30' },
   [SupportRequestStatus.Resolved]: { label: 'Resolved', className: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
   [SupportRequestStatus.Closed]: { label: 'Closed', className: 'bg-white/10 text-white/60 border-white/15' },
 };
@@ -96,7 +96,7 @@ export const SupportCenterPage: React.FC = () => {
   const [actionLoading, setActionLoading] = useState(false);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
 
-  const lastMessageAtRef = useRef<string | undefined>(undefined);
+  const lastMessageCursorRef = useRef<{ createdAt: string; id: string } | undefined>(undefined);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const loadList = useCallback(async () => {
@@ -113,8 +113,8 @@ export const SupportCenterPage: React.FC = () => {
   const loadDetail = useCallback(async (id: string, incremental = false) => {
     if (!incremental) setLoadingDetail(true);
     try {
-      const after = incremental ? lastMessageAtRef.current : undefined;
-      const incoming = await supportApi.getDetail(id, after);
+      const cursor = incremental ? lastMessageCursorRef.current : undefined;
+      const incoming = await supportApi.getDetail(id, cursor?.createdAt, cursor?.id);
       if (incoming) {
         markSupportRequestSeen(incoming.id, incoming.updatedAt);
         setDetail((prev) => {
@@ -125,12 +125,14 @@ export const SupportCenterPage: React.FC = () => {
             return { ...incoming, messages: prev.messages };
           }
           const existingIds = new Set(prev.messages.map((m) => m.id));
-          const merged = [...prev.messages, ...incoming.messages.filter((m) => !existingIds.has(m.id))];
+          const merged = [...prev.messages, ...incoming.messages.filter((m) => !existingIds.has(m.id))]
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
           return { ...incoming, messages: merged };
         });
         const allMsgs = incoming.messages;
         if (allMsgs.length > 0) {
-          lastMessageAtRef.current = allMsgs[allMsgs.length - 1].createdAt;
+          const last = allMsgs[allMsgs.length - 1];
+          lastMessageCursorRef.current = { createdAt: last.createdAt, id: last.id };
         }
       }
     } catch {
@@ -167,27 +169,37 @@ export const SupportCenterPage: React.FC = () => {
   useEffect(() => {
     if (!selectedId) {
       setDetail(null);
-      lastMessageAtRef.current = undefined;
+      lastMessageCursorRef.current = undefined;
       return;
     }
-    lastMessageAtRef.current = undefined;
+    lastMessageCursorRef.current = undefined;
     void loadDetail(selectedId, false);
   }, [selectedId, loadDetail]);
 
-  // 10s incremental polling, paused when tab hidden or ticket is Resolved/Closed
+  // Realtime SignalR subscription (/hubs/support) with per-request coalescing & catch-up
+  useSupportSignalR({
+    enabled: true,
+    onBatch: (batch) => {
+      void loadList();
+      if (!selectedId) return;
+      const target = batch.items.find((x) => x.requestId === selectedId.toLowerCase());
+      if (target) {
+        void loadDetail(selectedId, !target.requiresFullRefresh);
+      } else if (batch.hasWildcard) {
+        void loadDetail(selectedId, false);
+      }
+    },
+    onCatchUp: () => {
+      void loadList();
+      if (selectedId) {
+        void loadDetail(selectedId, false);
+      }
+    },
+  });
+
   useEffect(() => {
-    if (!selectedId || !detail) return;
-    if (detail.status === SupportRequestStatus.Resolved || detail.status === SupportRequestStatus.Closed) {
-      return;
-    }
-
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
-      void loadDetail(selectedId, true);
-    }, 10_000);
-
-    return () => window.clearInterval(timer);
-  }, [selectedId, detail?.status, loadDetail]);
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [detail?.messages.length, detail?.status]);
 
   const uploadFiles = async (files: File[], target: 'create' | 'reply') => {
     const current = target === 'create' ? createAttachments : replyAttachments;
@@ -568,16 +580,12 @@ export const SupportCenterPage: React.FC = () => {
                   <h2 className="text-base font-semibold text-white mt-1 truncate">{detail.subject}</h2>
                   <div className="text-xs text-white/45 mt-0.5">
                     {CATEGORY_OPTIONS.find((c) => c.value === detail.category)?.label}
-                    {detail.assignedStaffName ? ` · Assigned to ${detail.assignedStaffName}` : ''}
                   </div>
                 </div>
 
                 {/* Customer Actions */}
                 <div className="flex items-center gap-2 flex-wrap">
-                  {detail.relatedEscrowId &&
-                    !detail.relatedDisputeId &&
-                    !detail.buyerConfirmedDisputeConvert &&
-                    canReply && (
+                  {detail.canApproveDisputeConversion && (
                       <button
                         type="button"
                         disabled={actionLoading}
@@ -585,30 +593,6 @@ export const SupportCenterPage: React.FC = () => {
                         className="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-200 text-xs font-medium cursor-pointer"
                       >
                         Approve Dispute Conversion
-                      </button>
-                    )}
-
-                  {detail.status === SupportRequestStatus.Resolved && (
-                    <button
-                      type="button"
-                      disabled={actionLoading}
-                      onClick={() => void handleCustomerAction('ConfirmClosed')}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-200 text-xs font-medium flex items-center gap-1 cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Confirm Closed
-                    </button>
-                  )}
-
-                  {(detail.status === SupportRequestStatus.Resolved ||
-                    detail.status === SupportRequestStatus.Closed) &&
-                    detail.reopenCount < 2 && (
-                      <button
-                        type="button"
-                        disabled={actionLoading}
-                        onClick={() => void handleCustomerAction('Reopen')}
-                        className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-medium flex items-center gap-1 cursor-pointer"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" /> Reopen
                       </button>
                     )}
 
@@ -652,14 +636,13 @@ export const SupportCenterPage: React.FC = () => {
                   </div>
                 )}
 
-                {detail.messages.map((msg) => {
-                  if (msg.senderRole === 'System') {
-                    return (
-                      <div key={msg.id} className="text-center text-[11px] text-white/40 py-1">
-                        {msg.content} · {formatDateTime(msg.createdAt)}
-                      </div>
-                    );
-                  }
+                <div className="text-center text-[11px] text-white/40 py-1">
+                  Request received · {formatDateTime(detail.createdAt)}
+                </div>
+
+                {detail.messages
+                  .filter((msg) => !msg.isInternal && msg.senderRole !== 'System')
+                  .map((msg) => {
                   const isMine = msg.senderRole === 'Customer';
                   const images = parseAttachmentUrls(msg.attachmentUrl);
                   const showText = !(images.length > 0 && msg.content.trim() === IMAGE_ONLY_PLACEHOLDER);
@@ -667,7 +650,7 @@ export const SupportCenterPage: React.FC = () => {
                   return (
                     <div key={msg.id} className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
                       <div className="text-[11px] text-white/45 mb-1 px-1">
-                        {msg.senderName} · {formatDateTime(msg.createdAt)}
+                        {isMine ? msg.senderName : 'Support'} · {formatDateTime(msg.createdAt)}
                       </div>
                       <div
                         className={`max-w-[82%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap break-words ${
@@ -696,6 +679,68 @@ export const SupportCenterPage: React.FC = () => {
                 })}
                 <div ref={messagesEndRef} />
               </div>
+
+              {/* Resolution Confirmation / Closed Footer */}
+              {detail.status === SupportRequestStatus.Resolved && (() => {
+                const summaryText = detail.resolutionSummary?.trim();
+                const alreadyShownInChat = Boolean(
+                  summaryText &&
+                    detail.messages.some(
+                      (m) => !m.isInternal && m.senderRole !== 'System' && m.content.trim() === summaryText
+                    )
+                );
+                return (
+                  <div className="px-5 py-3.5 border-t border-white/10 bg-white/[0.03] space-y-2.5">
+                    {summaryText && !alreadyShownInChat && (
+                      <div className="text-sm text-white/90 whitespace-pre-wrap break-words">{summaryText}</div>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="text-xs text-white/70">
+                        Marked as resolved.
+                        {detail.autoCloseAt ? ` Closes automatically on ${formatDateTime(detail.autoCloseAt)} if no action is taken.` : ''}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={actionLoading}
+                          onClick={() => void handleCustomerAction('ConfirmClosed')}
+                          className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Confirm Resolved
+                        </button>
+                        {(detail.canReopen ?? detail.reopenCount < 2) && (
+                          <button
+                            type="button"
+                            disabled={actionLoading}
+                            onClick={() => void handleCustomerAction('Reopen')}
+                            className="px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" /> Still Need Help
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {detail.status === SupportRequestStatus.Closed && (
+                <div className="px-5 py-3.5 border-t border-white/10 bg-white/[0.02] flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs text-white/50">
+                    Request closed{detail.closedAt ? ` · ${formatDateTime(detail.closedAt)}` : ''}.
+                  </div>
+                  {detail.canReopen && (
+                    <button
+                      type="button"
+                      disabled={actionLoading}
+                      onClick={() => void handleCustomerAction('Reopen')}
+                      className="px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> Reopen
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Reply Bar with Multi-Image Paste */}
               {canReply && (

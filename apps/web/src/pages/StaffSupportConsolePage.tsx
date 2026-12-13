@@ -40,6 +40,7 @@ import {
   serializeAttachmentUrls,
   extractClipboardImages,
 } from '../utils/supportAttachments';
+import { useSupportSignalR } from '../hooks/useSupportSignalR';
 
 const CATEGORY_LABELS: Record<SupportRequestCategory, string> = {
   [SupportRequestCategory.PaymentNotReflected]: 'Payment not reflected',
@@ -53,8 +54,7 @@ const CATEGORY_LABELS: Record<SupportRequestCategory, string> = {
 const STATUS_META: Record<SupportRequestStatus, { label: string; className: string }> = {
   [SupportRequestStatus.Open]: { label: 'Open', className: 'bg-sky-50 text-sky-700 border-sky-200' },
   [SupportRequestStatus.InProgress]: { label: 'In Progress', className: 'bg-amber-50 text-amber-700 border-amber-200' },
-  [SupportRequestStatus.WaitingForUser]: { label: 'Waiting User', className: 'bg-purple-50 text-purple-700 border-purple-200' },
-  [SupportRequestStatus.EscalatedToAdmin]: { label: 'Escalated', className: 'bg-orange-50 text-orange-700 border-orange-200' },
+  [SupportRequestStatus.EscalatedToAdmin]: { label: 'Pending Admin', className: 'bg-orange-50 text-orange-700 border-orange-200' },
   [SupportRequestStatus.Resolved]: { label: 'Resolved', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   [SupportRequestStatus.Closed]: { label: 'Closed', className: 'bg-slate-100 text-slate-600 border-slate-200' },
 };
@@ -100,7 +100,10 @@ export const StaffSupportConsolePage: React.FC = () => {
   const isAdmin = isAdminRole(user?.role);
 
   const [queue, setQueue] = useState<SupportRequestSummaryDto[]>([]);
-  const [statusFilter, setStatusFilter] = useState<SupportRequestStatus | ''>('');
+  const [statusFilter, setStatusFilter] = useState<SupportRequestStatus | ''>(() =>
+    isAdmin ? SupportRequestStatus.EscalatedToAdmin : ''
+  );
+  const hasInitializedAdminFilterRef = useRef(isAdmin);
   const [categoryFilter, setCategoryFilter] = useState<SupportRequestCategory | ''>('');
   const [search, setSearch] = useState('');
   const [loadingQueue, setLoadingQueue] = useState(true);
@@ -122,8 +125,11 @@ export const StaffSupportConsolePage: React.FC = () => {
   const [inspectTicketCode, setInspectTicketCode] = useState<string | null>(null);
   const organizerApiBase = getMockOrganizerApiBase();
 
-  // Modals (Unlock, Convert, Escalate, Resolve)
-  const [activeModal, setActiveModal] = useState<null | 'unlock' | 'convert' | 'escalate' | 'resolve'>(null);
+  // Modals (EmailList, SendTicketEmail, Unlock, Convert, Release, Escalate, Return, Resolve)
+  const [activeModal, setActiveModal] = useState<
+    null | 'emailList' | 'sendTicketEmail' | 'unlock' | 'convert' | 'release' | 'escalate' | 'return' | 'resolve'
+  >(null);
+  const [selectedEmailRecordId, setSelectedEmailRecordId] = useState('');
   const [selectedUnlockVerificationId, setSelectedUnlockVerificationId] = useState('');
   const [modalReason, setModalReason] = useState('');
   const [resolutionCode, setResolutionCode] = useState<SupportResolutionCode>(
@@ -131,7 +137,7 @@ export const StaffSupportConsolePage: React.FC = () => {
   );
   const [actionBusy, setActionBusy] = useState(false);
 
-  const lastMsgAtRef = useRef<string | undefined>(undefined);
+  const lastMsgCursorRef = useRef<{ createdAt: string; id: string } | undefined>(undefined);
 
   const loadQueue = useCallback(async () => {
     try {
@@ -152,8 +158,8 @@ export const StaffSupportConsolePage: React.FC = () => {
     async (id: string, incremental = false) => {
       if (!incremental) setLoadingDetail(true);
       try {
-        const after = incremental ? lastMsgAtRef.current : undefined;
-        const incoming = await supportApi.getStaffDetail(id, after);
+        const cursor = incremental ? lastMsgCursorRef.current : undefined;
+        const incoming = await supportApi.getStaffDetail(id, cursor?.createdAt, cursor?.id);
         if (incoming) {
           setDetail((prev) => {
             if (!incremental || !prev || prev.request.id !== incoming.request.id) {
@@ -163,7 +169,7 @@ export const StaffSupportConsolePage: React.FC = () => {
             const merged = [
               ...prev.request.messages,
               ...incoming.request.messages.filter((m) => !existingIds.has(m.id)),
-            ];
+            ].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
             return {
               ...incoming,
               request: { ...incoming.request, messages: merged },
@@ -171,7 +177,8 @@ export const StaffSupportConsolePage: React.FC = () => {
           });
           const msgs = incoming.request.messages;
           if (msgs.length > 0) {
-            lastMsgAtRef.current = msgs[msgs.length - 1].createdAt;
+            const last = msgs[msgs.length - 1];
+            lastMsgCursorRef.current = { createdAt: last.createdAt, id: last.id };
           }
         }
       } catch {
@@ -184,34 +191,49 @@ export const StaffSupportConsolePage: React.FC = () => {
   );
 
   useEffect(() => {
+    if (isAdmin && !hasInitializedAdminFilterRef.current) {
+      hasInitializedAdminFilterRef.current = true;
+      setStatusFilter(SupportRequestStatus.EscalatedToAdmin);
+    }
+  }, [isAdmin]);
+
+  useEffect(() => {
     void loadQueue();
   }, [loadQueue]);
 
   useEffect(() => {
     if (!selectedId) {
       setDetail(null);
-      lastMsgAtRef.current = undefined;
+      lastMsgCursorRef.current = undefined;
       return;
     }
     setRevealContact(false);
     setContextTab('overview');
     setReplyAttachments([]);
-    lastMsgAtRef.current = undefined;
+    lastMsgCursorRef.current = undefined;
     void loadDetail(selectedId, false);
   }, [selectedId, loadDetail]);
 
-  // 10s incremental polling when visible
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
-      if (!selectedId) {
-        void loadQueue();
-      } else if (detail && detail.request.status !== SupportRequestStatus.Closed) {
-        void loadDetail(selectedId, true);
+  // Realtime SignalR subscription (/hubs/support) with per-request coalescing & catch-up
+  useSupportSignalR({
+    enabled: true,
+    onBatch: (batch) => {
+      void loadQueue();
+      if (!selectedId) return;
+      const target = batch.items.find((x) => x.requestId === selectedId.toLowerCase());
+      if (target) {
+        void loadDetail(selectedId, !target.requiresFullRefresh);
+      } else if (batch.hasWildcard) {
+        void loadDetail(selectedId, false);
       }
-    }, 10_000);
-    return () => window.clearInterval(timer);
-  }, [selectedId, detail?.request.status, loadQueue, loadDetail]);
+    },
+    onCatchUp: () => {
+      void loadQueue();
+      if (selectedId) {
+        void loadDetail(selectedId, false);
+      }
+    },
+  });
 
   const uploadStaffImages = async (files: File[]) => {
     const remaining = MAX_SUPPORT_IMAGES - replyAttachments.length;
@@ -263,7 +285,7 @@ export const StaffSupportConsolePage: React.FC = () => {
   };
 
   const runStatusAction = async (
-    action: 'Claim' | 'Release' | 'WaitForUser' | 'Escalate' | 'Return' | 'Resolve',
+    action: 'Claim' | 'Release' | 'Escalate' | 'ReturnFromEscalation' | 'Resolve',
     reason?: string,
     resCode?: SupportResolutionCode
   ) => {
@@ -287,11 +309,20 @@ export const StaffSupportConsolePage: React.FC = () => {
     }
   };
 
-  const handleResendEmail = async (emailRecordId?: string) => {
-    if (!selectedId) return;
+  const openEmailListModal = () => {
+    const resendable = (detail?.context.recentEmails ?? []).filter((e) => e.canResend);
+    setSelectedEmailRecordId(resendable.length === 1 ? resendable[0].id : '');
+    setActiveModal('emailList');
+  };
+
+  const handleResendEmailRecord = async (emailRecordId: string) => {
+    if (!selectedId || !emailRecordId) return;
     setActionBusy(true);
     try {
-      const res = await supportApi.resendEmail(selectedId, emailRecordId);
+      const res = await supportApi.resendEmail(selectedId, {
+        mode: 'ResendRecord',
+        emailRecordId,
+      });
       if (res?.delivered) {
         showToast(`Email delivered to ${res.targetEmail}.`, 'success');
       } else {
@@ -300,6 +331,8 @@ export const StaffSupportConsolePage: React.FC = () => {
           'error'
         );
       }
+      setActiveModal(null);
+      setSelectedEmailRecordId('');
       await loadDetail(selectedId, false);
     } catch (err: any) {
       showToast(err?.message || 'Resend failed.', 'error');
@@ -308,13 +341,38 @@ export const StaffSupportConsolePage: React.FC = () => {
     }
   };
 
+  const handleSendIssuedTicketEmail = async () => {
+    const target = detail?.context.eligibility.issuedTicketEmailTarget;
+    if (!selectedId || !target) return;
+    setActionBusy(true);
+    try {
+      const res = await supportApi.resendEmail(selectedId, {
+        mode: 'SendIssuedTicket',
+        escrowId: target.escrowId,
+      });
+      if (res?.delivered) {
+        showToast(`Ticket email delivered to ${res.targetEmail}.`, 'success');
+      } else {
+        showToast(
+          `SMTP delivery failed — queued for automatic retry${res?.errorMessage ? `: ${res.errorMessage}` : '.'}`,
+          'error'
+        );
+      }
+      setActiveModal(null);
+      await loadDetail(selectedId, false);
+    } catch (err: any) {
+      showToast(err?.message || 'Send ticket email failed.', 'error');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   const openUnlockModal = (explicitVerificationId?: string) => {
     const active = detail?.context.activeVerifications ?? [];
+    const unlockable = active.filter((v) => v.canUnlock);
     const defaultId =
       explicitVerificationId ??
-      (active.length === 1 ? active[0].verificationId : '') ??
-      detail?.request.relatedVerificationId ??
-      '';
+      (unlockable.length === 1 ? unlockable[0].verificationId : '');
     setSelectedUnlockVerificationId(defaultId);
     setModalReason('');
     setActiveModal('unlock');
@@ -322,16 +380,15 @@ export const StaffSupportConsolePage: React.FC = () => {
 
   const handleUnlockTicket = async () => {
     if (!selectedId || !modalReason.trim()) return;
-    const active = detail?.context.activeVerifications ?? [];
-    const targetVerif = selectedUnlockVerificationId || (active.length === 0 ? detail?.request.relatedVerificationId : '');
-    if (active.length > 0 && !targetVerif) {
+    const targetVerif = selectedUnlockVerificationId;
+    if (!targetVerif) {
       showToast('Please select the exact ticket lock to unlock.', 'error');
       return;
     }
     setActionBusy(true);
     try {
       const msg = await supportApi.forceReleaseVerification(selectedId, {
-        verificationId: targetVerif || null,
+        verificationId: targetVerif,
         reason: modalReason.trim(),
       });
       showToast(msg || 'Ticket unlocked.', 'success');
@@ -365,6 +422,12 @@ export const StaffSupportConsolePage: React.FC = () => {
 
   const req = detail?.request;
   const ctx = detail?.context;
+  const isOwner = Boolean(
+    req?.assignedStaffId && user?.id && req.assignedStaffId.toLowerCase() === user.id.toLowerCase()
+  );
+  const canSelfApproveMoney = Boolean(
+    !req?.escalatedByStaffId || !user?.id || req.escalatedByStaffId.toLowerCase() !== user.id.toLowerCase()
+  );
 
   // ── View 1: Clean Full-Width Queue List ──
   if (!selectedId) {
@@ -544,6 +607,9 @@ export const StaffSupportConsolePage: React.FC = () => {
                   {CATEGORY_LABELS[req.category]}
                   {req.paymentReference ? ` · Ref: ${req.paymentReference}` : ''}
                   {req.assignedStaffName ? ` · Owner: ${req.assignedStaffName}` : ''}
+                  {req.status === SupportRequestStatus.Resolved && req.autoCloseAt
+                    ? ` · Auto-closes ${formatDateTime(req.autoCloseAt)}`
+                    : ''}
                 </div>
               </div>
 
@@ -559,23 +625,18 @@ export const StaffSupportConsolePage: React.FC = () => {
                   </button>
                 )}
 
-                {req.status === SupportRequestStatus.InProgress && (
+                {req.status === SupportRequestStatus.InProgress && isOwner && (
                   <>
                     <button
                       type="button"
                       disabled={actionBusy}
-                      onClick={() => void runStatusAction('Release')}
+                      onClick={() => {
+                        setModalReason('');
+                        setActiveModal('release');
+                      }}
                       className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium flex items-center gap-1 cursor-pointer"
                     >
-                      <UserMinus className="w-3.5 h-3.5" /> Release
-                    </button>
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={() => void runStatusAction('WaitForUser')}
-                      className="px-2.5 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-700 text-xs font-medium cursor-pointer"
-                    >
-                      Wait for User
+                      <UserMinus className="w-3.5 h-3.5" /> Return to Queue
                     </button>
                     <button
                       type="button"
@@ -595,14 +656,17 @@ export const StaffSupportConsolePage: React.FC = () => {
                   <button
                     type="button"
                     disabled={actionBusy}
-                    onClick={() => void runStatusAction('Return', 'Returned by Admin for follow-up')}
+                    onClick={() => {
+                      setModalReason('');
+                      setActiveModal('return');
+                    }}
                     className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium cursor-pointer"
                   >
-                    Return
+                    Return to Staff
                   </button>
                 )}
 
-                {(req.status === SupportRequestStatus.InProgress ||
+                {((req.status === SupportRequestStatus.InProgress && isOwner) ||
                   (req.status === SupportRequestStatus.EscalatedToAdmin && isAdmin)) && (
                   <button
                     type="button"
@@ -893,45 +957,81 @@ export const StaffSupportConsolePage: React.FC = () => {
                     </form>
                   </div>
 
-                  {/* Compact Quick Actions (reasons in tooltip) */}
-                  <div className="pt-3 border-t border-slate-100 space-y-2">
+                  {/* Compact Quick Actions with explicit inline disabled reasons */}
+                  <div className="pt-3 border-t border-slate-100 space-y-2.5">
                     <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Actions</h3>
 
-                    <button
-                      type="button"
-                      disabled={!ctx.eligibility.canResendEmail || actionBusy}
-                      title={ctx.eligibility.resendEmailDisabledReason || 'Resend latest email'}
-                      onClick={() => void handleResendEmail()}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-45 text-left text-xs font-medium text-slate-800 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                      <span>Resend email ({req.emailResendCount}/3)</span>
-                    </button>
+                    <div className="space-y-1">
+                      <button
+                        type="button"
+                        disabled={!ctx.eligibility.canResendEmail || actionBusy}
+                        title={ctx.eligibility.resendEmailDisabledReason || 'Choose a linked email to resend'}
+                        onClick={openEmailListModal}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-45 text-left text-xs font-medium text-slate-800 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                        <span>Resend email ({req.emailResendCount}/3)</span>
+                      </button>
+                      {!ctx.eligibility.canResendEmail && ctx.eligibility.resendEmailDisabledReason && (
+                        <div className="text-[11px] text-slate-500 px-1">{ctx.eligibility.resendEmailDisabledReason}</div>
+                      )}
+                    </div>
 
-                    <button
-                      type="button"
-                      disabled={!ctx.eligibility.canUnlockTicket || actionBusy}
-                      title={ctx.eligibility.unlockTicketDisabledReason || 'Release stuck verification lock'}
-                      onClick={() => openUnlockModal()}
-                      className="w-full px-3 py-2 rounded-lg border border-amber-200 bg-amber-50/60 hover:bg-amber-50 disabled:opacity-45 text-left text-xs font-medium text-amber-900 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      <Unlock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                      <span>Unlock stuck ticket</span>
-                    </button>
+                    {ctx.eligibility.issuedTicketEmailTarget && (
+                      <div className="space-y-1">
+                        <button
+                          type="button"
+                          disabled={!ctx.eligibility.canSendIssuedTicketEmail || actionBusy}
+                          title={ctx.eligibility.sendIssuedTicketEmailDisabledReason || 'Send issued ticket by email'}
+                          onClick={() => setActiveModal('sendTicketEmail')}
+                          className="w-full px-3 py-2 rounded-lg border border-sky-200 bg-sky-50/60 hover:bg-sky-50 disabled:opacity-45 text-left text-xs font-medium text-sky-900 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <Mail className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                          <span>Send ticket by email ({req.emailResendCount}/3)</span>
+                        </button>
+                        {!ctx.eligibility.canSendIssuedTicketEmail &&
+                          ctx.eligibility.sendIssuedTicketEmailDisabledReason && (
+                            <div className="text-[11px] text-slate-500 px-1">
+                              {ctx.eligibility.sendIssuedTicketEmailDisabledReason}
+                            </div>
+                          )}
+                      </div>
+                    )}
 
-                    <button
-                      type="button"
-                      disabled={!ctx.eligibility.canConvertToDispute || actionBusy}
-                      title={ctx.eligibility.convertToDisputeDisabledReason || 'Convert to Dispute'}
-                      onClick={() => {
-                        setModalReason('');
-                        setActiveModal('convert');
-                      }}
-                      className="w-full px-3 py-2 rounded-lg border border-rose-200 bg-rose-50/60 hover:bg-rose-50 disabled:opacity-45 text-left text-xs font-medium text-rose-800 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                      <span>Convert to Dispute</span>
-                    </button>
+                    <div className="space-y-1">
+                      <button
+                        type="button"
+                        disabled={!ctx.eligibility.canUnlockTicket || actionBusy}
+                        title={ctx.eligibility.unlockTicketDisabledReason || 'Release stuck verification lock'}
+                        onClick={() => openUnlockModal()}
+                        className="w-full px-3 py-2 rounded-lg border border-amber-200 bg-amber-50/60 hover:bg-amber-50 disabled:opacity-45 text-left text-xs font-medium text-amber-900 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <Unlock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span>Unlock stuck ticket</span>
+                      </button>
+                      {!ctx.eligibility.canUnlockTicket && ctx.eligibility.unlockTicketDisabledReason && (
+                        <div className="text-[11px] text-slate-500 px-1">{ctx.eligibility.unlockTicketDisabledReason}</div>
+                      )}
+                    </div>
+
+                    <div className="space-y-1">
+                      <button
+                        type="button"
+                        disabled={!ctx.eligibility.canConvertToDispute || actionBusy}
+                        title={ctx.eligibility.convertToDisputeDisabledReason || 'Convert to Dispute'}
+                        onClick={() => {
+                          setModalReason('');
+                          setActiveModal('convert');
+                        }}
+                        className="w-full px-3 py-2 rounded-lg border border-rose-200 bg-rose-50/60 hover:bg-rose-50 disabled:opacity-45 text-left text-xs font-medium text-rose-800 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                        <span>Convert to Dispute</span>
+                      </button>
+                      {!ctx.eligibility.canConvertToDispute && ctx.eligibility.convertToDisputeDisabledReason && (
+                        <div className="text-[11px] text-slate-500 px-1">{ctx.eligibility.convertToDisputeDisabledReason}</div>
+                      )}
+                    </div>
                   </div>
 
                   {/* Order & Payout */}
@@ -1059,8 +1159,8 @@ export const StaffSupportConsolePage: React.FC = () => {
                               </button>
                               <button
                                 type="button"
-                                disabled={!ctx.eligibility.canUnlockTicket || actionBusy}
-                                title={ctx.eligibility.unlockTicketDisabledReason || `Unlock ${v.ticketCode}`}
+                                disabled={!v.canUnlock || actionBusy}
+                                title={v.unlockDisabledReason || `Unlock ${v.ticketCode}`}
                                 onClick={() => openUnlockModal(v.verificationId)}
                                 className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-[11px] font-semibold text-amber-900 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                               >
@@ -1072,6 +1172,9 @@ export const StaffSupportConsolePage: React.FC = () => {
                             <Clock className="w-3 h-3" /> {v.state} · {v.ageMinutes}m ago · Auto-release in{' '}
                             {v.minutesUntilAutoRelease}m
                           </div>
+                          {!v.canUnlock && v.unlockDisabledReason && (
+                            <div className="text-[11px] text-rose-600">{v.unlockDisabledReason}</div>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -1104,25 +1207,30 @@ export const StaffSupportConsolePage: React.FC = () => {
                                 {em.status}
                               </span>
                             </div>
+                            <div className="text-[11px] text-slate-500">
+                              {em.maskedRecipientEmail}
+                              {em.orderReference ? ` · Order ${em.orderReference}` : ''}
+                              {' · '}
+                              {formatDateTime(em.sentAt ?? em.createdAt)}
+                            </div>
                             <div className="text-[11px] text-slate-500 flex items-center justify-between gap-2">
                               <span>
                                 Attempts {em.attemptCount}/{em.maxAttempts}
-                                {em.sentAt ? ` · Sent ${formatDateTime(em.sentAt)}` : ''}
+                                {!em.isLinked ? ' · View only' : ''}
                               </span>
                               <button
                                 type="button"
-                                disabled={actionBusy || req.emailResendCount >= 3}
-                                title={
-                                  req.emailResendCount >= 3
-                                    ? 'Maximum 3 email resends per request reached'
-                                    : 'Resend this exact email'
-                                }
-                                onClick={() => void handleResendEmail(em.id)}
+                                disabled={actionBusy || !em.canResend}
+                                title={em.resendDisabledReason || 'Resend this exact email'}
+                                onClick={() => void handleResendEmailRecord(em.id)}
                                 className="px-2 py-0.5 rounded bg-white hover:bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed shrink-0"
                               >
                                 Resend
                               </button>
                             </div>
+                            {!em.canResend && em.resendDisabledReason && (
+                              <div className="text-[11px] text-slate-500">{em.resendDisabledReason}</div>
+                            )}
                             {em.lastError && <div className="text-rose-600 text-[11px] break-words">{em.lastError}</div>}
                           </div>
                         );
@@ -1150,11 +1258,107 @@ export const StaffSupportConsolePage: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-4">
             <h3 className="text-base font-bold text-slate-900">
+              {activeModal === 'emailList' && `Select Email to Resend (${req?.emailResendCount ?? 0}/3)`}
+              {activeModal === 'sendTicketEmail' && `Send Ticket by Email (${req?.emailResendCount ?? 0}/3)`}
               {activeModal === 'unlock' && 'Confirm Ticket Unlock'}
               {activeModal === 'convert' && 'Convert Support Request to Dispute'}
+              {activeModal === 'release' && 'Return Request to Queue'}
               {activeModal === 'escalate' && 'Escalate to Admin'}
+              {activeModal === 'return' && 'Return Request to Staff'}
               {activeModal === 'resolve' && 'Resolve Support Request'}
             </h3>
+
+            {activeModal === 'emailList' && ctx && (
+              <div className="space-y-2 max-h-72 overflow-y-auto">
+                {ctx.recentEmails.length === 0 ? (
+                  <div className="text-xs text-slate-500 py-4 text-center">No email records found.</div>
+                ) : (
+                  ctx.recentEmails.map((em) => {
+                    const selected = selectedEmailRecordId === em.id;
+                    return (
+                      <label
+                        key={em.id}
+                        className={`block rounded-lg border p-2.5 text-xs transition-colors ${
+                          !em.canResend
+                            ? 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed'
+                            : selected
+                            ? 'bg-slate-900/5 border-slate-900 cursor-pointer'
+                            : 'bg-white border-slate-200 hover:bg-slate-50 cursor-pointer'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2">
+                          <input
+                            type="radio"
+                            name="resendEmailRecord"
+                            disabled={!em.canResend}
+                            checked={selected}
+                            onChange={() => setSelectedEmailRecordId(em.id)}
+                            className="mt-0.5"
+                          />
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-slate-900 break-words">{em.subject}</span>
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 shrink-0">
+                                {em.status}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {em.maskedRecipientEmail}
+                              {em.orderReference ? ` · Order ${em.orderReference}` : ''}
+                              {' · '}
+                              {formatDateTime(em.sentAt ?? em.createdAt)}
+                            </div>
+                            {!em.canResend && em.resendDisabledReason && (
+                              <div className="text-[11px] text-slate-500">{em.resendDisabledReason}</div>
+                            )}
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+            )}
+
+            {activeModal === 'sendTicketEmail' && ctx?.eligibility.issuedTicketEmailTarget && (
+              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Ticket Code</span>
+                  <span className="font-mono font-semibold text-slate-900">
+                    {ctx.eligibility.issuedTicketEmailTarget.ticketCode}
+                  </span>
+                </div>
+                {ctx.eligibility.issuedTicketEmailTarget.paymentReference && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Order Reference</span>
+                    <span className="font-mono font-semibold text-slate-900">
+                      {ctx.eligibility.issuedTicketEmailTarget.paymentReference}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Recipient</span>
+                  <span className="font-mono text-slate-900">
+                    {ctx.eligibility.issuedTicketEmailTarget.maskedRecipientEmail}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {activeModal === 'convert' && ctx?.escrow && (
+              <div className="rounded-lg bg-rose-50/60 border border-rose-200 p-3 space-y-1 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Order Reference</span>
+                  <span className="font-mono font-semibold text-slate-900">
+                    {ctx.escrow.paymentReference || ctx.escrow.escrowId}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Event</span>
+                  <span className="font-semibold text-slate-900 truncate max-w-[220px]">{ctx.escrow.eventName}</span>
+                </div>
+              </div>
+            )}
 
             {activeModal === 'unlock' && ctx && ctx.activeVerifications.length > 0 && (
               <div>
@@ -1169,8 +1373,9 @@ export const StaffSupportConsolePage: React.FC = () => {
                   >
                     <option value="">-- Select exact ticket code to unlock --</option>
                     {ctx.activeVerifications.map((v) => (
-                      <option key={v.verificationId} value={v.verificationId}>
+                      <option key={v.verificationId} value={v.verificationId} disabled={!v.canUnlock}>
                         {v.ticketCode} · {v.state} ({v.ageMinutes}m ago)
+                        {!v.canUnlock && v.unlockDisabledReason ? ` — ${v.unlockDisabledReason}` : ''}
                       </option>
                     ))}
                   </select>
@@ -1196,7 +1401,7 @@ export const StaffSupportConsolePage: React.FC = () => {
                   {RESOLUTION_OPTIONS.filter(
                     (opt) =>
                       !opt.adminMoneyOnly ||
-                      (isAdmin && req?.status === SupportRequestStatus.EscalatedToAdmin)
+                      (isAdmin && req?.status === SupportRequestStatus.EscalatedToAdmin && canSelfApproveMoney)
                   ).map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
@@ -1206,18 +1411,34 @@ export const StaffSupportConsolePage: React.FC = () => {
               </div>
             )}
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                {activeModal === 'resolve' ? 'Resolution Summary' : 'Reason (required)'}
-              </label>
-              <textarea
-                rows={3}
-                value={modalReason}
-                onChange={(e) => setModalReason(e.target.value)}
-                placeholder="Enter audit reason..."
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-slate-400"
-              />
-            </div>
+            {activeModal !== 'emailList' && activeModal !== 'sendTicketEmail' && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {activeModal === 'resolve'
+                    ? 'Resolution Message (sent to customer)'
+                    : activeModal === 'return'
+                    ? 'Guidance for Staff (required)'
+                    : activeModal === 'release'
+                    ? 'Handoff Note (optional)'
+                    : 'Reason (required)'}
+                </label>
+                <textarea
+                  rows={3}
+                  value={modalReason}
+                  onChange={(e) => setModalReason(e.target.value)}
+                  placeholder={
+                    activeModal === 'resolve'
+                      ? 'Explain the resolution clearly for the customer...'
+                      : activeModal === 'return'
+                      ? 'Provide internal instructions for the assigned staff...'
+                      : activeModal === 'release'
+                      ? 'Short handoff note for the next staff member (optional)...'
+                      : 'Enter audit reason...'
+                  }
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-slate-400"
+                />
+              </div>
+            )}
 
             <div className="flex justify-end gap-2">
               <button
@@ -1231,13 +1452,24 @@ export const StaffSupportConsolePage: React.FC = () => {
                 type="button"
                 disabled={
                   actionBusy ||
-                  !modalReason.trim() ||
-                  (activeModal === 'unlock' && (ctx?.activeVerifications.length ?? 0) > 0 && !selectedUnlockVerificationId)
+                  (activeModal === 'emailList' && !selectedEmailRecordId) ||
+                  (activeModal === 'sendTicketEmail' && !ctx?.eligibility.issuedTicketEmailTarget) ||
+                  (activeModal !== 'release' &&
+                    activeModal !== 'emailList' &&
+                    activeModal !== 'sendTicketEmail' &&
+                    !modalReason.trim()) ||
+                  (activeModal === 'unlock' && !selectedUnlockVerificationId)
                 }
                 onClick={() => {
-                  if (activeModal === 'unlock') void handleUnlockTicket();
+                  if (activeModal === 'emailList') void handleResendEmailRecord(selectedEmailRecordId);
+                  else if (activeModal === 'sendTicketEmail') void handleSendIssuedTicketEmail();
+                  else if (activeModal === 'unlock') void handleUnlockTicket();
                   else if (activeModal === 'convert') void handleConvertToDispute();
+                  else if (activeModal === 'release')
+                    void runStatusAction('Release', modalReason.trim() || 'Returned to queue');
                   else if (activeModal === 'escalate') void runStatusAction('Escalate', modalReason.trim());
+                  else if (activeModal === 'return')
+                    void runStatusAction('ReturnFromEscalation', modalReason.trim());
                   else if (activeModal === 'resolve')
                     void runStatusAction('Resolve', modalReason.trim(), resolutionCode);
                 }}

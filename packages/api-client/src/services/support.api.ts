@@ -42,9 +42,12 @@ export const supportApi = {
     });
   },
 
-  getDetail: async (id: string, after?: string): Promise<SupportRequestDetailDto> => {
-    const qs = after ? `?after=${encodeURIComponent(after)}` : '';
-    return httpClient<SupportRequestDetailDto>(`/support-requests/${id}${qs}`, {
+  getDetail: async (id: string, after?: string, afterId?: string): Promise<SupportRequestDetailDto> => {
+    const qs = new URLSearchParams();
+    if (after) qs.append('after', after);
+    if (afterId) qs.append('afterId', afterId);
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return httpClient<SupportRequestDetailDto>(`/support-requests/${id}${query}`, {
       method: 'GET',
     });
   },
@@ -91,9 +94,12 @@ export const supportApi = {
     });
   },
 
-  getStaffDetail: async (id: string, after?: string): Promise<StaffSupportDetailDto> => {
-    const qs = after ? `?after=${encodeURIComponent(after)}` : '';
-    return httpClient<StaffSupportDetailDto>(`/staff/support-requests/${id}${qs}`, {
+  getStaffDetail: async (id: string, after?: string, afterId?: string): Promise<StaffSupportDetailDto> => {
+    const qs = new URLSearchParams();
+    if (after) qs.append('after', after);
+    if (afterId) qs.append('afterId', afterId);
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return httpClient<StaffSupportDetailDto>(`/staff/support-requests/${id}${query}`, {
       method: 'GET',
     });
   },
@@ -111,7 +117,7 @@ export const supportApi = {
   updateStaffStatus: async (
     id: string,
     payload: {
-      action: 'Claim' | 'Release' | 'WaitForUser' | 'Escalate' | 'Return' | 'Resolve';
+      action: 'Claim' | 'Release' | 'Escalate' | 'ReturnFromEscalation' | 'Resolve';
       reason?: string;
       resolutionCode?: SupportResolutionCode;
     }
@@ -122,10 +128,21 @@ export const supportApi = {
     });
   },
 
-  resendEmail: async (id: string, emailRecordId?: string): Promise<ResendSupportEmailResponse> => {
+  resendEmail: async (
+    id: string,
+    payload: {
+      mode: 'ResendRecord' | 'SendIssuedTicket';
+      emailRecordId?: string | null;
+      escrowId?: string | null;
+    }
+  ): Promise<ResendSupportEmailResponse> => {
     return httpClient<ResendSupportEmailResponse>(`/staff/support-requests/${id}/actions/resend-email`, {
       method: 'POST',
-      body: JSON.stringify({ emailRecordId: emailRecordId ?? null }),
+      body: JSON.stringify({
+        mode: payload.mode,
+        emailRecordId: payload.emailRecordId ?? null,
+        escrowId: payload.escrowId ?? null,
+      }),
     });
   },
 

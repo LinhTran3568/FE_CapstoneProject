@@ -461,6 +461,7 @@ export interface MockTicketDto {
   status: string;
   createdAt: string;
   updatedAt: string;
+  lastPublicStaffActivityAt?: string | null;
 }
 
 export interface MockTicketsListResponse {
@@ -798,7 +799,6 @@ export enum SupportRequestCategory {
 export enum SupportRequestStatus {
   Open = 0,
   InProgress = 1,
-  WaitingForUser = 2,
   EscalatedToAdmin = 3,
   Resolved = 4,
   Closed = 5,
@@ -848,6 +848,7 @@ export interface SupportRequestSummaryDto {
   reopenCount: number;
   createdAt: string;
   updatedAt: string;
+  lastPublicStaffActivityAt?: string | null;
 }
 
 export interface SupportRequestDetailDto {
@@ -876,9 +877,12 @@ export interface SupportRequestDetailDto {
   closedReason?: string | null;
   resolvedAt?: string | null;
   closedAt?: string | null;
+  autoCloseAt?: string | null;
+  canReopen?: boolean;
   emailResendCount: number;
   reopenCount: number;
   buyerConfirmedDisputeConvert: boolean;
+  canApproveDisputeConversion?: boolean;
   createdAt: string;
   updatedAt: string;
   messages: SupportRequestMessageDto[];
@@ -926,13 +930,27 @@ export interface StaffSupportIncomingTransferDto {
 export interface StaffSupportEmailRecordDto {
   id: string;
   recipientEmail: string;
+  maskedRecipientEmail: string;
   subject: string;
+  category: string;
+  orderReference?: string | null;
   status: string;
   attemptCount: number;
   maxAttempts: number;
   lastError?: string | null;
   nextRetryAt?: string | null;
   sentAt?: string | null;
+  createdAt: string;
+  isLinked: boolean;
+  canResend: boolean;
+  resendDisabledReason?: string | null;
+}
+
+export interface StaffSupportIssuedTicketTargetDto {
+  escrowId: string;
+  paymentReference?: string | null;
+  ticketCode: string;
+  maskedRecipientEmail: string;
 }
 
 export interface StaffSupportVerificationDto {
@@ -941,6 +959,8 @@ export interface StaffSupportVerificationDto {
   state: string;
   ageMinutes: number;
   minutesUntilAutoRelease: number;
+  canUnlock: boolean;
+  unlockDisabledReason?: string | null;
 }
 
 export interface StaffSupportDisputeSummaryDto {
@@ -954,8 +974,12 @@ export interface StaffSupportDisputeSummaryDto {
 export interface StaffSupportActionEligibilityDto {
   canResendEmail: boolean;
   resendEmailDisabledReason?: string | null;
+  canSendIssuedTicketEmail: boolean;
+  sendIssuedTicketEmailDisabledReason?: string | null;
+  issuedTicketEmailTarget?: StaffSupportIssuedTicketTargetDto | null;
   canUnlockTicket: boolean;
   unlockTicketDisabledReason?: string | null;
+  verificationServiceUnavailable: boolean;
   canConvertToDispute: boolean;
   convertToDisputeDisabledReason?: string | null;
 }
