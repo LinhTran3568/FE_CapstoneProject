@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { View, ActivityIndicator } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
@@ -15,6 +16,14 @@ import { FintechShieldLogo } from '../src/components/FintechShieldLogo';
 import { Text } from '../src/components/AppText';
 import { TicketChat } from '../src/components/TicketChat';
 import { styles } from '../src/styles/root-layout.styles';
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 1,
+    },
+  },
+});
 
 // Keep the splash screen visible while resources & auth session load
 SplashScreen.preventAutoHideAsync().catch(() => {
@@ -76,6 +85,8 @@ function AuthNavigationCoordinator() {
         <Stack.Screen name="verify" options={{ title: 'Verify Ticket' }} />
         <Stack.Screen name="payout-accounts" options={{ title: 'Payout Accounts' }} />
         <Stack.Screen name="support/index" options={{ title: 'Support Requests' }} />
+        <Stack.Screen name="support/new" options={{ title: 'New Request' }} />
+        <Stack.Screen name="support/[id]" options={{ title: 'Support' }} />
       </Stack>
       {isAuthenticated && segments[0] === '(tabs)' && <TicketChat />}
     </>
@@ -108,5 +119,9 @@ export default function RootLayout() {
     );
   }
 
-  return <AuthNavigationCoordinator />;
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AuthNavigationCoordinator />
+    </QueryClientProvider>
+  );
 }

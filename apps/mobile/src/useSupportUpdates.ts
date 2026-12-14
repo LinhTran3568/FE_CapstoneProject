@@ -9,17 +9,24 @@ export function useSupportUpdates(refresh: () => Promise<unknown>) {
   const authenticated = useAuthStore(s => s.isAuthenticated);
   useFocusEffect(useCallback(() => {
     if (!authenticated) return;
-    const root = API_CONFIG.baseURL.replace(/\/api\/v1\/?$/, '');
-    const hub = new HubConnectionBuilder()
-      .withUrl(root + '/hubs/support', {
-        accessTokenFactory: async () => (await getTokenAdapter().getToken()) ?? '',
-      })
-      .withAutomaticReconnect()
-      .configureLogging(LogLevel.None)
-      .build();
     let disposed = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    const sync = () => { if (!disposed) void refresh(); };
+    const sync = () => { if (!disposed) void refresh().catch(() => {}); };
+
+    let hub: ReturnType<HubConnectionBuilder['build']> | null = null;
+    try {
+      const root = API_CONFIG.baseURL.replace(/\/api\/v1\/?$/, '');
+      hub = new HubConnectionBuilder()
+        .withUrl(root + '/hubs/support', {
+          accessTokenFactory: async () => (await getTokenAdapter().getToken()) ?? '',
+        })
+        .withAutomaticReconnect()
+        .configureLogging(LogLevel.None)
+        .build();
+    } catch {
+      hub = null;
+    }
+
     const schedule = () => {
       if (disposed || retry) return;
       retry = setTimeout(() => {
@@ -29,12 +36,20 @@ export function useSupportUpdates(refresh: () => Promise<unknown>) {
       }, 15000);
     };
     function connect() {
-      if (disposed || hub.state !== HubConnectionState.Disconnected) return;
-      void hub.start().then(sync, schedule);
+      if (disposed) return;
+      if (!hub) { schedule(); return; }
+      if (hub.state !== HubConnectionState.Disconnected) return;
+      try {
+        void hub.start().then(sync, schedule);
+      } catch {
+        schedule();
+      }
     }
-    hub.on('SupportChanged', sync);
-    hub.onreconnected(sync);
-    hub.onclose(schedule);
+    if (hub) {
+      hub.on('SupportChanged', sync);
+      hub.onreconnected(sync);
+      hub.onclose(schedule);
+    }
     const listener = AppState.addEventListener('change', state => {
       if (state === 'active') { sync(); connect(); }
     });
@@ -44,7 +59,9 @@ export function useSupportUpdates(refresh: () => Promise<unknown>) {
       disposed = true;
       listener.remove();
       clearTimeout(retry);
-      void hub.stop();
+      if (hub) {
+        try { void hub.stop().catch(() => {}); } catch { /* ignore */ }
+      }
     };
   }, [authenticated, refresh]));
 }
