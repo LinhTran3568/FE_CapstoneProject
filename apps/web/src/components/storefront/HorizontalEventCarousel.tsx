@@ -1,14 +1,35 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { UPCOMING_CONCERTS } from '../../data/storefrontCatalog';
+import {
+  formatRelativeEventTime,
+  formatStorefrontShortDateTime,
+  type UpcomingConcertItem,
+} from '../../data/storefrontCatalog';
 import { useStorefrontEvents } from '../../hooks/useStorefrontMedia';
 
 export const HorizontalEventCarousel: React.FC = () => {
   const storefrontEvents = useStorefrontEvents();
-  const upcomingItems = UPCOMING_CONCERTS.map((item) => {
-    const matched = storefrontEvents.find((e) => e.id === item.eventId);
-    return matched ? { ...item, image: matched.bannerImage || matched.posterImage || item.image } : item;
-  });
+  const upcomingItems: UpcomingConcertItem[] = useMemo(() => {
+    const nowMs = Date.now();
+    return [...storefrontEvents]
+      .sort((a, b) => {
+        const aTime = a.eventStartAt ? new Date(a.eventStartAt).getTime() : Number.MAX_SAFE_INTEGER;
+        const bTime = b.eventStartAt ? new Date(b.eventStartAt).getTime() : Number.MAX_SAFE_INTEGER;
+        return aTime - bTime;
+      })
+      .map((ev) => ({
+        id: ev.id,
+        title: ev.title,
+        dateText: formatStorefrontShortDateTime(ev.eventStartAt) || `${ev.dateDisplay} • ${ev.timeDisplay.split(' - ')[0]}`,
+        relativeTime: formatRelativeEventTime(ev.eventStartAt, nowMs),
+        venueText: ev.venueName,
+        priceText: `${ev.minPrice.toLocaleString('en-US')} ₫`,
+        badgeText: ev.tagBadge || 'Official On-Sale',
+        badgeType: ev.id === 'westlife-vn-2026' ? 'error' : ev.id === 'atsh-2026' ? 'warning' : 'info',
+        image: ev.bannerImage || ev.posterImage,
+        eventId: ev.id,
+      }));
+  }, [storefrontEvents]);
   const [slideIndex, setSlideIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -28,7 +49,7 @@ export const HorizontalEventCarousel: React.FC = () => {
   }, []);
 
   // Total steps: we slide through all items
-  const maxSteps = Math.max(0, UPCOMING_CONCERTS.length - 1);
+  const maxSteps = Math.max(0, upcomingItems.length - 1);
 
   // Auto-slide to the left every 3.5s
   useEffect(() => {
@@ -58,12 +79,12 @@ export const HorizontalEventCarousel: React.FC = () => {
               <span className="text-xs uppercase tracking-widest font-bold">Upcoming</span>
             </div>
             <h2 className="font-display font-bold text-2xl sm:text-3xl text-[#e1e1ed] tracking-tight">
-              Happening in the Next 7 Days
+              Upcoming Official Concerts
             </h2>
           </div>
 
           {/* Navigation Controls: Only show scroll controls if more than 3 items */}
-          {UPCOMING_CONCERTS.length > 3 ? (
+          {upcomingItems.length > 3 ? (
             <div className="flex items-center gap-3">
               {/* Dot indicators */}
               <div className="hidden sm:flex items-center gap-1.5 mr-2">
@@ -100,7 +121,7 @@ export const HorizontalEventCarousel: React.FC = () => {
           ) : (
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#1d1f28] border border-[#33343d]/50 text-xs text-[#aa8984]">
               <span className="w-2 h-2 rounded-full bg-[#4cd7f6] animate-pulse" />
-              <span>{UPCOMING_CONCERTS.length} Official Concerts</span>
+              <span>{upcomingItems.length} Official Concerts</span>
             </div>
           )}
         </div>

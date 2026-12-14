@@ -30,6 +30,8 @@ export interface StorefrontEvent {
   organizerBadge: string;
   dateDisplay: string;
   timeDisplay: string;
+  eventStartAt?: string;
+  eventEndAt?: string;
   venueName: string;
   venueAddress: string;
   gateOpenTime: string;
@@ -76,13 +78,13 @@ export const STOREFRONT_EVENTS: StorefrontEvent[] = [
     organizerId: 'e0000000-0000-0000-0000-000000000001',
     organizerName: 'VieON & Vie Channel',
     organizerBadge: 'Official Distributor',
-    dateDisplay: 'Sunday, Apr 19, 2026',
-    timeDisplay: '19:30 - 23:00',
-    venueName: 'Military Zone 7 Stadium',
-    venueAddress: '202 Hoang Van Thu, Ward 9, Phu Nhuan District, Ho Chi Minh City',
-    gateOpenTime: '15:00',
-    minPrice: 60000,
-    maxPrice: 60000,
+    dateDisplay: 'Upcoming',
+    timeDisplay: '22:00 - 02:00',
+    venueName: 'Van Hanh Mall Stadium, TP.HCM',
+    venueAddress: 'TP. Hồ Chí Minh',
+    gateOpenTime: '18:00',
+    minPrice: 120000,
+    maxPrice: 120000,
     isFeatured: true,
     tagBadge: 'Fast Selling',
     bannerImage: '/images/storefront/hero-discovery.jpg',
@@ -142,7 +144,7 @@ export const STOREFRONT_EVENTS: StorefrontEvent[] = [
         id: 'c0000000-0000-0000-0000-000000000001',
         tierKey: 'vip',
         tierName: 'VIP Zone A',
-        price: 60000,
+        price: 120000,
         totalQuantity: 100,
         availableQuantity: 47,
         maxPerOrder: 4,
@@ -158,7 +160,7 @@ export const STOREFRONT_EVENTS: StorefrontEvent[] = [
         id: 'c0000000-0000-0000-0000-000000000002',
         tierKey: 'ga',
         tierName: 'GA Standing',
-        price: 60000,
+        price: 120000,
         totalQuantity: 500,
         availableQuantity: 312,
         maxPerOrder: 6,
@@ -181,10 +183,10 @@ export const STOREFRONT_EVENTS: StorefrontEvent[] = [
     organizerId: 'e0000000-0000-0000-0000-000000000001',
     organizerName: 'SpaceSpeakers Group',
     organizerBadge: 'Official Tour',
-    dateDisplay: 'Saturday, Sep 12, 2026',
+    dateDisplay: 'Upcoming',
     timeDisplay: '19:30 - 23:00',
-    venueName: 'My Dinh National Stadium, Hanoi',
-    venueAddress: 'Le Duc Tho Street, My Dinh, Nam Tu Liem, Hanoi',
+    venueName: 'Trung tâm Hội nghị Quốc gia',
+    venueAddress: 'Hà Nội',
     gateOpenTime: '16:00',
     minPrice: 800000,
     maxPrice: 3500000,
@@ -232,10 +234,10 @@ export const STOREFRONT_EVENTS: StorefrontEvent[] = [
     organizerId: 'e0000000-0000-0000-0000-000000000001',
     organizerName: 'Live Nation Vietnam',
     organizerBadge: 'Exclusive World Tour',
-    dateDisplay: 'Sunday, Oct 25, 2026',
+    dateDisplay: 'Upcoming',
     timeDisplay: '20:00 - 22:30',
-    venueName: 'Thong Nhat Stadium, Ho Chi Minh City',
-    venueAddress: '30 Nguyen Kim, Ward 6, District 10, Ho Chi Minh City',
+    venueName: 'Sân vận động Thống Nhất',
+    venueAddress: 'TP. Hồ Chí Minh',
     gateOpenTime: '17:00',
     minPrice: 1500000,
     maxPrice: 5000000,
@@ -313,6 +315,146 @@ export const UPCOMING_CONCERTS: UpcomingConcertItem[] = [
     eventId: 'westlife-vn-2026'
   }
 ];
+
+export interface LiveOrganizerCatalogEvent {
+  externalEventId: string;
+  name?: string;
+  artist?: string;
+  category?: string;
+  city?: string;
+  venue?: string;
+  description?: string;
+  eventStartAt?: string;
+  eventEndAt?: string;
+  resaleDeadline?: string;
+  tiers?: Array<{
+    tierName: string;
+    price: number;
+    description?: string;
+  }>;
+}
+
+const VN_TIME_ZONE = 'Asia/Ho_Chi_Minh';
+
+export const formatStorefrontDateDisplay = (iso?: string): string | null => {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: VN_TIME_ZONE,
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(date);
+};
+
+export const formatStorefrontTimeRange = (startIso?: string, endIso?: string): string | null => {
+  if (!startIso) return null;
+  const start = new Date(startIso);
+  if (Number.isNaN(start.getTime())) return null;
+  const fmt = new Intl.DateTimeFormat('en-GB', {
+    timeZone: VN_TIME_ZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const startStr = fmt.format(start);
+  if (endIso) {
+    const end = new Date(endIso);
+    if (!Number.isNaN(end.getTime())) {
+      return `${startStr} - ${fmt.format(end)}`;
+    }
+  }
+  return startStr;
+};
+
+export const formatStorefrontShortDateTime = (iso?: string): string | null => {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const datePart = new Intl.DateTimeFormat('en-GB', {
+    timeZone: VN_TIME_ZONE,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(date);
+  const timePart = new Intl.DateTimeFormat('en-GB', {
+    timeZone: VN_TIME_ZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date);
+  return `${datePart} • ${timePart}`;
+};
+
+export const formatRelativeEventTime = (iso?: string, nowMs: number = Date.now()): string => {
+  if (!iso) return 'Official On-Sale';
+  const startMs = new Date(iso).getTime();
+  if (Number.isNaN(startMs)) return 'Official On-Sale';
+  const diffMs = startMs - nowMs;
+  if (diffMs <= 0) return 'Live Now';
+  const hours = Math.floor(diffMs / (1000 * 60 * 60));
+  if (hours < 24) {
+    return hours <= 1 ? 'Starts in < 1 hour' : `Starts in ${hours} hours`;
+  }
+  const days = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+  return days === 1 ? 'Starts tomorrow' : `Starts in ${days} days`;
+};
+
+const inferCityKey = (city?: string, fallback?: 'hcm' | 'hanoi' | 'danang'): 'hcm' | 'hanoi' | 'danang' | undefined => {
+  if (!city) return fallback;
+  const normalized = city
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd');
+  if (normalized.includes('ha noi') || normalized.includes('hanoi')) return 'hanoi';
+  if (normalized.includes('da nang') || normalized.includes('danang')) return 'danang';
+  if (normalized.includes('ho chi minh') || normalized.includes('hcm') || normalized.includes('sai gon')) return 'hcm';
+  return fallback;
+};
+
+export const mergeOrganizerCatalogEvent = (
+  base: StorefrontEvent,
+  remote?: LiveOrganizerCatalogEvent
+): StorefrontEvent => {
+  if (!remote) return base;
+
+  const livePrices = (remote.tiers ?? [])
+    .map((t) => Number(t.price))
+    .filter((p) => Number.isFinite(p) && p > 0);
+
+  const minPrice = livePrices.length > 0 ? Math.min(...livePrices) : base.minPrice;
+  const maxPrice = livePrices.length > 0 ? Math.max(...livePrices) : base.maxPrice;
+
+  const updatedTiers = base.tiers.map((tier) => {
+    const matched = remote.tiers?.find(
+      (rt) => rt.tierName.trim().toLowerCase() === tier.tierName.trim().toLowerCase()
+    );
+    return matched && Number.isFinite(Number(matched.price))
+      ? { ...tier, price: Number(matched.price) }
+      : tier;
+  });
+
+  const dateDisplay = formatStorefrontDateDisplay(remote.eventStartAt) ?? base.dateDisplay;
+  const timeDisplay = formatStorefrontTimeRange(remote.eventStartAt, remote.eventEndAt) ?? base.timeDisplay;
+
+  return {
+    ...base,
+    title: remote.name?.trim() || base.title,
+    venueName: remote.venue?.trim() || base.venueName,
+    venueAddress: remote.city?.trim() || base.venueAddress,
+    cityKey: inferCityKey(remote.city, base.cityKey),
+    eventStartAt: remote.eventStartAt || base.eventStartAt,
+    eventEndAt: remote.eventEndAt || base.eventEndAt,
+    dateDisplay,
+    timeDisplay,
+    minPrice,
+    maxPrice,
+    tiers: updatedTiers,
+  };
+};
 
 const applyMediaOverrides = (event: StorefrontEvent): StorefrontEvent => {
   if (typeof window === 'undefined') return event;

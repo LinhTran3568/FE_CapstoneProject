@@ -47,7 +47,10 @@ export const StorefrontEventDetailPage: React.FC = () => {
               {event.title}
             </h1>
             <p className="text-base sm:text-lg text-[#aa8984] font-medium tracking-tight mt-2">
-              Tour stop: {event.venueName} — {event.venueAddress}
+              Tour stop: {event.venueName}
+              {event.venueAddress && !event.venueName.toLowerCase().includes(event.venueAddress.toLowerCase())
+                ? ` — ${event.venueAddress}`
+                : ''}
             </p>
           </div>
 
