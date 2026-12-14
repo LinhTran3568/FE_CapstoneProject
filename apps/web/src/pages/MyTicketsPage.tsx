@@ -625,7 +625,7 @@ const OfficialTicketPassCard: React.FC<OfficialTicketPassCardProps> = ({ ticket,
               {ticket.bundleItems.map((item, idx) => (
                 <div key={idx} className="flex items-center justify-between text-[10px] sm:text-[11px] bg-black/50 px-2 py-0.5 rounded border border-white/10 font-mono">
                   <span className="text-amber-300 font-semibold truncate max-w-[130px] sm:max-w-[170px]">
-                    #{idx + 1}: {item.seatZone}
+                    {idx + 1}: {item.seatZone}
                   </span>
                   {item.ticketCode && (
                     <span className="text-zinc-400 text-[9px] sm:text-[10px] font-mono truncate max-w-[80px] sm:max-w-[110px] ml-1">{item.ticketCode}</span>
@@ -1030,7 +1030,7 @@ const EntryQrModal: React.FC<EntryQrModalProps> = ({ ticket, onClose }) => {
                   <button
                     key={item.listingId}
                     type="button"
-                    title={itemBlocked ? `Ticket #${item.position} · ${itemBlocked}` : `Ticket #${item.position}`}
+                    title={itemBlocked ? `Ticket ${item.position} · ${itemBlocked}` : `Ticket ${item.position}`}
                     onClick={() => setSelectedTicketIndex(idx)}
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                       isSelected
@@ -1046,7 +1046,7 @@ const EntryQrModal: React.FC<EntryQrModalProps> = ({ ticket, onClose }) => {
                             : 'text-[#94A3B8] hover:text-white hover:bg-white/5'
                     }`}
                   >
-                    <span>Ticket #{item.position}</span>
+                    <span>Ticket {item.position}</span>
                     {isCheckedIn ? (
                       <Check className="w-3.5 h-3.5 shrink-0" />
                     ) : itemBlocked ? (
@@ -1070,13 +1070,13 @@ const EntryQrModal: React.FC<EntryQrModalProps> = ({ ticket, onClose }) => {
             ) : currentItem.qrCodeImageUrl ? (
               <img
                 src={currentItem.qrCodeImageUrl}
-                alt={`Official Ticket #${currentItem.position} QR Code`}
+                alt={`Official Ticket ${currentItem.position} QR Code`}
                 className="w-[200px] h-[200px] object-contain rounded-lg"
               />
             ) : isBase64Image(payload) ? (
               <img
                 src={payload}
-                alt={`Official Ticket #${currentItem.position} QR Code`}
+                alt={`Official Ticket ${currentItem.position} QR Code`}
                 className="w-[200px] h-[200px] object-contain rounded-lg"
               />
             ) : (
@@ -1108,7 +1108,7 @@ const EntryQrModal: React.FC<EntryQrModalProps> = ({ ticket, onClose }) => {
           )}
 
           <p className="text-xs text-[#94A3B8] max-w-xs leading-relaxed">
-            {blockedLabel ? 'This ticket can no longer be used for entry.' : isCombo ? `Show this QR code for Ticket #${currentItem.position} at gate check-in.` : 'Show this official QR code to event staff at the gate for rapid scanner check-in.'}
+            {blockedLabel ? 'This ticket can no longer be used for entry.' : isCombo ? `Show this QR code for Ticket ${currentItem.position} at gate check-in.` : 'Show this official QR code to event staff at the gate for rapid scanner check-in.'}
           </p>
         </div>
 
@@ -1125,7 +1125,7 @@ const EntryQrModal: React.FC<EntryQrModalProps> = ({ ticket, onClose }) => {
             ) : (
               <Download className="w-4 h-4" />
             )}
-            <span>Download Ticket #{currentItem.position} QR</span>
+            <span>Download Ticket {currentItem.position} QR</span>
           </button>
 
           <button
