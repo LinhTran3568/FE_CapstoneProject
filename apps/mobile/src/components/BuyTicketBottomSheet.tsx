@@ -312,6 +312,16 @@ export const BuyTicketBottomSheet: React.FC<BuyTicketBottomSheetProps> = ({
 
   const isRetailAllowed = isBundle && listing?.isBundleAllOrNothing === false;
 
+  const isResuming = Boolean(
+    listing?.isHeldByMe || effectiveBundleItems.some((b) => Boolean(b.isHeldByMe))
+  );
+
+  const isHeldByOther = useCallback(
+    (item: ResaleListingDetailDto) =>
+      (item.listingStatus || '').toLowerCase() === 'transacting' && !item.isHeldByMe,
+    []
+  );
+
   const bundleCount = effectiveBundleItems.length;
 
   // Selection state for individual retail sale tickets when seller allows "Separately"
@@ -320,18 +330,28 @@ export const BuyTicketBottomSheet: React.FC<BuyTicketBottomSheetProps> = ({
   useEffect(() => {
     if (visible && listing) {
       if (isRetailAllowed) {
-        // A bundle sold separately starts with the tapped ticket only.
-        setSelectedIds([listing.listingId]);
+        // For flexible bundles: prefer items already held by this buyer, otherwise the first available ticket.
+        const myHeld = effectiveBundleItems.filter((b) => Boolean(b.isHeldByMe));
+        if (myHeld.length > 0) {
+          setSelectedIds(myHeld.map((b) => b.listingId));
+        } else if (!isHeldByOther(listing)) {
+          setSelectedIds([listing.listingId]);
+        } else {
+          const firstAvailable = effectiveBundleItems.find((b) => !isHeldByOther(b));
+          setSelectedIds(firstAvailable ? [firstAvailable.listingId] : []);
+        }
       } else if (effectiveBundleItems.length > 0) {
         setSelectedIds(effectiveBundleItems.map((b) => b.listingId));
       } else {
         setSelectedIds([listing.listingId]);
       }
     }
-  }, [visible, listing, effectiveBundleItems, isRetailAllowed]);
+  }, [visible, listing, effectiveBundleItems, isRetailAllowed, isHeldByOther]);
 
   const handleToggleTicket = (ticketId: string) => {
     if (!isRetailAllowed) return;
+    const target = effectiveBundleItems.find((b) => b.listingId === ticketId);
+    if (target && isHeldByOther(target)) return;
     setSelectedIds((prev) =>
       prev.includes(ticketId)
         ? prev.filter((id) => id !== ticketId)
@@ -450,7 +470,13 @@ export const BuyTicketBottomSheet: React.FC<BuyTicketBottomSheetProps> = ({
         selectedListingIds: activeSelectedTickets.map((ticket) => ticket.listingId),
       });
 
-      setHoldNotice(response.holdExtensionCount ? holdExtensionMessage(response, holdData?.holdExtensionCount) : null);
+      const shouldShowHoldNotice =
+        response.isRenewal === true ||
+        response.holdExtended === true ||
+        (response.holdExtensionCount ?? 0) > 0;
+      setHoldNotice(
+        shouldShowHoldNotice ? holdExtensionMessage(response, holdData?.holdExtensionCount) : null
+      );
       setHoldData(response);
     } catch (err) {
       const message =
@@ -698,16 +724,18 @@ export const BuyTicketBottomSheet: React.FC<BuyTicketBottomSheetProps> = ({
                           <View style={styles.bundleItemsList}>
                             {effectiveBundleItems.map((bItem, idx) => {
                               const isSelected = selectedIds.includes(bItem.listingId);
+                              const lockedByOther = isRetailAllowed && isHeldByOther(bItem);
                               return (
                                 <TouchableOpacity
                                   key={bItem.listingId || idx}
                                   style={[
                                     styles.bundleItemRow,
                                     isRetailAllowed && isSelected && styles.bundleItemRowSelected,
+                                    lockedByOther && { opacity: 0.48 },
                                   ]}
-                                  activeOpacity={isRetailAllowed ? 0.7 : 1}
+                                  activeOpacity={isRetailAllowed && !lockedByOther ? 0.7 : 1}
                                   onPress={() => handleToggleTicket(bItem.listingId)}
-                                  disabled={!isRetailAllowed}
+                                  disabled={!isRetailAllowed || lockedByOther}
                                 >
                                   {isRetailAllowed && (
                                     <View
@@ -724,7 +752,11 @@ export const BuyTicketBottomSheet: React.FC<BuyTicketBottomSheetProps> = ({
                                       {bItem.tierName} • {bItem.seatZone || 'General Admission'}
                                     </Text>
                                     <Text style={styles.bundleItemCode}>
-                                      Pass #{bItem.maskedTicketCode || 'AT*********93'}
+                                      {lockedByOther
+                                        ? 'Reserved by another buyer'
+                                        : bItem.isHeldByMe
+                                          ? 'Reserved by you'
+                                          : `Pass #${bItem.maskedTicketCode || 'AT*********93'}`}
                                     </Text>
                                   </View>
                                   <Text style={styles.bundleItemPrice}>
@@ -831,11 +863,31 @@ export const BuyTicketBottomSheet: React.FC<BuyTicketBottomSheetProps> = ({
                         </View>
                       )}
 
+                      {isResuming && (
+                        <View
+                          style={[
+                            styles.errorNote,
+                            {
+                              backgroundColor: 'rgba(14, 165, 233, 0.12)',
+                              borderColor: 'rgba(56, 189, 248, 0.35)',
+                            },
+                          ]}
+                        >
+                          <Clock size={16} color="#38BDF8" />
+                          <Text style={[styles.errorNoteText, { color: '#E0F2FE' }]}>
+                            You are already holding this ticket. Continue to see the same QR code: the amount and
+                            payment code stay the same, and the hold is extended once if it has not been yet.
+                          </Text>
+                        </View>
+                      )}
+
                       <FintechButton
                         title={
                           isLoadingFeeConfig
                             ? 'Loading payment fee...'
-                            : isRetailAllowed
+                            : isResuming
+                              ? 'Continue Payment'
+                              : isRetailAllowed
                               ? currentSelectedCount === 0
                                 ? 'Please select a ticket'
                                 : currentSelectedCount === 1
@@ -937,7 +989,13 @@ export const BuyTicketBottomSheet: React.FC<BuyTicketBottomSheetProps> = ({
                       )}
 
                       <FintechButton
-                        title={isHolding ? 'Reserving Ticket...' : 'Reserve Ticket'}
+                        title={
+                          isHolding
+                            ? 'Reserving Ticket...'
+                            : isResuming
+                              ? 'Continue Payment'
+                              : 'Reserve Ticket'
+                        }
                         onPress={handleHoldListing}
                         loading={isHolding}
                         icon={<Clock size={16} color={theme.colors.onPrimary} />}

@@ -5,14 +5,17 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePathname, useRouter } from 'expo-router';
-import { ArrowRight, RotateCcw, Send, Sparkles, X } from 'lucide-react-native';
+import { ArrowRight, Headphones, RotateCcw, Send, Sparkles, X } from 'lucide-react-native';
 import { copilotApi } from '@ticketshield/api-client';
-import type { CopilotChatMessage, CopilotTicketItemDto } from '@ticketshield/types';
+import type { CopilotChatMessage, CopilotSupportActionDto, CopilotTicketItemDto } from '@ticketshield/types';
 import { Text } from './AppText';
 import { theme } from '../theme';
 import { formatPrice } from '../utils/format';
 
-type Message = CopilotChatMessage & { tickets?: CopilotTicketItemDto[] };
+type Message = CopilotChatMessage & {
+  tickets?: CopilotTicketItemDto[];
+  supportAction?: CopilotSupportActionDto | null;
+};
 
 const INITIAL_MESSAGE: Message = {
   role: 'assistant',
@@ -102,7 +105,12 @@ export function TicketChat() {
       const result = await copilotApi.chat({ message: query, history, conversationHistory: history, stream: false });
       setMessages((current) => [
         ...current,
-        { role: 'assistant', content: result.reply, tickets: result.suggestedTickets },
+        {
+          role: 'assistant',
+          content: result.reply,
+          tickets: result.suggestedTickets,
+          supportAction: result.supportAction ?? null,
+        },
       ]);
     } catch {
       setMessages(previousMessages);
@@ -112,6 +120,14 @@ export function TicketChat() {
       pending.current = false;
       setBusy(false);
     }
+  }
+
+  function openSupport(action: CopilotSupportActionDto) {
+    setOpen(false);
+    router.push({
+      pathname: '/support/new',
+      params: action.category ? { category: action.category } : undefined,
+    });
   }
 
   function openTicket(ticket: CopilotTicketItemDto) {
@@ -190,6 +206,20 @@ export function TicketChat() {
                 <Text selectable style={[
                   styles.message, message.role === 'user' ? styles.question : styles.answer,
                 ]}>{message.content}</Text>
+                {!!message.supportAction && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={message.supportAction.label || 'Open Support Request'}
+                    onPress={() => openSupport(message.supportAction!)}
+                    style={({ pressed }) => [styles.supportActionButton, pressed && styles.pressed]}
+                  >
+                    <Headphones size={14} color="#FFFFFF" />
+                    <Text style={styles.supportActionText}>
+                      {message.supportAction.label || 'Open Support Request'}
+                    </Text>
+                    <ArrowRight size={14} color="#FFFFFF" />
+                  </Pressable>
+                )}
                 {!!message.tickets?.length && (
                   <View style={styles.ticketResults}>
                     <View style={styles.resultsHeading}>
@@ -314,6 +344,8 @@ const styles = StyleSheet.create({
   ticketMeta: { color: '#929AA6', fontSize: 10, marginTop: 3 }, priceRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
   ticketPrice: { color: colors.primary, fontSize: 12, fontWeight: '800' }, discount: { color: '#34D399', fontSize: 10, fontWeight: '700' },
   ticketArrow: { width: 32, height: 32, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.06)', alignItems: 'center', justifyContent: 'center' },
+  supportActionButton: { marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 13, paddingVertical: 9, borderRadius: 12, backgroundColor: colors.primary },
+  supportActionText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   promptsScroll: { flexGrow: 0, flexShrink: 0, height: 42, maxHeight: 42 },
   prompts: { height: 42, alignItems: 'center', paddingHorizontal: 13, paddingBottom: 8, gap: 7 },
   chip: { height: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.10)' },

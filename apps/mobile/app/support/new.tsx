@@ -29,12 +29,32 @@ import { theme } from '../../src/theme';
 
 const c = theme.colors;
 
+const CATEGORY_KEY_MAP: Record<string, Category> = {
+  paymentnotreflected: Category.PaymentNotReflected,
+  ticketlockedwhilelisting: Category.TicketLockedWhileListing,
+  emailnotreceived: Category.EmailNotReceived,
+  sellerpayoutinquiry: Category.SellerPayoutInquiry,
+  buyerrefundinquiry: Category.BuyerRefundInquiry,
+  other: Category.Other,
+};
+
+function parseCategoryParam(raw?: string): Category {
+  if (!raw) return Category.PaymentNotReflected;
+  const key = raw.trim().toLowerCase();
+  if (key in CATEGORY_KEY_MAP) return CATEGORY_KEY_MAP[key];
+  const asNum = Number(raw);
+  if (!Number.isNaN(asNum) && CATEGORY_OPTIONS.some((o) => o.value === asNum)) {
+    return asNum as Category;
+  }
+  return Category.Other;
+}
+
 export default function NewRequest() {
-  const params = useLocalSearchParams<{ order?: string; event?: string; ref?: string }>();
+  const params = useLocalSearchParams<{ order?: string; event?: string; ref?: string; category?: string }>();
   const router = useRouter();
   const userId = useAuthStore((s) => s.user?.id);
 
-  const [category, setCategory] = useState<Category>(Category.PaymentNotReflected);
+  const [category, setCategory] = useState<Category>(() => parseCategoryParam(params.category));
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [order, setOrder] = useState(params.order ?? '');

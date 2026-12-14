@@ -18,7 +18,7 @@ import {
   CheckCircle2,
   Calendar,
   XCircle,
-  Receipt,
+  ReceiptText,
   AlertTriangle,
   Search,
   X,
@@ -62,7 +62,7 @@ interface MobileEscrowOrder {
   seatZone: string;
   totalPaid: number;
   paymentReference: string;
-  status: 'ESCROW_HOLDING' | 'COMPLETED' | 'CANCELLED' | 'DISPUTED' | 'REFUNDED' | 'LISTING_ACTIVE';
+  status: 'ESCROW_HOLDING' | 'PROCESSING' | 'COMPLETED' | 'CANCELLED' | 'DISPUTED' | 'REFUND_PENDING' | 'REFUNDED' | 'LISTING_ACTIVE';
   createdAt: string;
   ticketPassCode: string;
   disputeId?: string | null;
@@ -97,7 +97,7 @@ interface OrderFilterItem {
 }
 
 const ORDER_FILTERS: OrderFilterItem[] = [
-  { key: 'ALL', label: 'All Orders', icon: Receipt },
+  { key: 'ALL', label: 'All Orders', icon: ReceiptText },
   { key: 'MY_LISTINGS', label: 'My Listings', icon: Tag },
   { key: 'BUY_ORDERS', label: 'Purchases', icon: Ticket },
   { key: 'ESCROW_HOLDING', label: 'In Escrow', icon: Clock },
@@ -127,6 +127,11 @@ function buildCombinedOrders(
       ? t.bundleItems.every((item) => isTicketUsed(item.ticketCode, item.status))
       : isTicketUsed(t.ticketPassCode, t.status);
     const canReport = getDisputableTickets(t).length > 0;
+    const lowerEscrow = String(t.escrowStatus || '').toLowerCase();
+    const isProcessing =
+      t.status === 'PROCESSING' || lowerEscrow === 'transferneedsreview';
+    const isRefundPending =
+      t.status === 'REFUND_PENDING' || lowerEscrow === 'refundpending';
     return {
       orderId: t.escrowId ? `ORD-${t.escrowId.slice(-8).toUpperCase()}` : `ORD-${t.ticketPassCode}`,
       listingId: t.listingId,
@@ -137,8 +142,12 @@ function buildCombinedOrders(
       paymentReference: t.paymentReference || 'TS-ESCROW',
       status: isDisputed
         ? 'DISPUTED'
+        : isRefundPending
+          ? 'REFUND_PENDING'
         : t.status === 'REFUNDED'
           ? 'REFUNDED'
+        : isProcessing
+          ? 'PROCESSING'
         : !canReport && (t.status === 'VALID' || isCheckedIn)
           ? 'COMPLETED'
           : t.status === 'CANCELLED'
@@ -158,14 +167,29 @@ function buildCombinedOrders(
 
   const sellOrders: MobileEscrowOrder[] = safeListings.map((l: any) => {
     const rawStatus = (l.listingStatus || '').toLowerCase();
+    const rawEscrow = (l.escrowStatus || '').toLowerCase();
+    const hasSettledEscrow =
+      rawStatus === 'sold' ||
+      rawEscrow === 'released' ||
+      rawEscrow === 'locked' ||
+      rawEscrow === 'disputed' ||
+      rawEscrow === 'refunded' ||
+      rawEscrow === 'refundpending' ||
+      Boolean(l.payoutCode);
     const mappedStatus: MobileEscrowOrder['status'] =
-      rawStatus === 'sold'
-        ? 'COMPLETED'
-        : rawStatus === 'transacting'
-          ? 'ESCROW_HOLDING'
-          : rawStatus === 'cancelled'
-            ? 'CANCELLED'
-            : 'LISTING_ACTIVE';
+      rawEscrow === 'disputed'
+        ? 'DISPUTED'
+        : rawEscrow === 'refundpending'
+          ? 'REFUND_PENDING'
+        : rawEscrow === 'refunded'
+          ? 'REFUNDED'
+        : rawStatus === 'sold' || rawEscrow === 'released' || Boolean(l.payoutCode)
+          ? 'COMPLETED'
+          : rawStatus === 'transacting'
+            ? 'ESCROW_HOLDING'
+            : rawStatus === 'cancelled'
+              ? 'CANCELLED'
+              : 'LISTING_ACTIVE';
 
     const privateAccessToken = l.privateAccessToken || l.shareToken || null;
     const isPrivate =
@@ -186,7 +210,7 @@ function buildCombinedOrders(
       ticketPassCode: l.originalTicketCode || '',
       disputeId: l.disputeId || null,
       escrowId: null,
-      payout: rawStatus === 'sold'
+      payout: hasSettledEscrow
         ? {
             type: 'SELL',
             escrowStatus: l.escrowStatus,
@@ -237,10 +261,10 @@ export default function MobileOrdersScreen() {
   const counts = useMemo(() => {
     const myListings = orders.filter((o) => o.type === 'SELL').length;
     const buyOrders = orders.filter((o) => o.type === 'BUY').length;
-    const holding = orders.filter((o) => o.status === 'ESCROW_HOLDING').length;
+    const holding = orders.filter((o) => o.status === 'ESCROW_HOLDING' || o.status === 'PROCESSING').length;
     const completed = orders.filter((o) => o.status === 'COMPLETED').length;
     const disputed = orders.filter((o) => o.status === 'DISPUTED').length;
-    const refunded = orders.filter((o) => o.status === 'REFUNDED').length;
+    const refunded = orders.filter((o) => o.status === 'REFUNDED' || o.status === 'REFUND_PENDING').length;
     const cancelled = orders.filter((o) => o.status === 'CANCELLED').length;
     return {
       ALL: orders.length,
@@ -262,7 +286,11 @@ export default function MobileOrdersScreen() {
       if (selectedStatus === 'BUY_ORDERS' && order.type !== 'BUY') {
         return false;
       }
-      if (
+      if (selectedStatus === 'ESCROW_HOLDING') {
+        if (order.status !== 'ESCROW_HOLDING' && order.status !== 'PROCESSING') return false;
+      } else if (selectedStatus === 'REFUNDED') {
+        if (order.status !== 'REFUNDED' && order.status !== 'REFUND_PENDING') return false;
+      } else if (
         selectedStatus !== 'ALL' &&
         selectedStatus !== 'MY_LISTINGS' &&
         selectedStatus !== 'BUY_ORDERS' &&
@@ -457,6 +485,24 @@ export default function MobileOrdersScreen() {
         <View style={[styles.statusBadge, { backgroundColor: 'rgba(16, 185, 129, 0.15)', borderWidth: 1, borderColor: 'rgba(16, 185, 129, 0.4)' }]}>
           <Tag size={12} color={theme.colors.success} />
           <Text style={[styles.statusText, { color: theme.colors.success }]}>Listing Active</Text>
+        </View>
+      );
+    }
+    if (status === 'PROCESSING') {
+      return (
+        <View style={[styles.statusBadge, styles.statusBadgeWarning]}>
+          <Clock size={13} color={theme.colors.warning} />
+          <Text style={[styles.statusText, styles.statusTextWarning]}>
+            Confirming Transfer
+          </Text>
+        </View>
+      );
+    }
+    if (status === 'REFUND_PENDING') {
+      return (
+        <View style={[styles.statusBadge, styles.statusBadgeWarning]}>
+          <AlertTriangle size={13} color={theme.colors.warning} />
+          <Text style={[styles.statusText, styles.statusTextWarning]}>Refund Pending</Text>
         </View>
       );
     }
@@ -715,7 +761,7 @@ export default function MobileOrdersScreen() {
       ) : orders.length === 0 ? (
         <View style={styles.centerBox}>
           <View style={styles.stateIcon}>
-            <Receipt size={30} color={theme.colors.textMuted} />
+            <ReceiptText size={30} color={theme.colors.textMuted} />
           </View>
           <Text style={styles.emptyTitle}>No Orders Yet</Text>
           <FintechButton

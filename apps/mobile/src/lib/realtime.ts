@@ -65,7 +65,7 @@ function buildConnection(hubUrl: string): signalR.HubConnection {
       accessTokenFactory: async () => (await secureStorage.getAccessToken()) ?? '',
     })
     .withAutomaticReconnect([0, 1500, 3000, 5000, 10000])
-    .configureLogging(signalR.LogLevel.Warning)
+    .configureLogging(signalR.LogLevel.None)
     .build();
 
   for (const eventName of ALL_EVENTS) {

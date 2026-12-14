@@ -7,14 +7,11 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
+  NativeModules,
 } from 'react-native';
 import { Text } from '../../src/components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import {
-  GoogleSignin,
-  statusCodes,
-} from '@react-native-google-signin/google-signin';
 import { Mail, Lock, ShieldCheck } from 'lucide-react-native';
 import { theme } from '../../src/theme';
 import { useAuthStore } from '../../src/stores/authStore';
@@ -29,10 +26,26 @@ declare const process: { env: Record<string, string | undefined> };
 
 const GOOGLE_WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '';
 
-GoogleSignin.configure({
-  webClientId: GOOGLE_WEB_CLIENT_ID,
-  offlineAccess: false,
-});
+type GoogleSigninModule = typeof import('@react-native-google-signin/google-signin');
+
+function getGoogleSigninModule(): GoogleSigninModule | null {
+  if (!NativeModules?.RNGoogleSignin) {
+    return null;
+  }
+  try {
+    return require('@react-native-google-signin/google-signin') as GoogleSigninModule;
+  } catch {
+    return null;
+  }
+}
+
+const googleSigninMod = getGoogleSigninModule();
+if (googleSigninMod?.GoogleSignin) {
+  googleSigninMod.GoogleSignin.configure({
+    webClientId: GOOGLE_WEB_CLIENT_ID,
+    offlineAccess: false,
+  });
+}
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -49,15 +62,19 @@ export default function LoginScreen() {
     clearError();
     setIsGoogleLoading(true);
     try {
+      const mod = getGoogleSigninModule();
+      if (!mod?.GoogleSignin) {
+        throw new Error('Google Sign-In requires a native Android/iOS build (unavailable in Expo Go).');
+      }
       if (!GOOGLE_WEB_CLIENT_ID) {
         throw new Error('Google Web Client ID is not configured.');
       }
 
-      await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+      await mod.GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
       // Clear the native Google session before starting a new login so Android
       // shows the account chooser instead of silently reusing the last account.
-      await GoogleSignin.signOut();
-      const userInfo = await GoogleSignin.signIn();
+      await mod.GoogleSignin.signOut();
+      const userInfo = await mod.GoogleSignin.signIn();
 
       if (!userInfo.idToken) {
         throw new Error('Google did not return an ID token.');
@@ -66,7 +83,8 @@ export default function LoginScreen() {
       await googleLogin(userInfo.idToken);
     } catch (err: any) {
       console.log('[GoogleSignIn] Info:', err);
-      if (err?.code !== statusCodes.SIGN_IN_CANCELLED) {
+      const cancelledCode = getGoogleSigninModule()?.statusCodes?.SIGN_IN_CANCELLED;
+      if (!cancelledCode || err?.code !== cancelledCode) {
         Alert.alert(
           'Google sign-in failed',
           err?.message || 'Unable to sign in with Google. Please try again.'
@@ -166,7 +184,10 @@ export default function LoginScreen() {
 
             <View style={styles.forgotRow}>
               <TouchableOpacity
-                onPress={() => router.push('/(auth)/forgot-password')}
+                onPress={() => {
+                  clearError();
+                  router.push('/(auth)/forgot-password');
+                }}
                 activeOpacity={0.7}
                 accessibilityRole="button"
               >
@@ -209,7 +230,10 @@ export default function LoginScreen() {
             <View style={styles.registerRow}>
               <Text style={styles.registerText}>Don't have an account?</Text>
               <TouchableOpacity
-                onPress={() => router.push('/(auth)/register')}
+                onPress={() => {
+                  clearError();
+                  router.push('/(auth)/register');
+                }}
                 activeOpacity={0.7}
                 accessibilityRole="button"
               >
