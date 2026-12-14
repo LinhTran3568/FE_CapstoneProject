@@ -5,8 +5,8 @@ import { HorizontalEventCarousel } from '../../components/storefront/HorizontalE
 import { useStorefrontEvents } from '../../hooks/useStorefrontMedia';
 
 export const StorefrontDiscoveryPage: React.FC = () => {
-  // Live seconds countdown ticker
-  const [seconds, setSeconds] = useState(48);
+  // Live clock for real event countdowns
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDateFilter, setSelectedDateFilter] = useState('all');
   const [selectedCity, setSelectedCity] = useState('all');
@@ -20,50 +20,74 @@ export const StorefrontDiscoveryPage: React.FC = () => {
   const [eventSlideIndex, setEventSlideIndex] = useState(0);
 
   const storefrontEvents = useStorefrontEvents();
-  const findEventBanner = (id: string, fallback: string) =>
-    storefrontEvents.find((e) => e.id === id)?.bannerImage || fallback;
 
-  const heroSlides = [
-    {
-      id: 'atsh-2026',
-      stadium: 'My Dinh National Stadium, Hanoi • 19:30 - Mar 29, 2026',
+  const heroStylesById: Record<
+    string,
+    { titleMain: string; titleHighlight: string; gradient: string; fallbackBg: string }
+  > = {
+    'atsh-2026': {
       titleMain: 'ANH TRAI SAY HI',
-      titleHighlight: 'LIVE CONCERT 2026',
+      titleHighlight: 'CONCERT 2026',
       gradient: 'from-[#ffb4a8] via-[#ff5945] to-[#d0bcff]',
-      description:
-        'The biggest music festival of the year featuring top artists with international standard L-Acoustics K1 surround sound and multi-dimensional laser visual effects.',
-      bgImage: findEventBanner('atsh-2026', '/images/storefront/concert-hero.jpg'),
-      countdownDays: '02',
-      countdownHours: '14',
-      countdownMins: '23',
+      fallbackBg: '/images/storefront/concert-hero.jpg',
     },
-    {
-      id: 'mixtape-hanoi-2026',
-      stadium: 'Hanoi Athletics Palace • 20:00 - Apr 15, 2026',
+    'mixtape-hanoi-2026': {
       titleMain: 'SPACESPEAKERS',
       titleHighlight: 'MIXTAPE HANOI 2026',
       gradient: 'from-[#d0bcff] via-[#4cd7f6] to-[#ffb4a8]',
-      description:
-        'The explosive Hip-hop & EDM night featuring top SpaceSpeakers producers and rappers with 3D visual projection.',
-      bgImage: findEventBanner('mixtape-hanoi-2026', '/images/storefront/gallery-finale.jpg'),
-      countdownDays: '05',
-      countdownHours: '08',
-      countdownMins: '45',
+      fallbackBg: '/images/storefront/gallery-finale.jpg',
     },
-    {
-      id: 'westlife-vn-2026',
-      stadium: 'Thong Nhat Stadium, Ho Chi Minh City • 19:00 - May 20, 2026',
+    'westlife-vn-2026': {
       titleMain: 'WESTLIFE',
-      titleHighlight: 'THE WILD DREAMS TOUR',
+      titleHighlight: 'VIETNAM TOUR 2026',
       gradient: 'from-[#4cd7f6] via-[#acedff] to-[#ff5945]',
-      description:
-        'Legendary pop boyband returns to Vietnam on their 25th anniversary global tour performing timeless classic hits.',
-      bgImage: findEventBanner('westlife-vn-2026', '/images/storefront/concert-stage.jpg'),
-      countdownDays: '14',
-      countdownHours: '19',
-      countdownMins: '10',
+      fallbackBg: '/images/storefront/concert-stage.jpg',
     },
-  ];
+  };
+
+  const computeCountdown = (iso?: string) => {
+    if (!iso) {
+      return { days: '--', hours: '--', mins: '--', secs: '--' };
+    }
+    const diff = Math.max(0, new Date(iso).getTime() - nowMs);
+    const totalSeconds = Math.floor(diff / 1000);
+    const days = Math.floor(totalSeconds / 86400);
+    const hours = Math.floor((totalSeconds % 86400) / 3600);
+    const mins = Math.floor((totalSeconds % 3600) / 60);
+    const secs = totalSeconds % 60;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return {
+      days: pad(days),
+      hours: pad(hours),
+      mins: pad(mins),
+      secs: pad(secs),
+    };
+  };
+
+  const heroSlides = storefrontEvents.map((ev) => {
+    const style = heroStylesById[ev.id] || {
+      titleMain: ev.title,
+      titleHighlight: ev.tourName,
+      gradient: 'from-[#ffb4a8] via-[#ff5945] to-[#d0bcff]',
+      fallbackBg: '/images/storefront/concert-hero.jpg',
+    };
+    const countdown = computeCountdown(ev.eventStartAt);
+    const startTime = ev.timeDisplay ? ev.timeDisplay.split(' - ')[0] : '';
+    const scheduleLabel = [startTime, ev.dateDisplay].filter(Boolean).join(' • ');
+    return {
+      id: ev.id,
+      stadium: scheduleLabel ? `${ev.venueName} • ${scheduleLabel}` : ev.venueName,
+      titleMain: style.titleMain,
+      titleHighlight: style.titleHighlight,
+      gradient: style.gradient,
+      description: ev.subtitle || ev.description,
+      bgImage: ev.bannerImage || style.fallbackBg,
+      countdownDays: countdown.days,
+      countdownHours: countdown.hours,
+      countdownMins: countdown.mins,
+      countdownSecs: countdown.secs,
+    };
+  });
 
   // Auto-slide to the left every 4.5s
   useEffect(() => {
@@ -84,7 +108,7 @@ export const StorefrontDiscoveryPage: React.FC = () => {
 
   useEffect(() => {
     const timer = setInterval(() => {
-      setSeconds((prev) => (prev <= 0 ? 59 : prev - 1));
+      setNowMs(Date.now());
     }, 1000);
     return () => clearInterval(timer);
   }, []);
@@ -99,9 +123,9 @@ export const StorefrontDiscoveryPage: React.FC = () => {
 
   const dateFilters = [
     { id: 'all', label: 'All' },
-    { id: 'weekend', label: 'This Weekend' },
-    { id: 'apr2026', label: 'April 2026' },
-    { id: 'summer2026', label: 'Summer 2026' },
+    { id: 'next7days', label: 'Next 7 Days' },
+    { id: 'next30days', label: 'Next 30 Days' },
+    { id: 'weekend', label: 'Weekend' },
   ];
 
   const normalizeSearch = (str: string): string => {
@@ -161,17 +185,12 @@ export const StorefrontDiscoveryPage: React.FC = () => {
         e.dateDisplay.includes('Chủ Nhật') ||
         e.dateDisplay.includes('Thứ Sáu');
       if (!isWeekend) return false;
-    } else if (selectedDateFilter === 'apr2026') {
-      if (!e.dateDisplay.includes('/04/2026') && !e.dateDisplay.includes('Apr')) return false;
-    } else if (selectedDateFilter === 'summer2026') {
-      const isSummer =
-        e.dateDisplay.includes('/05/2026') ||
-        e.dateDisplay.includes('/06/2026') ||
-        e.dateDisplay.includes('/07/2026') ||
-        e.dateDisplay.includes('May') ||
-        e.dateDisplay.includes('Jun') ||
-        e.dateDisplay.includes('Jul');
-      if (!isSummer) return false;
+    } else if (selectedDateFilter === 'next7days') {
+      const startMs = e.eventStartAt ? new Date(e.eventStartAt).getTime() : NaN;
+      if (Number.isNaN(startMs) || startMs < nowMs || startMs - nowMs > 7 * 86400 * 1000) return false;
+    } else if (selectedDateFilter === 'next30days') {
+      const startMs = e.eventStartAt ? new Date(e.eventStartAt).getTime() : NaN;
+      if (Number.isNaN(startMs) || startMs < nowMs || startMs - nowMs > 30 * 86400 * 1000) return false;
     }
 
     // 4. Genre filter
@@ -297,7 +316,7 @@ export const StorefrontDiscoveryPage: React.FC = () => {
                   <div className="flex items-center gap-3 px-5 py-2.5 rounded-2xl bg-[#13151f]/95 backdrop-blur-xl shadow-2xl border border-white/10 w-fit">
                     <div className="flex items-center gap-1.5 text-[#ffb4a8]">
                       <span className="material-symbols-outlined text-[20px] animate-pulse text-[#ff5945]">timer</span>
-                      <span className="text-[10px] uppercase tracking-wider text-[#aa8984] font-bold">On Sale In</span>
+                      <span className="text-[10px] uppercase tracking-wider text-[#aa8984] font-bold">Starts In</span>
                     </div>
                     <div className="flex items-center gap-1.5 font-display text-base sm:text-lg font-black text-white">
                       <div className="flex flex-col items-center">
@@ -317,7 +336,7 @@ export const StorefrontDiscoveryPage: React.FC = () => {
                       <span className="text-[#aa8984] pb-2">:</span>
                       <div className="flex flex-col items-center">
                         <span className="bg-[#282a32] px-2 py-0.5 rounded text-[#4cd7f6] shadow-inner">
-                          {seconds < 10 ? `0${seconds}` : seconds}
+                          {slide.countdownSecs}
                         </span>
                         <span className="text-[9px] text-[#aa8984] font-normal">Secs</span>
                       </div>

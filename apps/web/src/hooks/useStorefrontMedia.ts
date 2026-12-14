@@ -3,8 +3,51 @@ import { organizerStoreApi, type EventMediaConfig } from '@ticketshield/api-clie
 import {
   getStorefrontEventById,
   getStorefrontEvents,
+  mergeOrganizerCatalogEvent,
+  type LiveOrganizerCatalogEvent,
   type StorefrontEvent,
 } from '../data/storefrontCatalog';
+
+let cachedCatalogById: Record<string, LiveOrganizerCatalogEvent> = {};
+let inflightCatalogPromise: Promise<Record<string, LiveOrganizerCatalogEvent>> | null = null;
+
+const loadLiveCatalog = async (): Promise<Record<string, LiveOrganizerCatalogEvent>> => {
+  if (!inflightCatalogPromise) {
+    inflightCatalogPromise = organizerStoreApi
+      .getEventsCatalog()
+      .then((list) => {
+        const next: Record<string, LiveOrganizerCatalogEvent> = {};
+        if (Array.isArray(list)) {
+          for (const item of list) {
+            const id = item?.externalEventId || item?.id;
+            if (typeof id === 'string' && id.trim()) {
+              next[id.trim().toLowerCase()] = item as LiveOrganizerCatalogEvent;
+            }
+          }
+        }
+        if (Object.keys(next).length > 0) {
+          cachedCatalogById = next;
+        }
+        return cachedCatalogById;
+      })
+      .catch(() => cachedCatalogById)
+      .finally(() => {
+        inflightCatalogPromise = null;
+      });
+  }
+  return inflightCatalogPromise;
+};
+
+const applyLiveCatalog = (event: StorefrontEvent): StorefrontEvent => {
+  const remote = cachedCatalogById[event.id.toLowerCase()];
+  return mergeOrganizerCatalogEvent(event, remote);
+};
+
+const getHydratedEvents = (): StorefrontEvent[] =>
+  getStorefrontEvents().map(applyLiveCatalog);
+
+const getHydratedEventById = (eventId?: string): StorefrontEvent =>
+  applyLiveCatalog(getStorefrontEventById(eventId));
 
 const cacheMediaConfig = (eventId: string, media: Partial<EventMediaConfig>) => {
   if (typeof window === 'undefined') return;
@@ -24,46 +67,48 @@ const cacheMediaConfig = (eventId: string, media: Partial<EventMediaConfig>) => 
 };
 
 /**
- * Returns all storefront events merged with saved media overrides
- * (from localStorage immediately, then hydrated from MockOrganizer API,
- * and kept in sync via `event_media_updated` and `storage` events).
+ * Returns all storefront events merged with live organizer catalog facts
+ * (event name, date/time, venue, tier prices) and saved media overrides.
  */
 export function useStorefrontEvents(): StorefrontEvent[] {
-  const [events, setEvents] = useState<StorefrontEvent[]>(() => getStorefrontEvents());
+  const [events, setEvents] = useState<StorefrontEvent[]>(() => getHydratedEvents());
 
   useEffect(() => {
     let active = true;
 
-    const refreshFromLocal = () => {
-      if (active) setEvents(getStorefrontEvents());
+    const refresh = () => {
+      if (active) setEvents(getHydratedEvents());
     };
 
     const hydrateFromServer = async () => {
-      try {
-        const remoteMap = await organizerStoreApi.getAllEventMedia();
-        if (!active || !remoteMap || typeof remoteMap !== 'object') return;
-        Object.entries(remoteMap).forEach(([eventId, media]) => {
-          if (media) cacheMediaConfig(eventId, media);
-        });
-        setEvents(getStorefrontEvents());
-      } catch {
-        // Fallback silently to localStorage/catalog defaults
-      }
+      await Promise.allSettled([
+        loadLiveCatalog(),
+        organizerStoreApi
+          .getAllEventMedia()
+          .then((remoteMap) => {
+            if (!remoteMap || typeof remoteMap !== 'object') return;
+            Object.entries(remoteMap).forEach(([eventId, media]) => {
+              if (media) cacheMediaConfig(eventId, media);
+            });
+          })
+          .catch(() => {}),
+      ]);
+      refresh();
     };
 
-    hydrateFromServer();
+    void hydrateFromServer();
 
     const handleStorage = (e: StorageEvent) => {
       if (!e.key || e.key.startsWith('event_media_')) {
-        refreshFromLocal();
+        refresh();
       }
     };
 
-    window.addEventListener('event_media_updated', refreshFromLocal);
+    window.addEventListener('event_media_updated', refresh);
     window.addEventListener('storage', handleStorage);
     return () => {
       active = false;
-      window.removeEventListener('event_media_updated', refreshFromLocal);
+      window.removeEventListener('event_media_updated', refresh);
       window.removeEventListener('storage', handleStorage);
     };
   }, []);
@@ -72,45 +117,47 @@ export function useStorefrontEvents(): StorefrontEvent[] {
 }
 
 /**
- * Returns a single storefront event merged with saved media overrides
- * (localStorage + backend API + cross-tab sync).
+ * Returns a single storefront event merged with live organizer catalog facts
+ * and saved media overrides.
  */
 export function useStorefrontEvent(eventId?: string): StorefrontEvent {
-  const [event, setEvent] = useState<StorefrontEvent>(() => getStorefrontEventById(eventId));
+  const [event, setEvent] = useState<StorefrontEvent>(() => getHydratedEventById(eventId));
 
   useEffect(() => {
     let active = true;
     const targetId = getStorefrontEventById(eventId).id;
-    setEvent(getStorefrontEventById(eventId));
+    setEvent(getHydratedEventById(eventId));
 
-    const refreshFromLocal = () => {
-      if (active) setEvent(getStorefrontEventById(eventId));
+    const refresh = () => {
+      if (active) setEvent(getHydratedEventById(eventId));
     };
 
     const hydrateFromServer = async () => {
-      try {
-        const remote = await organizerStoreApi.getEventMedia(targetId);
-        if (!active || !remote) return;
-        cacheMediaConfig(targetId, remote);
-        setEvent(getStorefrontEventById(eventId));
-      } catch {
-        // Fallback silently to localStorage/catalog defaults
-      }
+      await Promise.allSettled([
+        loadLiveCatalog(),
+        organizerStoreApi
+          .getEventMedia(targetId)
+          .then((remote) => {
+            if (remote) cacheMediaConfig(targetId, remote);
+          })
+          .catch(() => {}),
+      ]);
+      refresh();
     };
 
-    hydrateFromServer();
+    void hydrateFromServer();
 
     const handleStorage = (e: StorageEvent) => {
       if (!e.key || e.key === `event_media_${targetId}`) {
-        refreshFromLocal();
+        refresh();
       }
     };
 
-    window.addEventListener('event_media_updated', refreshFromLocal);
+    window.addEventListener('event_media_updated', refresh);
     window.addEventListener('storage', handleStorage);
     return () => {
       active = false;
-      window.removeEventListener('event_media_updated', refreshFromLocal);
+      window.removeEventListener('event_media_updated', refresh);
       window.removeEventListener('storage', handleStorage);
     };
   }, [eventId]);

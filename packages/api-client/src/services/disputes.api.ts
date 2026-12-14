@@ -1,5 +1,6 @@
 import { httpClient, axiosClient, API_CONFIG } from './client';
 import type { ApiResponse } from './client';
+import { getOrganizerApiBase } from './organizerStore.api';
 
 export enum DisputeReasonCode {
   TicketInvalid = 0,
@@ -267,23 +268,42 @@ export const disputesApi = {
 
   /**
    * Organizer Portal fetches all disputes forwarded to the Event Organizer
+   * via MockOrganizer server-to-server proxy (keeps organizer API key off the browser).
    */
   getOrganizerQueue: async (): Promise<OrganizerDisputeItemDto[]> => {
-    return await httpClient<OrganizerDisputeItemDto[]>('/disputes/organizer-queue');
+    const response = await fetch(`${getOrganizerApiBase()}/disputes`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || (payload && payload.success === false)) {
+      throw new Error(payload?.message || `Failed to load organizer dispute queue (${response.status})`);
+    }
+    return (payload?.data ?? payload ?? []) as OrganizerDisputeItemDto[];
   },
 
   /**
    * Event Organizer submits investigation finding / resolution back to TicketShield Admin
+   * via MockOrganizer server-to-server proxy.
    */
   submitOrganizerResponse: async (
     disputeId: string,
     decision: OrganizerDisputeDecision,
     note: string
   ): Promise<OrganizerDisputeItemDto> => {
-    return await httpClient<OrganizerDisputeItemDto>(`/disputes/${disputeId}/organizer-response`, {
+    const response = await fetch(`${getOrganizerApiBase()}/disputes/${disputeId}/response`, {
       method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
       body: JSON.stringify({ decision, note }),
     });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || (payload && payload.success === false)) {
+      throw new Error(payload?.message || `Failed to submit organizer response (${response.status})`);
+    }
+    return (payload?.data ?? payload) as OrganizerDisputeItemDto;
   },
 
   /**
@@ -304,9 +324,9 @@ export const disputesApi = {
   },
 
   /**
-   * Public URL for Organizer Portal to view buyer evidence images on forwarded disputes
+   * URL via MockOrganizer server-to-server proxy to view buyer evidence images on forwarded disputes
    */
   getOrganizerEvidenceUrl: (disputeId: string, evidenceId: string): string => {
-    return `${API_CONFIG.baseURL}/disputes/organizer-queue/${disputeId}/evidence/${evidenceId}`;
+    return `${getOrganizerApiBase()}/disputes/${disputeId}/evidence/${evidenceId}`;
   },
 };

@@ -4,10 +4,10 @@ import { StorefrontLayout } from '../../components/storefront/layout/StorefrontL
 import { StageLayoutModal } from '../../components/storefront/StageLayoutModal';
 import { CheckoutModal } from '../../components/storefront/CheckoutModal';
 import {
-  getStorefrontEventById,
   StorefrontEvent,
   StorefrontTier,
 } from '../../data/storefrontCatalog';
+import { useStorefrontEvent } from '../../hooks/useStorefrontMedia';
 import { organizerStoreApi, OrganizerBackendTier, SessionTokenResponse } from '@ticketshield/api-client';
 import { antiBotSdk } from '../../lib/anti-bot-sdk';
 
@@ -34,8 +34,8 @@ export const OGTicketStorePage: React.FC = () => {
     return () => window.removeEventListener('event_media_updated', onMediaUpdate);
   }, [eventId]);
 
-  // 1. Resolve event metadata from catalog (with custom media overrides)
-  const event: StorefrontEvent = getStorefrontEventById(eventId);
+  // 1. Resolve live event metadata from organizer catalog (with custom media overrides)
+  const event: StorefrontEvent = useStorefrontEvent(eventId);
 
   // 2. State management
   const [tiers, setTiers] = useState<EnrichedTier[]>(() =>
