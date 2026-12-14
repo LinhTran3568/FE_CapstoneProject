@@ -1,11 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Building2, CreditCard, User, Check, RefreshCw, ChevronDown } from 'lucide-react';
+import { X, Building2, CreditCard, User, Check, RefreshCw, ChevronDown, Search } from 'lucide-react';
 import { bankAccountsApi, type BankInfo } from '@ticketshield/api-client';
 import { UserBankAccountDto } from '@ticketshield/types';
 import { isValidPayoutAccountNumber, PAYOUT_ACCOUNT_NUMBER_HINT, PAYOUT_ACCOUNT_NUMBER_MAX } from '../../utils/payoutAccount';
 import { useUIStore } from '../../stores/uiStore';
 import { useAuthStore } from '../../stores/authStore';
+
+const POPULAR_BANK_CODES = [
+  'VCB', 'TCB', 'MB', 'BIDV', 'ICB', 'ACB', 'VPB', 'TPB', 'STB', 'VIB', 'MSB', 'SHB', 'HDB', 'OCB',
+];
 
 interface SellerBankAccountModalProps {
   isOpen: boolean;
@@ -72,8 +76,16 @@ export const SellerBankAccountModal: React.FC<SellerBankAccountModalProps> = ({
     bankAccountsApi.getBanks()
       .then((directory) => {
         if (!active) return;
-        setBanks(directory);
-        setBankCode((current) => current || directory[0]?.code || '');
+        const sorted = [...directory].sort((a, b) => {
+          const ia = POPULAR_BANK_CODES.indexOf(a.code.toUpperCase());
+          const ib = POPULAR_BANK_CODES.indexOf(b.code.toUpperCase());
+          if (ia !== -1 && ib !== -1) return ia - ib;
+          if (ia !== -1) return -1;
+          if (ib !== -1) return 1;
+          return (a.shortName || a.name).localeCompare(b.shortName || b.name);
+        });
+        setBanks(sorted);
+        setBankCode((current) => current || sorted[0]?.code || '');
       })
       .catch(() => active && showToast('Could not load the bank directory. Please try again.', 'error'))
       .finally(() => active && setIsLoadingBanks(false));
@@ -248,57 +260,99 @@ export const SellerBankAccountModal: React.FC<SellerBankAccountModalProps> = ({
                     setBankSearch('');
                     setIsBankDropdownOpen((prev) => !prev);
                   }}
-                  className={`w-full h-11 px-3.5 rounded-xl bg-[#05070A] border ${
-                    isBankDropdownOpen ? 'border-[#FF5A36] ring-2 ring-[#FF5A36]/20' : 'border-white/15 hover:border-white/25'
-                  } text-xs sm:text-sm text-white flex items-center justify-between transition-all cursor-pointer text-left`}
+                  className={`w-full h-11 px-3 rounded-xl bg-[#05070A] border ${
+                    isBankDropdownOpen ? 'border-white/30 bg-[#0D1117]' : 'border-white/15 hover:border-white/25'
+                  } text-xs sm:text-sm text-white flex items-center justify-between gap-2.5 transition-all cursor-pointer text-left`}
                 >
-                  <span className="truncate font-medium">
-                    {isLoadingBanks ? 'Loading banks...' : selectedBank ? `${selectedBank.name} (${selectedBank.code})` : 'Select a bank'}
-                  </span>
-                  <ChevronDown className={`w-4 h-4 text-[#8B929C] transition-transform duration-200 shrink-0 ${
-                    isBankDropdownOpen ? 'rotate-180 text-[#FF5A36]' : ''
-                  }`} />
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    {selectedBank && (
+                      <span className="px-2 py-0.5 rounded-md bg-[#FF5A36]/15 border border-[#FF5A36]/30 text-[#FF5A36] font-mono text-[11px] font-bold shrink-0">
+                        {selectedBank.code}
+                      </span>
+                    )}
+                    <span className="truncate font-medium">
+                      {isLoadingBanks
+                        ? 'Loading banks...'
+                        : selectedBank
+                          ? selectedBank.shortName || selectedBank.name
+                          : 'Select a bank'}
+                    </span>
+                  </div>
+                  <ChevronDown
+                    className={`w-4 h-4 text-[#8B929C] transition-transform duration-200 shrink-0 ${
+                      isBankDropdownOpen ? 'rotate-180 text-[#FF5A36]' : ''
+                    }`}
+                  />
                 </button>
 
                 {isBankDropdownOpen && (
-                  <div className="absolute top-full left-0 right-0 mt-1.5 bg-[#0A0D12] border border-white/15 rounded-xl shadow-2xl p-1 z-50 animate-in fade-in zoom-in-95">
-                    <div className="p-2 border-b border-white/10">
-                      <input
-                        autoFocus
-                        type="search"
-                        value={bankSearch}
-                        onChange={(event) => setBankSearch(event.target.value)}
-                        onKeyDown={(event) => event.stopPropagation()}
-                        placeholder="Search bank, code, or BIN..."
-                        className="w-full h-8 px-3 rounded-lg bg-[#05070A] border border-white/15 text-xs text-white placeholder-white/35 outline-none focus:border-[#FF5A36]"
-                      />
+                  <div className="mt-2 bg-[#0F131B] border border-white/15 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in duration-150">
+                    <div className="p-2.5 border-b border-white/10">
+                      <div className="relative flex items-center">
+                        <Search className="w-3.5 h-3.5 text-[#8B929C] absolute left-3 pointer-events-none" />
+                        <input
+                          autoFocus
+                          type="text"
+                          value={bankSearch}
+                          onChange={(event) => setBankSearch(event.target.value)}
+                          onKeyDown={(event) => event.stopPropagation()}
+                          placeholder="Search bank name, code, or BIN..."
+                          className="w-full h-9 pl-8 pr-8 rounded-xl bg-[#070A0F] border border-white/10 text-xs text-white placeholder-white/35 outline-none focus:border-[#FF5A36]/80 transition-colors"
+                        />
+                        {bankSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setBankSearch('')}
+                            className="absolute right-2.5 p-0.5 text-[#8B929C] hover:text-white cursor-pointer"
+                            aria-label="Clear search"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="max-h-40 overflow-y-auto space-y-0.5 p-1 custom-scrollbar">
-                    {filteredBanks.map((bank) => {
-                      const isSelected = bank.code === bankCode;
-                      return (
-                        <button
-                          key={bank.code}
-                          type="button"
-                          onClick={() => {
-                            setBankCode(bank.code);
-                            setBankSearch('');
-                            setIsBankDropdownOpen(false);
-                          }}
-                          className={`w-full px-3 py-2 rounded-lg text-left text-xs flex items-center justify-between transition-colors cursor-pointer ${
-                            isSelected
-                              ? 'bg-[#FF5A36]/15 text-[#FF5A36] font-bold'
-                              : 'text-zinc-300 hover:bg-white/10 hover:text-white'
-                          }`}
-                        >
-                          <span className="truncate">{bank.name} ({bank.code})</span>
-                          {isSelected && <Check className="w-3.5 h-3.5 text-[#FF5A36] shrink-0 ml-1" />}
-                        </button>
-                      );
-                    })}
-                    {filteredBanks.length === 0 && (
-                      <p className="px-3 py-4 text-center text-xs text-[#8B929C]">No matching bank found.</p>
-                    )}
+                    <div className="max-h-52 overflow-y-auto p-1.5 space-y-1 custom-scrollbar">
+                      {filteredBanks.map((bank) => {
+                        const isSelected = bank.code === bankCode;
+                        return (
+                          <button
+                            key={bank.code}
+                            type="button"
+                            onClick={() => {
+                              setBankCode(bank.code);
+                              setBankSearch('');
+                              setIsBankDropdownOpen(false);
+                            }}
+                            className={`w-full px-2.5 py-2 rounded-xl text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#FF5A36]/15 border border-[#FF5A36]/30'
+                                : 'border border-transparent hover:bg-white/[0.06]'
+                            }`}
+                          >
+                            <span
+                              className={`w-14 text-center py-1 rounded-lg font-mono text-[11px] font-bold shrink-0 ${
+                                isSelected
+                                  ? 'bg-[#FF5A36] text-white'
+                                  : 'bg-white/[0.07] text-white/80'
+                              }`}
+                            >
+                              {bank.code}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className={`text-xs font-semibold truncate ${isSelected ? 'text-[#FF5A36]' : 'text-white'}`}>
+                                {bank.shortName || bank.name}
+                              </div>
+                              {bank.shortName && bank.name !== bank.shortName && (
+                                <div className="text-[11px] text-[#8B929C] truncate">{bank.name}</div>
+                              )}
+                            </div>
+                            {isSelected && <Check className="w-4 h-4 text-[#FF5A36] shrink-0" />}
+                          </button>
+                        );
+                      })}
+                      {filteredBanks.length === 0 && (
+                        <p className="px-3 py-5 text-center text-xs text-[#8B929C]">No matching bank found.</p>
+                      )}
                     </div>
                   </div>
                 )}
