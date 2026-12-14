@@ -1,0 +1,14 @@
+**
+!package.json
+!package-lock.json
+!apps/
+!apps/mobile/
+!apps/mobile/package.json
+!apps/web/
+!apps/web/**
+!packages/
+!packages/**
+**/node_modules
+**/dist
+**/.env
+**/.env.*
