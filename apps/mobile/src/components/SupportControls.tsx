@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, Image, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Paperclip, X } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { MAX_SUPPORT_IMAGES, supportApi } from '@ticketshield/api-client';
 import { SupportRequestCategory as Category, SupportRequestStatus as Status } from '@ticketshield/types';
@@ -70,7 +70,7 @@ export function Action({
   onPress: () => void;
   disabled?: boolean;
   primary?: boolean;
-  icon?: keyof typeof Ionicons.glyphMap;
+  icon?: React.ReactNode;
   compact?: boolean;
 }) {
   return (
@@ -85,14 +85,7 @@ export function Action({
         (disabled || pressed) && { opacity: disabled ? 0.45 : 0.8 },
       ]}
     >
-      {icon && (
-        <Ionicons
-          name={icon}
-          size={compact ? 15 : 17}
-          color={primary ? '#FFFFFF' : c.text}
-          style={{ marginRight: 6 }}
-        />
-      )}
+      {icon && <View style={{ marginRight: 6 }}>{icon}</View>}
       <Text style={[ui.buttonText, compact && { fontSize: 13 }, primary && { color: '#FFFFFF' }]}>
         {title}
       </Text>
@@ -117,7 +110,7 @@ export function Photos({ urls, remove }: { urls: string[]; remove?: (i: number) 
               hitSlop={6}
               style={ui.thumbRemove}
             >
-              <Ionicons name="close" size={12} color="#FFFFFF" />
+              <X size={12} color="#FFFFFF" strokeWidth={2.5} />
             </Pressable>
           )}
         </View>
@@ -125,7 +118,7 @@ export function Photos({ urls, remove }: { urls: string[]; remove?: (i: number) 
       <Modal visible={!!preview} transparent animationType="fade" onRequestClose={() => setPreview('')}>
         <View style={ui.lightboxBackdrop}>
           <Pressable accessibilityLabel="Close preview" onPress={() => setPreview('')} style={ui.lightboxClose}>
-            <Ionicons name="close" size={24} color="#FFFFFF" />
+            <X size={22} color="#FFFFFF" />
           </Pressable>
           {!!preview && <Image source={{ uri: preview }} resizeMode="contain" style={ui.lightboxImage} />}
         </View>
@@ -193,7 +186,7 @@ export function usePhotos() {
         {uploading ? (
           <ActivityIndicator size="small" color={c.primary} />
         ) : (
-          <Ionicons name="attach" size={16} color={c.textSecondary} />
+          <Paperclip size={15} color={c.textSecondary} />
         )}
         <Text style={ui.attachPillText}>
           {uploading ? 'Uploading...' : `Add images (${urls.length}/${MAX_SUPPORT_IMAGES})`}

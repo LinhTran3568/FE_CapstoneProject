@@ -10,7 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Check, ChevronDown, ChevronUp, X } from 'lucide-react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { ordersApi, serializeAttachmentUrls, supportApi } from '@ticketshield/api-client';
@@ -120,11 +120,11 @@ export default function NewRequest() {
             <Text numberOfLines={1} style={styles.selectText}>
               {categoryLabel(category)}
             </Text>
-            <Ionicons
-              name={picker === 'category' ? 'chevron-up' : 'chevron-down'}
-              size={18}
-              color={picker === 'category' ? '#FF5A36' : c.textMuted}
-            />
+            {picker === 'category' ? (
+              <ChevronUp size={18} color="#FF5A36" />
+            ) : (
+              <ChevronDown size={18} color={c.textMuted} />
+            )}
           </Pressable>
         </View>
 
@@ -144,11 +144,11 @@ export default function NewRequest() {
             >
               {orderTriggerText}
             </Text>
-            <Ionicons
-              name={picker === 'order' ? 'chevron-up' : 'chevron-down'}
-              size={18}
-              color={picker === 'order' ? '#FF5A36' : c.textMuted}
-            />
+            {picker === 'order' ? (
+              <ChevronUp size={18} color="#FF5A36" />
+            ) : (
+              <ChevronDown size={18} color={c.textMuted} />
+            )}
           </Pressable>
 
           {manual && (
@@ -234,7 +234,7 @@ export default function NewRequest() {
             <View style={styles.sheetHeader}>
               <Text style={styles.sheetTitle}>Select Category</Text>
               <Pressable onPress={() => setPicker(null)} hitSlop={8}>
-                <Ionicons name="close" size={20} color={c.textMuted} />
+                <X size={20} color={c.textMuted} />
               </Pressable>
             </View>
             <ScrollView style={{ maxHeight: 340 }}>
@@ -252,7 +252,7 @@ export default function NewRequest() {
                     <Text style={[styles.optionLabel, active && styles.optionLabelActive]}>
                       {opt.label}
                     </Text>
-                    {active && <Ionicons name="checkmark" size={18} color="#FF5A36" />}
+                    {active && <Check size={17} color="#FF5A36" />}
                   </Pressable>
                 );
               })}
@@ -273,7 +273,7 @@ export default function NewRequest() {
             <View style={styles.sheetHeader}>
               <Text style={styles.sheetTitle}>Related Order (optional)</Text>
               <Pressable onPress={() => setPicker(null)} hitSlop={8}>
-                <Ionicons name="close" size={20} color={c.textMuted} />
+                <X size={20} color={c.textMuted} />
               </Pressable>
             </View>
 
@@ -286,7 +286,7 @@ export default function NewRequest() {
                 <Text style={[styles.optionLabel, order === '' && styles.optionLabelActive]}>
                   None (general inquiry)
                 </Text>
-                {order === '' && <Ionicons name="checkmark" size={18} color="#FF5A36" />}
+                {order === '' && <Check size={17} color="#FF5A36" />}
               </Pressable>
 
               {orders.isLoading && (
@@ -328,7 +328,7 @@ export default function NewRequest() {
                         <View style={styles.statusChip}>
                           <Text style={styles.statusChipText}>{ord.status}</Text>
                         </View>
-                        {isSelected && <Ionicons name="checkmark" size={18} color="#FF5A36" />}
+                        {isSelected && <Check size={17} color="#FF5A36" />}
                       </View>
                     </View>
                     <Text numberOfLines={1} style={ui.meta}>
@@ -347,7 +347,7 @@ export default function NewRequest() {
                 <Text style={[styles.optionLabel, manual && styles.optionLabelActive]}>
                   Enter transfer reference manually...
                 </Text>
-                {manual && <Ionicons name="checkmark" size={18} color="#FF5A36" />}
+                {manual && <Check size={17} color="#FF5A36" />}
               </Pressable>
             </ScrollView>
           </Pressable>

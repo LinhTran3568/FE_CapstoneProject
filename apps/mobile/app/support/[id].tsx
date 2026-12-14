@@ -11,7 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { CheckCircle2, Image as ImageIcon, RefreshCw, RotateCcw, Send, XCircle } from 'lucide-react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -142,7 +142,7 @@ export default function SupportChat() {
       <View style={[ui.page, { flex: 1, justifyContent: 'center', alignItems: 'center' }]}>
         {header}
         {query.isError ? (
-          <Action compact icon="refresh" title="Unable to load chat. Retry" onPress={() => void query.refetch()} />
+          <Action compact icon={<RefreshCw size={14} color={c.text} />} title="Unable to load chat. Retry" onPress={() => void query.refetch()} />
         ) : (
           <ActivityIndicator size="large" color={c.primary} />
         )}
@@ -187,7 +187,7 @@ export default function SupportChat() {
               }
               style={styles.cancelPill}
             >
-              <Ionicons name="close-circle-outline" size={14} color={c.danger} />
+              <XCircle size={14} color={c.danger} />
               <Text style={styles.cancelPillText}>Cancel</Text>
             </Pressable>
           )}
@@ -245,7 +245,7 @@ export default function SupportChat() {
           ) && (
             <View style={styles.resolutionCard}>
               <View style={styles.resolutionHeader}>
-                <Ionicons name="checkmark-circle" size={16} color={c.success} />
+                <CheckCircle2 size={16} color={c.success} />
                 <Text style={styles.resolutionTitle}>Resolution Summary</Text>
               </View>
               <Text selectable style={ui.text}>
@@ -255,7 +255,7 @@ export default function SupportChat() {
           )}
 
         {query.isError && (
-          <Action compact icon="refresh" title="Could not refresh. Retry" onPress={() => void query.refetch()} />
+          <Action compact icon={<RefreshCw size={14} color={c.text} />} title="Could not refresh. Retry" onPress={() => void query.refetch()} />
         )}
       </ScrollView>
 
@@ -268,7 +268,7 @@ export default function SupportChat() {
                 <Action
                   primary
                   compact
-                  icon="checkmark-circle-outline"
+                  icon={<CheckCircle2 size={15} color="#FFFFFF" />}
                   disabled={busy}
                   title="Confirm Resolved"
                   onPress={() => act('ConfirmClosed')}
@@ -279,7 +279,7 @@ export default function SupportChat() {
               <View style={{ flex: 1 }}>
                 <Action
                   compact
-                  icon="refresh-outline"
+                  icon={<RotateCcw size={14} color={c.text} />}
                   disabled={busy}
                   title={resolved ? 'Still Need Help' : 'Reopen'}
                   onPress={() => act('Reopen')}
@@ -303,7 +303,7 @@ export default function SupportChat() {
                 {photos.uploading ? (
                   <ActivityIndicator size="small" color={c.primary} />
                 ) : (
-                  <Ionicons name="image-outline" size={20} color={c.textSecondary} />
+                  <ImageIcon size={20} color={c.textSecondary} />
                 )}
               </Pressable>
 
@@ -330,7 +330,7 @@ export default function SupportChat() {
                 {busy ? (
                   <ActivityIndicator size="small" color="#FFFFFF" />
                 ) : (
-                  <Ionicons name="send" size={17} color="#FFFFFF" />
+                  <Send size={17} color="#FFFFFF" />
                 )}
               </Pressable>
             </View>

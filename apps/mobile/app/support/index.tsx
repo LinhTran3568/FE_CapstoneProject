@@ -1,6 +1,6 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { ChevronRight, MessageSquare, Plus, RefreshCw, WifiOff } from 'lucide-react-native';
 import { Stack, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { supportApi } from '@ticketshield/api-client';
@@ -46,7 +46,7 @@ export default function SupportCenter() {
         <Action
           primary
           compact
-          icon="add"
+          icon={<Plus size={15} color="#FFFFFF" />}
           title="New Request"
           onPress={() => router.push('/support/new')}
         />
@@ -60,16 +60,16 @@ export default function SupportCenter() {
 
       {list.isError && (
         <View style={styles.emptyCard}>
-          <Ionicons name="cloud-offline-outline" size={32} color={c.textMuted} />
+          <WifiOff size={30} color={c.textMuted} />
           <Text style={ui.text}>Unable to load support requests.</Text>
-          <Action compact icon="refresh" title="Retry" onPress={() => void list.refetch()} />
+          <Action compact icon={<RefreshCw size={14} color={c.text} />} title="Retry" onPress={() => void list.refetch()} />
         </View>
       )}
 
       {!list.isLoading && !list.isError && items.length === 0 && (
         <View style={styles.emptyCard}>
           <View style={styles.emptyIconCircle}>
-            <Ionicons name="chatbubbles-outline" size={28} color={c.primary} />
+            <MessageSquare size={26} color={c.primary} />
           </View>
           <Text style={ui.title}>No support requests yet</Text>
           <Text style={[ui.meta, { textAlign: 'center' }]}>
@@ -78,7 +78,7 @@ export default function SupportCenter() {
           <Action
             primary
             compact
-            icon="add"
+            icon={<Plus size={15} color="#FFFFFF" />}
             title="Create Support Request"
             onPress={() => router.push('/support/new')}
           />
@@ -105,7 +105,7 @@ export default function SupportCenter() {
               {categoryLabel(r.category)}
             </Text>
             <Text style={ui.meta}>{dateLabel(r.updatedAt)}</Text>
-            <Ionicons name="chevron-forward" size={14} color={c.textMuted} />
+            <ChevronRight size={14} color={c.textMuted} />
           </View>
         </Pressable>
       ))}
