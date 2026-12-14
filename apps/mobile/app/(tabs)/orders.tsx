@@ -167,14 +167,29 @@ function buildCombinedOrders(
 
   const sellOrders: MobileEscrowOrder[] = safeListings.map((l: any) => {
     const rawStatus = (l.listingStatus || '').toLowerCase();
+    const rawEscrow = (l.escrowStatus || '').toLowerCase();
+    const hasSettledEscrow =
+      rawStatus === 'sold' ||
+      rawEscrow === 'released' ||
+      rawEscrow === 'locked' ||
+      rawEscrow === 'disputed' ||
+      rawEscrow === 'refunded' ||
+      rawEscrow === 'refundpending' ||
+      Boolean(l.payoutCode);
     const mappedStatus: MobileEscrowOrder['status'] =
-      rawStatus === 'sold'
-        ? 'COMPLETED'
-        : rawStatus === 'transacting'
-          ? 'ESCROW_HOLDING'
-          : rawStatus === 'cancelled'
-            ? 'CANCELLED'
-            : 'LISTING_ACTIVE';
+      rawEscrow === 'disputed'
+        ? 'DISPUTED'
+        : rawEscrow === 'refundpending'
+          ? 'REFUND_PENDING'
+        : rawEscrow === 'refunded'
+          ? 'REFUNDED'
+        : rawStatus === 'sold' || rawEscrow === 'released' || Boolean(l.payoutCode)
+          ? 'COMPLETED'
+          : rawStatus === 'transacting'
+            ? 'ESCROW_HOLDING'
+            : rawStatus === 'cancelled'
+              ? 'CANCELLED'
+              : 'LISTING_ACTIVE';
 
     const privateAccessToken = l.privateAccessToken || l.shareToken || null;
     const isPrivate =
@@ -195,7 +210,7 @@ function buildCombinedOrders(
       ticketPassCode: l.originalTicketCode || '',
       disputeId: l.disputeId || null,
       escrowId: null,
-      payout: rawStatus === 'sold'
+      payout: hasSettledEscrow
         ? {
             type: 'SELL',
             escrowStatus: l.escrowStatus,

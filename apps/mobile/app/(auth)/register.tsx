@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   ScrollView,
@@ -21,6 +21,10 @@ import { styles } from '../../src/styles/register.styles';
 export default function RegisterScreen() {
   const router = useRouter();
   const { register, isLoading, error, clearError } = useAuthStore();
+
+  useEffect(() => {
+    clearError();
+  }, [clearError]);
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -102,7 +106,10 @@ export default function RegisterScreen() {
         >
           <TouchableOpacity
             style={styles.backRow}
-            onPress={() => router.back()}
+            onPress={() => {
+              clearError();
+              router.back();
+            }}
             activeOpacity={0.7}
           >
             <ArrowLeft size={18} color={theme.colors.textSecondary} />
