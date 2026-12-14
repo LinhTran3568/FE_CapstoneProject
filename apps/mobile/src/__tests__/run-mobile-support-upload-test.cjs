@@ -14,7 +14,7 @@ async function pickPhoto(platform, asset, FormDataImpl) {
   const errors = [];
   const modules = {
     react: { useState: initial => [initial, () => {}] },
-    'react/jsx-runtime': { jsx: (_type, props) => props },
+    'react/jsx-runtime': { jsx: (_type, props) => props, jsxs: (_type, props) => props },
     'react-native': {
       Platform: { OS: platform },
       StyleSheet: { create: styles => styles },
@@ -24,11 +24,22 @@ async function pickPhoto(platform, asset, FormDataImpl) {
       launchImageLibraryAsync: async () => ({ canceled: false, assets: [asset] }),
       MediaTypeOptions: { Images: 'Images' },
     },
+    'lucide-react-native': new Proxy({}, { get: () => () => null }),
     '@ticketshield/api-client': {
       MAX_SUPPORT_IMAGES: 4,
       supportApi: { uploadAttachment: async form => { uploads.push(form); return { url: 'attachment' }; } },
     },
-    '@ticketshield/types': { SupportRequestStatus: {} },
+    '@ticketshield/types': {
+      SupportRequestStatus: {},
+      SupportRequestCategory: {
+        PaymentNotReflected: 0,
+        TicketLockedWhileListing: 1,
+        EmailNotReceived: 2,
+        SellerPayoutInquiry: 3,
+        BuyerRefundInquiry: 4,
+        Other: 5,
+      },
+    },
     './AppText': {},
     '../theme': { theme: { colors: {} } },
   };

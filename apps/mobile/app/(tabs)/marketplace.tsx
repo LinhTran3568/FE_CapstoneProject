@@ -26,6 +26,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Lock,
 } from 'lucide-react-native';
 import { useAuthStore } from '../../src/stores/authStore';
@@ -71,10 +72,18 @@ function listingAvailability(item: ResaleListingDetailDto, bundleItems: ResaleLi
     )
   );
 
-  const isReserved = [item, ...bundleItems].some(
-    (listing) => (listing.listingStatus || '').toLowerCase() === 'transacting'
-  );
-  return { isOwnListing, isReserved };
+  const group = bundleItems.length > 0 ? bundleItems : [item];
+  const isHeldByMe = group.some((listing) => Boolean(listing.isHeldByMe));
+  const isRetailBundle = group.length > 1 && item.isBundleAllOrNothing === false;
+
+  // TC-PAY-15: a ticket held by the signed-in buyer stays open so they can return to payment.
+  // For flexible ("Separately") bundles, only lock the card if every ticket is held by another buyer.
+  const isReserved = isHeldByMe
+    ? false
+    : isRetailBundle
+      ? group.every((listing) => (listing.listingStatus || '').toLowerCase() === 'transacting' && !listing.isHeldByMe)
+      : group.some((listing) => (listing.listingStatus || '').toLowerCase() === 'transacting' && !listing.isHeldByMe);
+  return { isOwnListing, isHeldByMe, isReserved };
 }
 
 export default function MarketplaceScreen() {
@@ -301,7 +310,7 @@ export default function MarketplaceScreen() {
     const discountPercentage =
       item.discountPercentage > 0 ? item.discountPercentage : calculatedDiscountPercent;
 
-    const { isOwnListing, isReserved } = listingAvailability(item, bundleItems, user);
+    const { isOwnListing, isHeldByMe, isReserved } = listingAvailability(item, bundleItems, user);
 
     const cleanSeatName = (seat?: string | null) => {
       if (!seat) return 'GA';
@@ -372,7 +381,13 @@ export default function MarketplaceScreen() {
           </View>
           <Text style={styles.ticketSellerText} numberOfLines={1}>Seller: {item.sellerFullName || 'Verified seller'}</Text>
 
-          {isReserved && (
+          {isHeldByMe && (
+            <View style={[styles.reservedBadge, { borderColor: 'rgba(56, 189, 248, 0.5)', backgroundColor: 'rgba(8, 47, 73, 0.9)' }]}>
+              <Clock size={11} color="#38BDF8" />
+              <Text style={[styles.reservedBadgeText, { color: '#E0F2FE' }]}>Reserved by you</Text>
+            </View>
+          )}
+          {!isHeldByMe && isReserved && (
             <View style={styles.reservedBadge}>
               <Lock size={11} color={theme.colors.warning} />
               <Text style={styles.reservedBadgeText}>Reserved by another buyer</Text>
@@ -400,7 +415,7 @@ export default function MarketplaceScreen() {
           <View style={[styles.ticketCta, (isOwnListing || isReserved) && styles.ticketCtaDisabled]}>
             {isOwnListing || isReserved ? <Lock size={13} color={theme.colors.textMuted} /> : null}
             <Text style={[styles.ticketCtaText, (isOwnListing || isReserved) && styles.ticketCtaDisabledText]} numberOfLines={1}>
-              {isReserved ? 'Reserved' : isOwnListing ? 'Your ticket' : isBundle ? 'Choose' : 'Buy'}
+              {isHeldByMe ? 'Continue' : isReserved ? 'Reserved' : isOwnListing ? 'Your ticket' : isBundle ? 'Choose' : 'Buy'}
             </Text>
             {!isOwnListing && !isReserved && <ArrowRight size={14} color={theme.colors.onPrimary} />}
           </View>

@@ -240,7 +240,8 @@ export default function SupportChat() {
         {!!summary &&
           !messages.some(
             (msg) =>
-              (msg.senderRole === 'Admin' || msg.senderRole === 'Moderator') &&
+              msg.senderRole !== 'Customer' &&
+              msg.senderRole !== 'System' &&
               msg.content.trim() === summary
           ) && (
             <View style={styles.resolutionCard}>

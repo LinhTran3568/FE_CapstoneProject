@@ -197,7 +197,8 @@ export default function MobileVerifyTicketScreen() {
       const eligible = list.filter((t) => {
         const code = (t.ticketPassCode || t.qrCodeData || '').trim();
         const status = (t.status || '').trim().toUpperCase();
-        return code.length > 0 && (status === 'VALID' || status === 'IN_ESCROW' || status === '');
+        // Purchased tickets still in escrow protection cannot be relisted until settlement finishes (TC-LST-10).
+        return code.length > 0 && (status === 'VALID' || status === '');
       });
       setRefundedTicketCodes(
         new Set(
